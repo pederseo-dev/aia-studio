@@ -5,7 +5,7 @@ import { findObject } from '../../src/core/document.js';
 import { insertVertex, nearestOnOutline, verticesOf } from '../../src/core/geometry.js';
 import { followedLines, movePointsOps, pointsNamed } from '../../src/core/points.js';
 import { deletePointsOps, followOps, groupOps, namePoint, unweld, weld } from '../../src/core/weld.js';
-import { edgeOps, isHidden, stretchBetweenPoints } from '../../src/core/edges.js';
+import { edgeOps, edgesOps, isHidden, stretchBetweenPoints } from '../../src/core/edges.js';
 import { AiaError, ok } from './common.js';
 
 /**
@@ -184,43 +184,49 @@ export function pointsCommands(ctx) {
     },
 
     edge: {
-      usage: 'aia edge <doc> <part> <point> <point> --hide | --show',
-      summary: 'Hides or shows the stroke of a part between two points next to each other (Moho’s Hide Edge)',
+      usage: 'aia edge <doc> <part> <point> <point>... --hide | --show',
+      summary: 'Hides or shows the stroke of a part between points next to each other (Moho’s Hide Edge)',
       details:
-        'The fill is not changed. The two points are part.point or part.index, next to each other along the part’s\n' +
-        'stroke: for an element, two of its own points; for a shape that follows a line (head_stroke), two points of\n' +
-        'that line (head.2 head.3). Points without a name get one, since a hidden edge is the pair of their names\n' +
-        '(hiddenEdges on the part). One stretch per command: for several, run it for each pair of neighbors.\n' +
+        'The fill is not changed. The points are part.point or part.index, each next to the one after it along the\n' +
+        'part’s stroke: for an element, its own points; for a shape that follows a line (head_stroke), points of that\n' +
+        'line (head.2 head.3). Several points hide the stretches between each one and the next, in one step (as a drag\n' +
+        'of the editor’s Hide Edge tool): aia edge face head head.0 head.1 head.2 head.3 --hide hides three sides.\n' +
+        'Points without a name get one, since a hidden edge is the pair of their names (hiddenEdges on the part).\n' +
         'A shape’s stroke lies under its line, and the line draws its own stroke there too: to leave only the fill,\n' +
-        'hide the stretch in both (aia edge face head_stroke head.2 head.3 --hide, then aia edge face head head.2\n' +
-        'head.3 --hide), or give the line no stroke.',
+        'hide the stretches in both (the answer says so), or give the line no stroke (aia style face head --stroke none).',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const doc = await resolved(id);
         const partId = need(args, 1, 'the part whose stroke it is');
-        const a = onePoint(doc, need(args, 2, 'the first point'));
-        const b = onePoint(doc, need(args, 3, 'the second point'));
-        if (args.positional.length > 4) throw new AiaError('aia edge takes two points, next to each other: run it once for each stretch');
+        need(args, 3, 'two points at least');
+        const names = args.positional.slice(2);
+        const at = names.map((name) => onePoint(doc, name));
         const hide = args.flags.hide === true;
         if (hide === (args.flags.show === true)) throw new AiaError('Say one of --hide or --show');
-        const { ops, edge, named } = welding(() => edgeOps(doc, stretchBetweenPoints(doc, partId, a, b), hide));
-        await store.apply(id, ops, { origin: ORIGIN, note: `${hide ? 'Hide' : 'Show'} an edge of ${partId}` });
+        const stretches = at.slice(1).map((b, i) => welding(() => stretchBetweenPoints(doc, partId, at[i], b)));
+        const result = welding(() => (stretches.length === 1 ? (({ ops, edge, named }) => ({ ops, edges: [edge], named }))(edgeOps(doc, stretches[0], hide)) : edgesOps(doc, stretches, hide)));
+        if (!result.ops.length) throw new AiaError(`every stretch between these points of ${partId} is ${hide ? 'hidden' : 'shown'} already`);
+        await store.apply(id, result.ops, { origin: ORIGIN, note: `${hide ? 'Hide' : 'Show'} ${result.edges.length === 1 ? 'an edge' : `${result.edges.length} edges`} of ${partId}` });
         const part = /** @type {any} */ (findObject(doc, partId));
         const none = part.stroke === null ? ` ${partId} has no stroke, so this changes nothing you can see.` : '';
-        // The lines a shape follows that still draw their own stroke over that stretch.
+        // The lines a shape follows that still draw their own stroke over those stretches.
         const over = hide
           ? [...followedLines(part)].filter((line) => {
               if (findObject(doc, line)?.stroke === null) return false;
-              try {
-                return !isHidden(doc, stretchBetweenPoints(doc, line, a, b));
-              } catch {
-                return false;
-              }
+              return at.slice(1).some((b, i) => {
+                try {
+                  return !isHidden(doc, stretchBetweenPoints(doc, line, at[i], b));
+                } catch {
+                  return false;
+                }
+              });
             })
           : [];
-        const still = over.length ? ` ${over.join(', ')} still draws its own stroke over it: to leave only the fill, aia edge ${id} ${over[0]} ${args.positional[2]} ${args.positional[3]} --hide.` : '';
-        const names = named.length ? ` (named now: ${named.join(', ')})` : '';
-        return ok(`${hide ? 'Hid' : 'Showed'} the stroke of ${partId} between ${edge[0]} and ${edge[1]}${names}.${none}${still}`);
+        const still = over.length ? ` ${over.join(', ')} still draws its own stroke over it: to leave only the fill, aia edge ${id} ${over[0]} ${names.join(' ')} --hide.` : '';
+        const named = result.named.length ? ` (named now: ${result.named.join(', ')})` : '';
+        const [first] = result.edges;
+        const where = result.edges.length === 1 ? `between ${first[0]} and ${first[1]}` : `on ${result.edges.length} stretches: ${result.edges.map((e) => `${e[0]} – ${e[1]}`).join(', ')}`;
+        return ok(`${hide ? 'Hid' : 'Showed'} the stroke of ${partId} ${where}${named}.${none}${still}`);
       },
     },
 

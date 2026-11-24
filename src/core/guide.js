@@ -47,6 +47,8 @@ Drawing by name, without writing vertices (the layer is made if it is not there)
   aia copy face ear_l --move 300,0 · aia transform face eye_l eye_r --scale 1.2 (together, around their center)
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)
+  aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
+  aia style face mouth --fill #c04040 --stroke-cap butt (restyle parts already drawn; the same flags as aia rect)
 
 Topics: aia guide ops · aia guide paths · aia guide points · aia guide types · aia guide <type>`,
   },
@@ -140,13 +142,15 @@ one with a set op. Renaming a line renames its shapes (head_fill → face_fill).
 lines cross without a point, aia crossings face ink lists the places and --weld all welds them there.
   aia follow face skin.0 skin.1       (--long: the other way; --off: stop following)
 
-Hiding stretches of a stroke (Moho's Hide Edge), without touching the fill: name the part whose stroke it is and two
+Hiding stretches of a stroke (Moho's Hide Edge), without touching the fill: name the part whose stroke it is and
 points next to each other along that stroke. For an element they are its own points; for a shape that follows a line
-they are the line's points (the stretch between them is the piece hidden):
+they are the line's points (the stretch between them is the piece hidden). Several points hide the stretch between
+each one and the next, in one step:
   aia edge face head head.2 head.3 --hide             (--show draws it again)
+  aia edge face head head.0 head.1 head.2 head.3 --hide   three stretches at once
   aia edge face head_stroke head.chin head.4 --hide   the shape's stroke, between two points of head
-The line draws its own stroke over its shape's stroke: to leave only the fill there, hide the stretch in both (the
-answer says so), or give the line no stroke. One stretch per command, between two neighbor points.
+The line draws its own stroke over its shape's stroke: to leave only the fill there, hide the stretches in both (the
+answer says so), or give the line no stroke (aia style face head --stroke none). aia at face x,y says what is where.
 Points without a name get one (the part's hiddenEdges keeps pairs of names). A hidden edge whose point is deleted, or
 whose points stop being next to each other (a point added between them), is dropped.
 

@@ -1,12 +1,13 @@
 // The `aia` commands of one topic. Shapes: rectangles and ellipses, copies, Create Shape (shape, fill, crossings),
-// order and transform.
+// what is at a place, style, order and transform.
 
 import { childrenOf, findObject } from '../../src/core/document.js';
 import { around, bounds, ellipsePoints, ellipseVertices, IDENTITY, multiply, originOf, rectVertices, rotate, scale, transformPart, translate } from '../../src/core/geometry.js';
 import { copyOps } from '../../src/core/copy.js';
 import { ORDER_MOVES, orderOps } from '../../src/core/order.js';
 import { fillOps, nodeKeys, shapeFromPointsOps } from '../../src/core/fill.js';
-import { partsToMove } from '../../src/core/shapes.js';
+import { elementOf, partsToMove } from '../../src/core/shapes.js';
+import { partsAt } from '../../src/core/pick.js';
 import { crossingsOf, weldCrossingOps } from '../../src/core/crossings.js';
 import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps } from '../../src/core/transform.js';
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
@@ -20,6 +21,8 @@ import { AiaError, ok } from './common.js';
  */
 
 const WHERE = { up: 'up one place', down: 'down one place', top: 'to the top', bottom: 'to the bottom' };
+/** How near a stroke a place counts for aia at, in artboard units besides half its width. */
+const AT_REACH = 2;
 /** What `aia shape` and `aia fill` make, for their help. */
 const SHAPE_PARTS =
   'A shape is made of two\n' +
@@ -176,6 +179,50 @@ export function shapesCommands(ctx) {
         const lines = [...followedLines(/** @type {any} */ (part))].join(', ');
         const holes = (/** @type {any[][]} */ (part?.holes ?? [])).length;
         return ok(`${madeShape(result.ids)} It follows ${lines}${holes ? `, with ${holes === 1 ? 'a hole' : `${holes} holes`}` : ''}.`);
+      },
+    },
+
+    at: {
+      usage: 'aia at <doc> x,y',
+      summary: 'What is drawn at a place, from the top down: each part as an element, a shape’s fill or a shape’s stroke',
+      details:
+        'x,y is on the artboard (as aia render shows it). A part is there when the place is inside what it fills or\n' +
+        'near a stretch its stroke draws (hidden parts and hidden stretches do not count). This is what the editor’s\n' +
+        'Select Shape tool shows (Alt+click goes down the same list). Then: aia order, aia style, aia edge.',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const where = need(args, 1, 'the place, x,y');
+        const [x, y, ...rest] = where.split(',').map((s) => Number(s.trim()));
+        if (rest.length || !Number.isFinite(x) || !Number.isFinite(y)) throw new AiaError('The place is two numbers: x,y (for example 120,80)');
+        const doc = await resolved(id);
+        const found = partsAt(doc, { x, y }, AT_REACH);
+        if (!found.length) return ok(`Nothing is drawn at ${x},${y}.`);
+        const lines = found.map(({ id: partId, kind }, i) => {
+          const part = /** @type {any} */ (findObject(doc, partId));
+          const what = kind === 'element' ? 'an element' : `a shape’s ${kind} (on ${elementOf(doc, part).id})`;
+          return `${i + 1}. ${partId}: ${what}, in ${part.parent}`;
+        });
+        return ok(`At ${x},${y}, from the top:\n${lines.join('\n')}`);
+      },
+    },
+
+    style: {
+      usage:
+        'aia style <doc> <part>... [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      summary: 'Changes the fill and stroke of parts already drawn, as the Inspector does (one step)',
+      details:
+        'The same style flags as aia rect and aia fill. For a shape, its fill and its stroke are two parts\n' +
+        '(head_fill, head_stroke): style the one you mean. Example: aia style face head_stroke --stroke-cap butt',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const ids = args.positional.slice(1);
+        if (!ids.length) throw new AiaError('Name the parts to style');
+        const props = styleFlags(args);
+        if (!Object.keys(props).length) throw new AiaError('Say what to change: --fill, --stroke, --stroke-width, --fill-opacity, --stroke-opacity, --stroke-cap or --stroke-join');
+        const doc = (await store.get(id, ORIGIN)).document;
+        for (const partId of ids) if (findObject(doc, partId)?.type !== 'path') throw new AiaError(`there is no part "${partId}"`);
+        await store.apply(id, ids.map((target) => ({ op: 'set', target, props })), { origin: ORIGIN, note: `Style ${ids.join(', ')}` });
+        return ok(`Styled ${ids.join(', ')}: ${Object.entries(props).map(([k, v]) => `${k} ${v ?? 'none'}`).join(', ')}.`);
       },
     },
 

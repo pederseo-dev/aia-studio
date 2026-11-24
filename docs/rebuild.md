@@ -640,9 +640,12 @@ stretches at once, naming their unnamed points together (`edgeOps` is it for one
 - Select Shape: the band follows only the stretches the stroke draws; the tint fills as drawing does; ↑ / ↓ order
   only parts (a selected layer is left alone).
 - A test checks draw's `DEFAULTS` against the schema. Tests: `tests/pick.test.js`.
-Parity gaps the ai-tester found, not done (they are new commands; asked to the user): what is drawn at a place (as
-Select Shape and Alt+click), hiding several stretches in one command (as the drag), and setting cap, join and other
-style of an existing part without a raw `set` op. Also noted: `aia order` with an unknown flag says only "Say one of
+Parity gaps the ai-tester found, added the same day (the user agreed): **`aia at <doc> x,y`** lists what is drawn at
+a place of the artboard, from the top down, each part as an element or a shape's fill or stroke (`partsAt`, as Select
+Shape and Alt+click); **`aia edge`** takes a chain of points and hides or shows the stretch between each one and the
+next in one step (`edgesOps`, as the drag); **`aia style <doc> <part>...`** changes fill, stroke, width, opacities,
+cap and join of parts already drawn with the same flags as `aia rect` (`styleFlags`; for a shape, style its `_fill`
+or `_stroke` part). The guide's start and points topics name them. Also noted: `aia order` with an unknown flag says only "Say one of
 --up…", and `aia fill` refused inside a rectangle crossed elsewhere by another line without suggesting `aia shape`.
 
 Agreed on 2026-11-19, on decision 10 (replaces the paint bucket plan of 2026-11-18). Not a paint bucket: a **Fill &

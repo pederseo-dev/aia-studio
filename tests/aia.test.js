@@ -270,12 +270,39 @@ test('aia edge hides and shows a stretch of a stroke by two points, on an elemen
   assert.match(await ok('guide points'), /aia edge face head head\.2 head\.3 --hide/);
 });
 
-test('aia edge says when the line still draws over a shape’s stroke, when a part has no stroke, and takes two points only', async () => {
+test('aia edge says when the line still draws over a shape’s stroke, when a part has no stroke, and that a part has no stroke', async () => {
   await ok('new "Face" --width 400 --height 300');
   await ok('rect face ink box --box 0,0,100,100 --names a,b,c,d');
   await ok('fill face ink --at 50,50 --stroke #ff0000');
   assert.match(await ok('edge face box_stroke box.c box.d --hide'), /box still draws its own stroke over it: to leave only the fill, aia edge face box box\.c box\.d --hide/);
   assert.doesNotMatch(await ok('edge face box box.c box.d --hide'), /still draws/);
   assert.match(await ok('edge face box_fill box.a box.b --hide'), /box_fill has no stroke/);
-  assert.match((await aia.run('edge face box box.a box.b box.c --hide')).text, /takes two points/);
+});
+
+test('aia at says what is drawn at a place; aia edge hides a chain of stretches in one step; aia style restyles parts', async () => {
+  await ok('new "Face" --width 400 --height 300');
+  await ok('rect face ink box --box 0,0,100,100 --fill none --names a,b,c,d');
+  await ok('fill face ink --at 50,50 --fill #f0c040 --stroke #cc3333 --stroke-width 6');
+  const at = await ok('at face 50,0');
+  assert.match(at, /At 50,0, from the top:\n1\. box: an element, in ink\n2\. box_stroke: a shape’s stroke \(on box\), in ink\n3\. box_fill: a shape’s fill \(on box\), in ink/);
+  assert.match(await ok('at face 50,50'), /1\. box_fill: a shape’s fill/);
+  assert.match(await ok('at face 300,250'), /Nothing is drawn at 300,250/);
+  assert.match((await aia.run('at face 50')).text, /two numbers/);
+  // Three sides in one step, on the line and then on the shape's stroke.
+  assert.match(await ok('edge face box box.a box.b box.c box.d --hide'), /Hid the stroke of box on 3 stretches: box\.a – box\.b, box\.b – box\.c, box\.c – box\.d\./);
+  assert.match(await ok('edge face box_stroke box.a box.b box.c box.d --hide'), /on 3 stretches/);
+  let doc = (await store.get('face', 'ai')).document;
+  const find = (id) => /** @type {any} */ (doc.objects.find((o) => o.id === id));
+  assert.equal(find('box').hiddenEdges.length, 3);
+  assert.equal(find('box_stroke').hiddenEdges.length, 3);
+  assert.match((await aia.run('edge face box box.a box.b --hide')).text, /hidden already/);
+  assert.match((await aia.run('edge face box box.a box.c --hide')).text, /no stretch between/);
+  // Style of parts already drawn.
+  assert.match(await ok('style face box_stroke --stroke-cap square --stroke-join bevel --stroke-width 8'), /Styled box_stroke: stroke-?Width|strokeWidth 8/);
+  assert.match(await ok('style face box --stroke none'), /stroke none/);
+  doc = (await store.get('face', 'ai')).document;
+  assert.deepEqual([find('box_stroke').strokeCap, find('box_stroke').strokeJoin, find('box_stroke').strokeWidth, find('box').stroke], ['square', 'bevel', 8, null]);
+  assert.match((await aia.run('style face box')).text, /Say what to change/);
+  assert.match((await aia.run('style face nope --fill #000000')).text, /no part "nope"/);
+  assert.match((await aia.run('style face box --stroke-cap flat')).text, /--stroke-cap is one of/);
 });
