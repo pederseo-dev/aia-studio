@@ -7,10 +7,10 @@ import { pointsError, resolveDoc, settleOps } from '../src/core/points.js';
 import { drawDocument } from '../src/core/draw.js';
 import { copyOps } from '../src/core/copy.js';
 import { deletePointsOps, unweld } from '../src/core/weld.js';
-import { fillOps, gapAt, insidePolygon, nodeKeys, shapeFromPointsOps, shapeOf, styleProps } from '../src/core/fill.js';
+import { fillOps, gapAt, nodeKeys, shapeFromPointsOps, shapeOf, styleProps } from '../src/core/fill.js';
 import { elementOf, partsToMove, shapesOf } from '../src/core/shapes.js';
 import { crossingsOf, weldCrossingOps } from '../src/core/crossings.js';
-import { ellipsePoints, outlineOf, round2, transformPart, translate } from '../src/core/geometry.js';
+import { ellipsePoints, insidePolygon, outlineOf, round2, transformPart, translate } from '../src/core/geometry.js';
 
 const schema = loadSchema();
 const apply = (doc, ops) => applyOps(schema, doc, ops).document;
@@ -311,7 +311,7 @@ test('a shape belongs to the line it is named after; an element lists its shapes
 });
 
 test('partsAt: what is drawn at a place, topmost first, as element, fill or stroke', async () => {
-  const { partsAt } = await import('../src/core/shapes.js');
+  const { partsAt } = await import('../src/core/pick.js');
   const doc = layer({ ...square, fill: null });
   const nodes = /** @type {any} */ (gapAt(resolveDoc(doc), 'ink', { x: 50, y: 50 })).nodes;
   const shaped = apply(doc, shapeFromPointsOps(resolveDoc(doc), 'ink', nodes, { fill: '#ff0000', stroke: '#000000', strokeWidth: 6 }).ops);

@@ -28,6 +28,9 @@ export function toDoc(event) {
 /** A length of `px` screen pixels in document units (handle sizes, hit distances). @param {number} px */
 export const screen = (px) => px / view.scale;
 
+/** How near a stroke, in screen pixels besides half its width, the tools that pick by place take it (Select Shape, Hide Edge). */
+export const STROKE_HIT = 6;
+
 /**
  * Follows the pointer from a pointerdown until it is released.
  * @param {PointerEvent} down

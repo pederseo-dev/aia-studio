@@ -8,12 +8,13 @@
 // the same as `aia edge`.
 
 import { findObject } from '../core/document.js';
-import { DEFAULTS, pathData } from '../core/draw.js';
-import { edgesOps, hiddenStretches, isHidden as isHiddenStretch, stretchNear, stretchVertices } from '../core/edges.js';
+import { pathData } from '../core/draw.js';
+import { strokesAt } from '../core/pick.js';
+import { edgeOps, edgesOps, hiddenStretches, isHidden as isHiddenStretch, stretchVertices } from '../core/edges.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
-import { fromLayer, layerScreen, toLayer } from './pointEdit.js';
+import { fromLayer } from './pointEdit.js';
 import { isHidden, isLocked, notify, run, state } from './state.js';
-import { drag, element, screen, svg, toDoc } from './view.js';
+import { STROKE_HIT, drag, element, screen, svg, toDoc } from './view.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -23,7 +24,6 @@ import { drag, element, screen, svg, toDoc } from './view.js';
  * @typedef {import('../core/edges.js').Stretch} Stretch
  */
 
-const HIT = 6; // screen px around a stroke (besides half its width)
 
 const STEP = 3; // screen px between the places looked at along a drag (so a fast drag skips no stretch)
 
@@ -46,15 +46,7 @@ function strokedParts(doc) {
  * @returns {Stretch | null}
  */
 function stretchAt(doc, p, under = false) {
-  /** @type {Stretch[]} */
-  const hits = [];
-  for (const part of strokedParts(doc)) {
-    const layer = String(part.parent);
-    const reach = layerScreen(layer, HIT) + Number(part.strokeWidth ?? DEFAULTS.strokeWidth) / 2;
-    const hit = stretchNear(part, toLayer(layer, p), reach);
-    if (hit) hits.push({ part: hit.part, hole: hit.hole, index: hit.index });
-    if (hits.length === (under ? 2 : 1)) break;
-  }
+  const hits = strokesAt(doc, p, screen(STROKE_HIT), (part) => !isLocked(part.id)).slice(0, under ? 2 : 1);
   return hits[hits.length - 1] ?? null;
 }
 
@@ -104,12 +96,24 @@ function edgeDown(event) {
       current.trail.push(p);
       paintOverlay();
     },
-    () => {
+    (_p, e) => {
       sweep = null;
+      // A cancelled drag (the pointer lost) changes nothing.
+      if (e.type === 'pointercancel' || !current.stretches.length) return paintOverlay();
+      // The document as it is now (the AI may have changed it meanwhile), and only the stretches still there.
+      const now = state.document;
+      if (!now) return;
+      const still = current.stretches.filter((s) => {
+        const part = findObject(now, s.part);
+        return !!part && stretchVertices(part, s).length > 0;
+      });
       try {
-        if (!current.stretches.length) return paintOverlay();
-        const { ops, edges } = edgesOps(doc, current.stretches, current.hide);
-        if (!ops.length) return paintOverlay();
+        const { ops, edges } = edgesOps(now, still, current.hide);
+        if (!ops.length) {
+          // Nothing to change: say why when it was one stretch (a hole's own points take no names).
+          if (still.length === 1) edgeOps(now, still[0], current.hide);
+          return paintOverlay();
+        }
         const what = edges.length === 1 ? `the edge ${edges[0][0]} – ${edges[0][1]}` : `${edges.length} edges`;
         run(ops, { note: `${current.hide ? 'Hide' : 'Show'} ${what}` });
       } catch (e) {

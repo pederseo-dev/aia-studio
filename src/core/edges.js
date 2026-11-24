@@ -153,14 +153,16 @@ export function stretchBetweenPoints(doc, id, a, b) {
 /**
  * The drawn stretch of a part nearest a place, within `reach`, or null.
  * @param {DocObject} part resolved @param {{ x: number, y: number }} p in its layer's coordinates @param {number} reach
- * @returns {(Stretch & { distance: number }) | null}
+ * @param {{ shownOnly?: boolean }} [options] shownOnly: hidden stretches are not looked at
+ * @returns {(Stretch & { distance: number, point: { x: number, y: number } }) | null} point: the nearest point on it
  */
-export function stretchNear(part, p, reach) {
-  /** @type {(Stretch & { distance: number }) | null} */
+export function stretchNear(part, p, reach, { shownOnly = false } = {}) {
+  /** @type {(Stretch & { distance: number, point: { x: number, y: number } }) | null} */
   let best = null;
   for (const outline of strokedOutlines(part)) {
-    const hit = nearestOnOutline(/** @type {DocObject} */ ({ id: part.id, type: 'path', parent: part.parent, vertices: outline.vertices, closed: outline.closed }), p);
-    if (hit && hit.distance <= reach && (!best || hit.distance < best.distance)) best = { part: part.id, hole: outline.hole, index: hit.segment, distance: hit.distance };
+    const hidden = shownOnly ? hiddenFlags(part, outline) : [];
+    const hit = nearestOnOutline(/** @type {DocObject} */ ({ id: part.id, type: 'path', parent: part.parent, vertices: outline.vertices, closed: outline.closed }), p, (k) => !!hidden[k]);
+    if (hit && hit.distance <= reach && (!best || hit.distance < best.distance)) best = { part: part.id, hole: outline.hole, index: hit.segment, distance: hit.distance, point: hit.point };
   }
   return best;
 }

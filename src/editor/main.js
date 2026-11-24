@@ -1,6 +1,7 @@
 // The editor's entry point: Design mode with the top bar (tools, the options of the selection), Layers, the canvas
 // and the Document JSON panel.
 
+import { findObject } from '../core/document.js';
 import { placeIcons } from './icons.js';
 import { actions, renderHeader, setupDropdowns, setupHeader } from './header.js';
 import { deleteSelected, orderSelected, render as renderLayers, renameSelected, setupLayers } from './layers.js';
@@ -86,7 +87,9 @@ document.addEventListener('keydown', (event) => {
     // point editing ended
   } else if (state.tool === 'shapeSelect' && arrow && !ctrl) {
     // Select Shape: ↑ / ↓ order the selected part in its layer (Shift: to the top or bottom); the arrows move nothing.
-    if (!arrow[1]) return;
+    // Only parts are ordered here: a selected layer is left alone.
+    const doc = state.document;
+    if (!arrow[1] || !doc || !state.selection.length || state.selection.some((id) => findObject(doc, id)?.type !== 'path')) return;
     const up = arrow[1] < 0;
     orderSelected(event.shiftKey ? (up ? 'top' : 'bottom') : up ? 'up' : 'down');
   } else if (arrow && !ctrl) {

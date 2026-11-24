@@ -12,7 +12,7 @@
 // line to the next one (unnamed points of the lines get a name in the same batch).
 
 import { childrenOf, findObject, idFromName } from './document.js';
-import { holesOf, pointOnStretch, verticesOf } from './geometry.js';
+import { holesOf, insidePolygon, pointOnStretch, verticesOf } from './geometry.js';
 import { followsOthers, nextPointName, pointIdOf } from './points.js';
 import { freeShapeSuffix, shapePartName } from './shapes.js';
 
@@ -67,16 +67,6 @@ function signedArea(polygon) {
   return sum / 2;
 }
 
-/** Whether a place is inside a polygon (even-odd). @param {Point[]} polygon @param {Point} at */
-export function insidePolygon(polygon, at) {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const p = polygon[i];
-    const q = polygon[j];
-    if (p.y > at.y !== q.y > at.y && at.x < ((q.x - p.x) * (at.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
-  }
-  return inside;
-}
 
 /**
  * @typedef {{ face: number[], polygon: Point[], area: number, component: number }} Face a face without its spurs

@@ -497,8 +497,9 @@ and stroke: square swatches) and its **Shape** section (a dropdown, delete, each
 their own order). `aia shape`, `aia fill`, `aia crossings` and `aia order` do the same for the AI. The structure
 items of the closing review are done. **Step 3, Hide Edge, caps and joins, is done** (2026-11-20, see "Step 3:
 Hide Edge, caps and joins" just below, with its closing review): `hiddenEdges`, `strokeCap` / `strokeJoin`, `aia
-edge` and the Hide Edge tool (H). The older plan after it and the step notes are history: where they disagree
-with this paragraph, this paragraph is right.
+edge` and the Hide Edge tool (H, click or drag across). After it, the **Select Shape** tool (Q) was added (see
+"Select Shape (added after step 3)"), reviewed on 2026-11-24. The older plan after it and the step notes are
+history: where they disagree with this paragraph, this paragraph is right.
 
 ### Step 3: Hide Edge, caps and joins (agreed 2026-11-20)
 
@@ -590,7 +591,7 @@ with one side only, and its two sides are one pair (older than step 3: `pathData
 a 2-vertex outline); unwelding an end of a hidden edge shows the stretch again (the vertex loses its name); the
 editor has no list of hidden stretches besides the dashed lines, and `aia show` is the AI's.
 
-### Step 4: Select Shape (agreed 2026-11-20)
+### Select Shape (added after step 3, agreed 2026-11-20)
 
 Asked by the user after step 3: with Select, a line, its `_fill` and its `_stroke` lie on top of each other, so it is
 hard to know which one a click took. As Moho's Select Shape, a tool of its own:
@@ -621,9 +622,28 @@ shows them when the first one it met was hidden, in one step on release; its pat
 nothing; the swept stretches show lit while dragging). `edgesOps` in `core/edges.js` hides or shows several
 stretches at once, naming their unnamed points together (`edgeOps` is it for one, with its checks).
 
-**Pending (2026-11-20, the user's choice):** Select Shape, the icon buttons for caps and joins and the Hide Edge drag
-have had no `auditor`, `architecture` or `ai-tester` review yet; do it before closing part 4. They were checked in
-the editor only with simulated pointer events, so the user is trying them by hand.
+**Review of Select Shape and the touches (2026-11-24):** the `auditor`, `architecture` and `ai-tester` agents
+(report: `docs/ai-tests/2026-11-24-select-shape.md`). Fixed:
+- Picking by place is one rule in the core, `src/core/pick.js`: `partsAt` (Select Shape) and `strokesAt` (Hide Edge,
+  hidden stretches included so they can be shown again); before, Hide Edge had its own copy in the editor with
+  another reach. One reach for both tools, `STROKE_HIT` in `view.js`. `partsAt` left `shapes.js` (which keeps
+  `kindOf`); the sampled outline, `insidePolygon` and `windingAt` live in `geometry.js` (`fill.js` uses them too).
+- A fill counts where drawing fills it: an open outline with fill as if closed, a closed outline of 2 curved points,
+  non-zero winding (a self-crossing star's middle), even-odd only with holes; before, these could not be picked.
+- Hidden parts and layers do not count in the core itself; a stroke with no width or opacity does not count.
+- Near a corner whose other side is hidden, the visible side counts (`stretchNear` can skip hidden stretches).
+- A layer scaled more one way than the other: the reach is measured on the artboard (the stretch is looked for in the
+  layer with room to spare, then its nearest point is checked on the artboard).
+- Hide Edge: a click on a stretch between a hole's own points says why nothing happens again; on release the drag
+  works on the document as it is then (the AI may have changed it) and only on the stretches still there; a
+  cancelled drag (pointercancel) changes nothing.
+- Select Shape: the band follows only the stretches the stroke draws; the tint fills as drawing does; ↑ / ↓ order
+  only parts (a selected layer is left alone).
+- A test checks draw's `DEFAULTS` against the schema. Tests: `tests/pick.test.js`.
+Parity gaps the ai-tester found, not done (they are new commands; asked to the user): what is drawn at a place (as
+Select Shape and Alt+click), hiding several stretches in one command (as the drag), and setting cap, join and other
+style of an existing part without a raw `set` op. Also noted: `aia order` with an unknown flag says only "Say one of
+--up…", and `aia fill` refused inside a rectangle crossed elsewhere by another line without suggesting `aia shape`.
 
 Agreed on 2026-11-19, on decision 10 (replaces the paint bucket plan of 2026-11-18). Not a paint bucket: a **Fill &
 Stroke tool (F)** that works as a selector of its own. Over a closed gap between lines it shows the gap hatched, over a

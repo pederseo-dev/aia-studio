@@ -4,23 +4,22 @@
 // way. Near a stroke a click takes the topmost stroke there; inside, the fill. An element is taken whole, a shape's
 // fill and stroke apart. Alt+click goes down through everything at that place, from the one selected. ↑ / ↓ raise
 // or lower the selected part in its layer (Shift: to the top or bottom; main.js). What is at a place comes from the
-// core (partsAt in core/shapes.js).
+// core (partsAt in core/pick.js).
 
 import { findObject } from '../core/document.js';
-import { partData } from '../core/draw.js';
-import { kindOf, partsAt } from '../core/shapes.js';
+import { partData, strokeData } from '../core/draw.js';
+import { partsAt } from '../core/pick.js';
+import { kindOf } from '../core/shapes.js';
 import { worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
 import { isHidden, isLocked, select, state } from './state.js';
-import { element, screen, svg, toDoc } from './view.js';
+import { STROKE_HIT, element, screen, svg, toDoc } from './view.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
  * @typedef {import('../core/document.js').DocObject} DocObject
  * @typedef {import('../core/geometry.js').Point} Point
  */
-
-const HIT = 5; // screen px around a stroke (besides half its width)
 
 /** @type {{ id: string, at: Point } | null} what a click would take, and where the pointer is */
 let hover = null;
@@ -34,7 +33,7 @@ const pickable = (part) => !isHidden(part.id) && !isLocked(part.id);
  * @param {Doc} doc @param {Point} p @param {boolean} down
  */
 function partAt(doc, p, down) {
-  const found = partsAt(doc, p, screen(HIT), pickable);
+  const found = partsAt(doc, p, screen(STROKE_HIT), pickable);
   if (!found.length) return null;
   const now = found.findIndex((f) => f.id === state.selected);
   return found[down && now >= 0 ? (now + 1) % found.length : 0].id;
@@ -53,9 +52,10 @@ function mark(doc, part, how) {
   const [a, b, c, d, e, f] = worldOf(doc, part.id);
   const g = element('g', { transform: `matrix(${a} ${b} ${c} ${d} ${e} ${f})`, class: `pick ${kind} ${how}` });
   const data = partData(part);
-  const closed = part.closed !== false;
-  if (kind !== 'stroke' && closed && part.fill !== null) g.append(element('path', { d: data, class: 'pick-area', 'fill-rule': 'evenodd' }));
-  if (kind !== 'fill' || part.fill === null) g.append(element('path', { d: data, class: 'pick-band' }));
+  // The fill as drawing fills it (even-odd only with holes); the band only along the stretches the stroke draws.
+  const holes = part.closed !== false && Array.isArray(part.holes) && part.holes.length > 0;
+  if (kind !== 'stroke' && part.fill !== null) g.append(element('path', { d: data, class: 'pick-area', 'fill-rule': holes ? 'evenodd' : 'nonzero' }));
+  if (kind !== 'fill' || part.fill === null) g.append(element('path', { d: part.stroke === null ? data : strokeData(part), class: 'pick-band' }));
   if (kind === 'fill') g.append(element('path', { d: data, class: 'pick-edge' }));
   return g;
 }

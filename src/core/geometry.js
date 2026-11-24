@@ -315,17 +315,17 @@ const stretchCount = (part) => stretchesIn(verticesOf(part).length, part.closed 
 /**
  * The point of a part's outline nearest to `p`: which stretch (from vertex `segment` to the next), where along it
  * (t from 0 to 1), the point itself and how far it is.
- * @param {DocObject} part @param {Point} p
+ * @param {DocObject} part @param {Point} p @param {(segment: number) => boolean} [skip] stretches not to look at
  * @returns {{ segment: number, t: number, point: Point, distance: number } | null}
  */
-export function nearestOnOutline(part, p) {
+export function nearestOnOutline(part, p, skip = () => false) {
   const vertices = verticesOf(part);
   /** @type {{ segment: number, t: number, point: Point, distance: number } | null} */
   let best = null;
   const STEPS = 48;
   for (let segment = 0; segment < stretchCount(part); segment++) {
     // A stretch that follows another part is that part's: points are added there, not here.
-    if (vertices[segment].follow) continue;
+    if (vertices[segment].follow || skip(segment)) continue;
     const c = controlsOf(vertices, segment);
     /** @param {number} t */
     const at = (t) => splitCubic(c, t).at;
@@ -350,6 +350,52 @@ export function nearestOnOutline(part, p) {
     if (!best || d < best.distance) best = { segment, t, point: at(t), distance: d };
   }
   return best;
+}
+
+const OUTLINE_SAMPLES = 16; // points along each curved stretch, for inside tests
+
+/**
+ * An outline as a polygon, its curves sampled: the stretches it draws (a closed one of 2 vertices draws one), closed
+ * back to its start as a fill is.
+ * @param {Vertex[]} vertices @param {boolean} closed
+ * @returns {Point[]}
+ */
+export function sampledOutline(vertices, closed) {
+  const n = vertices.length;
+  /** @type {Point[]} */
+  const polygon = [];
+  for (let i = 0; i < stretchesIn(n, closed); i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    if (!a.out && !b.in) polygon.push({ x: a.x, y: a.y });
+    else for (let k = 0; k < OUTLINE_SAMPLES; k++) polygon.push(pointOnStretch(a, b, k / OUTLINE_SAMPLES));
+  }
+  if (n && stretchesIn(n, closed) < n) polygon.push({ x: vertices[n - 1].x, y: vertices[n - 1].y });
+  return polygon;
+}
+
+/** Whether a place is inside a polygon, by the even-odd rule. @param {Point[]} polygon @param {Point} at */
+export function insidePolygon(polygon, at) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const p = polygon[i];
+    const q = polygon[j];
+    if (p.y > at.y !== q.y > at.y && at.x < ((q.x - p.x) * (at.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** How many times a polygon winds around a place (0: outside, by the non-zero rule). @param {Point[]} polygon @param {Point} at */
+export function windingAt(polygon, at) {
+  let winding = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const q = polygon[j];
+    const p = polygon[i];
+    const side = (p.x - q.x) * (at.y - q.y) - (at.x - q.x) * (p.y - q.y);
+    if (q.y <= at.y && p.y > at.y && side > 0) winding++;
+    else if (q.y > at.y && p.y <= at.y && side < 0) winding--;
+  }
+  return winding;
 }
 
 /**

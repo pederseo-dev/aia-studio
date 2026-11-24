@@ -68,7 +68,7 @@ export function partData(part) {
  * closed outline is opened where a stretch is hidden).
  * @param {DocObject} part resolved
  */
-function strokeData(part) {
+export function strokeData(part) {
   return strokedOutlines(part)
     .map((outline) => {
       const hidden = hiddenFlags(part, outline);
