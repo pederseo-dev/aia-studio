@@ -17,6 +17,7 @@ import { renderToolbar, setupToolbar } from './toolbar.js';
 import { renderOptions } from './options.js';
 import { renderInspector } from './inspector.js';
 import { render as renderJson, setupJson } from './json.js';
+import { setupConnectAi } from './connectAi.js';
 import { setupImageDrop } from './images.js';
 import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
 import { followChanges, onChange, redo, restore, setTool, state, undo, walkParts } from './state.js';
@@ -35,6 +36,7 @@ setupSelectTool();
 setupPointEdit();
 setupJson();
 setupImageDrop();
+setupConnectAi();
 setupNavigation(renderCanvas);
 
 let lastTool = state.tool;

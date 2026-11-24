@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { createApi, respond } from './api.js';
+import { createConnect } from './connect.js';
 import { createEvents } from './events.js';
 import { refusal } from './guard.js';
 import { resolveDocumentsFolder } from './folder.js';
@@ -18,7 +19,7 @@ export function aiaServer() {
       fs.mkdirSync(documents, { recursive: true });
       const events = createEvents(documents);
       server.httpServer?.on('close', () => events.close());
-      const api = createApi({ store: createStore({ folder: documents, schema: loadSchema() }), events });
+      const api = createApi({ store: createStore({ folder: documents, schema: loadSchema() }), events, connect: createConnect({ documents }) });
       // The API validates with the schema it loaded on start, so a change to schema/*.json restarts the server.
       server.watcher.on('change', (file) => {
         if (/[\\/]schema[\\/][^\\/]+\.json$/.test(file)) server.restart();

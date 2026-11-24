@@ -2,13 +2,16 @@
 // interpreter as the CLI, in process and without a shell: only `aia` commands exist here.
 //   aia(command)   any command, as one line: "guide start", "ops face [ ... ]", "render face"
 //   render(doc)    the document as an image, to check the work by eye
-// --documents <folder> or AIA_DOCUMENTS choose the documents folder (as for the app and the CLI).
+// --documents <folder> or AIA_DOCUMENTS choose the documents folder (as for the app and the CLI). AIA_CLIENT (claude or
+// other, set by Connect AI) says which AI started it: while another one is the active AI, every command is refused
+// (decision 11 in docs/rebuild.md).
 
 import fs from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { createAia } from '../server/aia.js';
+import { activeClient, clientRefusal, markRunning } from '../server/connect.js';
 import { resolveDocumentsFolder } from '../server/folder.js';
 import { loadSchema } from '../server/schema.js';
 import { createStore } from '../server/store.js';
@@ -18,6 +21,14 @@ const folder = resolveDocumentsFolder();
 fs.mkdirSync(folder, { recursive: true });
 const schema = loadSchema();
 const aia = createAia({ store: createStore({ folder, schema }), schema });
+const client = process.env.AIA_CLIENT || undefined;
+markRunning(folder, { client });
+
+/** Runs a command unless another AI is the active one. @param {string | string[]} command */
+async function run(command) {
+  const refused = clientRefusal(client, activeClient(folder));
+  return reply(refused ? { ok: false, text: refused } : await aia.run(command));
+}
 
 const server = new McpServer(
   { name: 'aia-studio', version },
@@ -47,7 +58,7 @@ server.registerTool(
       'needs no quoting), "undo face", "history face".',
     inputSchema: { command: z.string().describe('the command line, for example: guide ops') },
   },
-  async ({ command }) => reply(await aia.run(command)),
+  async ({ command }) => run(command),
 );
 
 server.registerTool(
@@ -59,7 +70,7 @@ server.registerTool(
       width: z.number().int().positive().max(2000).optional().describe('width in px; the artboard width by default'),
     },
   },
-  async ({ doc, width }) => reply(await aia.run(['render', doc, ...(width ? ['--width', String(width)] : [])])),
+  async ({ doc, width }) => run(['render', doc, ...(width ? ['--width', String(width)] : [])]),
 );
 
 await server.connect(new StdioServerTransport());

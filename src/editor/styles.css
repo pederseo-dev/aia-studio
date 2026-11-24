@@ -121,6 +121,20 @@ dialog h2 { margin-bottom: 12px; }
 .dialog-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
 .dialog-list button { width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; }
 .dialog-list button:hover { background: var(--panel-2); }
+/* Connect AI: the button at the right of the tabs row and its dialog */
+button.connect { align-self: center; margin: 0 0 6px 8px; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--border); background: var(--panel); color: var(--soft); }
+button.connect:hover { color: var(--text); }
+button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #7bd88f; }
+.connect-dialog { width: min(560px, 92vw); }
+.connect-dialog > p { margin: 0 0 12px; }
+.connect-way { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+.connect-way.active { border-color: var(--accent); }
+.connect-way p { margin: 6px 0 0; }
+.connect-way .buttons { margin-top: 8px; }
+.connect-head { display: flex; align-items: center; gap: 8px; }
+.connect-head h3 { margin: 0; font-size: 13px; }
+.badge { background: var(--accent); color: var(--on-accent); border-radius: 4px; padding: 0 6px; font-size: 11px; }
+.connect-json { margin: 8px 0 0; max-height: 180px; overflow: auto; user-select: text; white-space: pre; }
 .shortcuts td { padding: 3px 12px 3px 0; }
 
 /* ---------- Workspace ---------- */

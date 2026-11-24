@@ -10,6 +10,7 @@
 //   POST   /api/documents/<id>/assets?name=<file name>   the picture's bytes → { src, naturalWidth, naturalHeight, … }
 //   GET    /api/documents/<id>/assets/<name>             an asset file, as it is
 //   GET    /api/events                      live notices of changes on disk (Server-Sent Events, see events.js)
+//   /api/ai…                                 Connect AI (server/connect.js)
 
 import { readFileSync } from 'node:fs';
 import { IMAGE_MAX } from '../src/core/images.js';
@@ -59,17 +60,22 @@ async function readBytes(req) {
 }
 
 /**
- * @param {{ store: ReturnType<typeof import('./store.js').createStore>, events?: ReturnType<typeof import('./events.js').createEvents> }} options
+ * @param {{
+ *   store: ReturnType<typeof import('./store.js').createStore>,
+ *   events?: ReturnType<typeof import('./events.js').createEvents>,
+ *   connect?: ReturnType<typeof import('./connect.js').createConnect>,
+ * }} options
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<boolean>}
  *   true when the request was an API route and has been answered
  */
-export function createApi({ store, events }) {
+export function createApi({ store, events, connect }) {
   /** @param {import('node:http').IncomingMessage} req @param {string[]} parts @param {URLSearchParams} query */
   async function route(req, parts, query) {
     const method = req.method;
     if (parts[0] === 'status' && parts.length === 1 && method === 'GET') {
       return { app: 'aia-studio', version, documents: store.folder };
     }
+    if (parts[0] === 'ai' && connect && parts.length <= 2) return connect(method, parts[1]);
     if (parts[0] !== 'documents') return null;
     const [, id, action] = parts;
     if (!id) {
@@ -120,7 +126,7 @@ export function createApi({ store, events }) {
       if (result === null) respond(res, 404, { error: 'Not found' });
       else respond(res, 200, result);
     } catch (e) {
-      respond(res, e instanceof StoreError ? e.status : 500, { error: e.message });
+      respond(res, typeof e.status === 'number' ? e.status : 500, { error: e.message });
     }
     return true;
   };

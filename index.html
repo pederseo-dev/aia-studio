@@ -29,6 +29,7 @@
         <div id="tabs" role="tablist" aria-label="Open documents"></div>
         <button id="tab-new" type="button" class="icon" title="New file" aria-label="New file" data-icon="add"></button>
         <span id="notice" role="status"></span>
+        <button id="connect-button" type="button" class="connect" title="Connect AI: Claude Desktop or another AI" aria-haspopup="dialog"><span class="with-icon" data-icon="plug"><span id="connect-label">Connect AI</span></span><span id="connect-dot" class="dot" hidden></span></button>
       </div>
       <!-- Row 2, in the columns of the panels below: the tools (over Layers), the selection (over the canvas), and
            the modes (over the right panel) -->
@@ -113,6 +114,26 @@
           <button type="submit" value="ok" class="main">OK</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="connect-dialog" class="connect-dialog">
+      <h2>Connect AI</h2>
+      <p class="faint">An AI works on these documents through aia-studio's MCP server, with the app open or closed. One AI at a time, so two never overwrite each other's work.</p>
+      <section class="connect-way" data-client="claude">
+        <div class="connect-head"><h3>Claude Desktop</h3><span class="badge" hidden>Active</span><span class="spacer"></span><span class="connect-state faint"></span></div>
+        <p class="connect-text faint"></p>
+        <div class="buttons">
+          <button type="button" data-connect="disconnect" hidden>Disconnect</button>
+          <button type="button" data-connect="claude" class="main">Connect</button>
+        </div>
+      </section>
+      <section class="connect-way" data-client="other">
+        <div class="connect-head"><h3>Another AI</h3><span class="badge" hidden>Active</span><span class="spacer"></span><span class="connect-state faint"></span></div>
+        <p class="faint">Paste this into the MCP settings of your AI (Cursor, VS Code, Claude Code, Codex…), then restart it. Copying it makes it the active AI.</p>
+        <pre id="connect-json" class="json connect-json"></pre>
+        <div class="buttons"><button type="button" data-connect="other" class="main"><span class="with-icon" data-icon="copy">Copy</span></button></div>
+      </section>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
     </dialog>
 
     <dialog id="shortcuts-dialog">

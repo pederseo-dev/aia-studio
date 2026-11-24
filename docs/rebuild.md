@@ -260,6 +260,26 @@ binding, pose vs clip, and params and drivers stay open.
 - **One rule in the core for each change**, used by the editor and by `aia` alike (welding, naming, deleting points,
   following), and settled by the store for every origin.
 
+### 11. Connect AI: Claude Desktop or another AI, one at a time (2026-11-24)
+
+The smallest part of part 8, brought forward so other AIs can be tried (agreed with the user). A **Connect AI** button
+at the right of the tabs row opens a dialog with two ways, both the same stdio MCP (`mcp/server.js`), so the AI
+works with the app closed too:
+- **Claude Desktop:** one click adds our entry to `claude_desktop_config.json` (v1's code, keeping everything else in
+  the file and a backup); Disconnect takes it out. Claude Desktop must be restarted to see it.
+- **Another AI:** the `mcpServers` JSON to paste into any MCP client (Cursor, VS Code, Claude Code…), with the real
+  paths, made by the app.
+- **One at a time,** so two AIs never overwrite each other: the person picks which one is active (connecting Claude
+  or copying the JSON picks it; it is kept in `<documents>/.aia/ai.json`). Each entry carries `AIA_CLIENT` (`claude`
+  or `other`), and an MCP server whose client is not the active one refuses every command, saying which AI is active
+  and that the person changes it in Connect AI. An MCP without `AIA_CLIENT` (the repo's `.mcp.json`, for development)
+  and the `aia` CLI are not restricted.
+- The button shows the active AI, and a dot when its MCP server is running (each MCP server leaves a marker in
+  `<documents>/.aia/mcp/` while it runs, as in v1).
+- Not solved: the editor and an AI are still two processes on the same disk; a batch of each at the same instant
+  could overwrite the other. Not seen so far. Later options: an MCP over HTTP inside the app, or the stdio MCP
+  passing its commands to the app when it is open.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
@@ -289,7 +309,7 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 5 | **Skeleton and binding** | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
 | 6 | **Animation**: poses and clips, params and drivers, the timeline | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 |
 | 7 | **Runtime and export**: `.aia` + the JS runtime for apps, the manifest, video and Lottie | rewrite: `core/live`, `manifest` | topics 1 and 6 |
-| 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
+| 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
 
 Not brought over: the `painted` type and the coexisting drawing models, the 46 KB guide (replaced by
