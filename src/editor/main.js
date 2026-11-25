@@ -16,6 +16,8 @@ import { copy, cut, duplicate, paste } from './clipboard.js';
 import { renderToolbar, setupToolbar } from './toolbar.js';
 import { renderOptions } from './options.js';
 import { renderInspector } from './inspector.js';
+import { renderExport } from './exportPanel.js';
+import { setupPanels } from './panels.js';
 import { render as renderJson, setupJson } from './json.js';
 import { setupConnectAi } from './connectAi.js';
 import { setupImageDrop } from './images.js';
@@ -23,6 +25,7 @@ import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from '.
 import { followChanges, onChange, redo, restore, setTool, state, undo, walkParts } from './state.js';
 
 placeIcons(document);
+setupPanels();
 setupDropdowns();
 setupHeader();
 setupToolbar();
@@ -49,6 +52,7 @@ onChange(() => {
   renderToolbar();
   renderOptions();
   renderInspector();
+  renderExport();
   renderLayers();
   renderCanvas();
   renderJson();

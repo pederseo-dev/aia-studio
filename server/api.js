@@ -9,12 +9,14 @@
 //   POST   /api/documents/<id>/undo | redo   undo takes { skip: true } to drop a step that cannot be undone
 //   POST   /api/documents/<id>/assets?name=<file name>   the picture's bytes → { src, naturalWidth, naturalHeight, … }
 //   GET    /api/documents/<id>/assets/<name>             an asset file, as it is
+//   POST   /api/documents/<id>/export   { format, ids?, scale?, background?, around?, resolved? } → the file (export.js)
 //   GET    /api/events                      live notices of changes on disk (Server-Sent Events, see events.js)
 //   /api/ai…                                 Connect AI (server/connect.js)
 
 import { readFileSync } from 'node:fs';
 import { IMAGE_MAX } from '../src/core/images.js';
 import { StoreError } from './store.js';
+import { exportFile } from './export.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ORIGIN = 'user';
@@ -57,6 +59,23 @@ async function readBytes(req) {
     pieces.push(piece);
   }
   return new Uint8Array(Buffer.concat(pieces));
+}
+
+/**
+ * The export options of a request body, checked: anything else is refused by exportFile.
+ * @param {Record<string, unknown>} body @returns {import('./export.js').ExportOptions}
+ */
+function exportOptions(body) {
+  const ids = Array.isArray(body.ids) ? body.ids : [];
+  if (!ids.every((v) => typeof v === 'string')) throw new StoreError('ids is a list of ids', 400);
+  return {
+    format: /** @type {import('./export.js').ExportFormat} */ (String(body.format ?? 'png')),
+    ids: /** @type {string[]} */ (ids),
+    scale: body.scale === undefined ? 1 : Number(body.scale),
+    background: body.background !== false,
+    around: body.around === true,
+    resolved: body.resolved === true,
+  };
 }
 
 /**
@@ -119,6 +138,16 @@ export function createApi({ store, events, connect }) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
         if (mime === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         res.end(bytes);
+        return true;
+      }
+      if (parts[0] === 'documents' && parts[2] === 'export' && parts.length === 3 && req.method === 'POST') {
+        const file = await exportFile(store, parts[1], (await store.get(parts[1], ORIGIN)).document, exportOptions(await readBody(req)));
+        res.statusCode = 200;
+        res.setHeader('Content-Type', file.mime);
+        res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.end(file.data);
         return true;
       }
       const query = new URL(req.url ?? '/', 'http://localhost').searchParams;

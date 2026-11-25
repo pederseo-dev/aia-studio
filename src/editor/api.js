@@ -35,4 +35,14 @@ export const api = {
   undo: (id, skip = false) => call(`${doc(id)}/undo`, { method: 'POST', body: skip ? { skip: true } : {} }),
   /** @param {string} id @returns {Promise<DocumentState>} */
   redo: (id) => call(`${doc(id)}/redo`, { method: 'POST' }),
+  /**
+   * A file of the document or some of its objects (server/export.js), with the name the server gives it.
+   * @param {string} id @param {Record<string, unknown>} options @returns {Promise<{ blob: Blob, name: string }>}
+   */
+  exportFile: async (id, options) => {
+    const response = await fetch(`/api/${doc(id)}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options) });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
+    const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'export';
+    return { blob: await response.blob(), name };
+  },
 };

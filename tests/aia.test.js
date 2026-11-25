@@ -352,3 +352,30 @@ test('aia render says what region it shows and its scale; a grid, a closer look,
   assert.match((await aia.run('render face --only')).text, /--only needs a value|needs ids/);
   assert.match((await aia.run('render face --grid 0.5')).text, /too many lines/);
 });
+
+test('aia export: the document or some objects, as png, svg, html or json', async () => {
+  await ok('new "Face" --width 400 --height 300');
+  await ok('rect face ink box --box 10,10,40,20 --stroke-width 4');
+  await ok('rect face ink far --box 300,200,20,20');
+  const png = await aia.run('export face box --format png --scale 2');
+  assert.ok(png.ok && png.image, png.text);
+  assert.deepEqual(pngSize(png.image), { width: 92, height: 52 });
+  assert.match(png.text, /^face-box@2x\.png: .* KB, the region 7,7,46,26 of the artboard\./);
+  const svg = await aia.run('export face box --format svg --background none');
+  assert.ok(svg.file);
+  assert.match(svg.file.data, /viewBox="7 7 46 26"/);
+  assert.doesNotMatch(svg.file.data, /data-id="far"/);
+  assert.doesNotMatch(svg.file.data, /<rect /, 'no background');
+  // --context draws everything, not only the ids (what is outside the frame is cut off by it).
+  assert.match((await aia.run('export face box --format svg --context')).file?.data ?? '', /data-id="far"/);
+  const whole = await aia.run('export face --format svg');
+  assert.match(whole.file?.data ?? '', /viewBox="0 0 400 300"/);
+  assert.match((await aia.run('export face --format html')).file?.data ?? '', /aiaRuntime\.createPlayer/);
+  assert.match((await aia.run('export face box --format html')).text, /whole document/);
+  const json = await aia.run('export face ink --format json');
+  assert.deepEqual(JSON.parse(json.file?.data ?? '[]').map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
+  assert.match((await aia.run('export face --format gif')).text, /--format is one of: png, svg, html, json/);
+  assert.match((await aia.run('export face nope --format png')).text, /no object "nope"/);
+  assert.match((await aia.run('export face --format png --scale 40')).text, /over 8000 px/);
+  assert.match((await aia.run('export face --format png --background white')).text, /only none/);
+});

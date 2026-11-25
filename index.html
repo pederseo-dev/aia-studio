@@ -45,21 +45,24 @@
     </header>
 
     <main id="space">
+      <!-- The columns are stacks of panels; each one folds by its title (src/editor/panels.js). -->
       <aside id="layers-panel" class="panel">
-        <div class="header">
-          <h2>Layers</h2>
-          <span class="spacer"></span>
-          <div class="dropdown">
-            <button id="layer-new" type="button" class="icon" aria-haspopup="menu" aria-expanded="false" title="New layer" aria-label="New layer" data-icon="folderPlus"></button>
-            <div id="layer-menu" class="menu right" role="menu" hidden>
-              <button type="button" role="menuitem" data-type="vector" title="Vector layer, as in Moho: holds the drawing"><span class="with-icon" data-icon="vector">Vector</span></button>
-              <button type="button" role="menuitem" data-type="image" title="Image layer: a picture (PNG, JPEG, WebP or SVG), for example a reference to draw over. You can also drop picture files on the canvas"><span class="with-icon" data-icon="image">Image…</span></button>
-              <button type="button" role="menuitem" data-type="group" title="Group layer: holds other layers"><span class="with-icon" data-icon="group">Group</span></button>
+        <section id="layers-section" class="section" data-panel="layers">
+          <div class="header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="tree"><span class="chevron" data-icon="chevron"></span><h2>Layers</h2></button>
+            <span class="spacer"></span>
+            <div class="dropdown">
+              <button id="layer-new" type="button" class="icon" aria-haspopup="menu" aria-expanded="false" title="New layer" aria-label="New layer" data-icon="folderPlus"></button>
+              <div id="layer-menu" class="menu right" role="menu" hidden>
+                <button type="button" role="menuitem" data-type="vector" title="Vector layer, as in Moho: holds the drawing"><span class="with-icon" data-icon="vector">Vector</span></button>
+                <button type="button" role="menuitem" data-type="image" title="Image layer: a picture (PNG, JPEG, WebP or SVG), for example a reference to draw over. You can also drop picture files on the canvas"><span class="with-icon" data-icon="image">Image…</span></button>
+                <button type="button" role="menuitem" data-type="group" title="Group layer: holds other layers"><span class="with-icon" data-icon="group">Group</span></button>
+              </div>
             </div>
+            <button id="layer-delete" type="button" class="icon" title="Delete layer (Del)" aria-label="Delete layer" data-icon="delete"></button>
           </div>
-          <button id="layer-delete" type="button" class="icon" title="Delete layer (Del)" aria-label="Delete layer" data-icon="delete"></button>
-        </div>
-        <ul id="tree" class="tree" role="tree"></ul>
+          <ul id="tree" class="tree" role="tree"></ul>
+        </section>
       </aside>
 
       <section id="canvas-area">
@@ -68,13 +71,17 @@
       </section>
 
       <aside id="right-panel" class="panel">
-        <section id="inspector-section" class="section">
-          <div class="header"><h2>Inspector</h2><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
+        <section id="inspector-section" class="section" data-panel="inspector">
+          <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="inspector"><span class="chevron" data-icon="chevron"></span><h2>Inspector</h2></button><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
           <div id="inspector" class="inspector"></div>
         </section>
-        <section id="json-panel" class="section">
+        <section id="export-section" class="section fit" data-panel="export">
+          <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="export"><span class="chevron" data-icon="chevron"></span><h2>Export</h2></button><span class="spacer"></span><span id="export-title" class="faint"></span></div>
+          <div id="export" class="inspector export-panel"></div>
+        </section>
+        <section id="json-panel" class="section" data-panel="json">
           <div class="header">
-            <h2>Document JSON</h2>
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="json"><span class="chevron" data-icon="chevron"></span><h2>Document JSON</h2></button>
             <span class="spacer"></span>
             <button id="json-copy" type="button" class="icon" title="Copy the JSON" aria-label="Copy the JSON" data-icon="copy"></button>
           </div>

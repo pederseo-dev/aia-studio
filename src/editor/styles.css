@@ -141,12 +141,21 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 
 #space { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-.panel > .header { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--border); min-height: 34px; }
 #layers-panel { border-right: 1px solid var(--border); }
 #right-panel { border-left: 1px solid var(--border); }
-#right-panel > .section { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-#right-panel > .section + .section { border-top: 1px solid var(--border); }
-#right-panel .header { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--border); min-height: 34px; }
+/* A column is a stack of panels; each folds by its title (panels.js). A folded one keeps only its header, a "fit"
+   one (Export) takes the room its content needs, the others share the rest. */
+.panel > .section { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.panel > .section.fit { flex: 0 1 auto; max-height: 50%; }
+.panel > .section.folded { flex: 0 0 auto; }
+.panel > .section.folded > :not(.header) { display: none; }
+.panel > .section + .section { border-top: 1px solid var(--border); }
+.panel .header { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 6px; border-bottom: 1px solid var(--border); min-height: 34px; }
+.panel > .section.folded > .header { border-bottom: 0; }
+.panel-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.panel-toggle:hover h2 { color: var(--text); }
+.panel-toggle .chevron .ico { width: 14px; height: 14px; transform: rotate(90deg); transition: transform 0.1s; color: var(--faint); }
+.panel > .section.folded .panel-toggle .chevron .ico { transform: none; }
 
 /* ---------- Layers ---------- */
 
@@ -355,6 +364,12 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 .inspector .choice-buttons button[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .inspector .shape-select { flex: 1; min-width: 0; height: 24px; }
 .inspector .shape-select option, .inspector .shape-select optgroup { background: var(--panel); color: var(--text); }
+/* Export: what is selected as a file. */
+.export-panel { flex: 1 1 auto; }
+.export-panel select { height: 24px; }
+.export-panel select option { background: var(--panel); color: var(--text); }
+.export-panel label.check { display: inline-flex; align-items: center; gap: 4px; }
+.export-panel .export-status { color: var(--faint); margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .inspector :is(.new-shapes, .points-section) { margin: 0 -10px 8px; padding: 6px 10px 8px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .inspector h3 { margin: 0 0 4px; font-size: 11px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
 .inspector h3.section { margin: 10px -10px 6px; padding: 8px 10px 0; border-top: 1px solid var(--border); }

@@ -10,7 +10,7 @@ import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { svgToPng } from '../png.js';
-import { bundleRuntime } from '../bundle.js';
+import { EXPORT_FORMATS, exportFile } from '../export.js';
 import { AiaError, boxLine, ok } from './common.js';
 
 /**
@@ -30,20 +30,38 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> --format svg|html [--out file]',
-      summary: 'The document as a file to use outside aia-studio: a still SVG, or a web page that plays it',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json [--scale n] [--background none] [--context] [--resolved] [--out file]',
+      summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
-        'svg: the drawing as it looks now. html: one page with the document and the runtime inside, which plays it in\n' +
-        'any browser with no server and nothing else (the runtime is the same drawing code as the editor). From the\n' +
-        'CLI the file goes to --out, or to the temp folder (the path is printed).',
+        'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
+        'vector graphics. --background none leaves them clear instead of the document’s background. html: one page that\n' +
+        'plays the whole document in any browser with nothing else (the same drawing code as the editor). json: the\n' +
+        'objects as they are saved, with what is inside them (--resolved: shared points with their x, y).\n' +
+        'With ids, only those objects (and what is inside them) are drawn, framed around them with room for their\n' +
+        'strokes; --context draws everything in that frame instead. The editor’s Export section does the same.\n' +
+        'From the CLI the file goes to --out, or to the temp folder (the path is printed); over MCP a png comes back\n' +
+        'as an image and the other formats as text.\n' +
+        'Example: aia export face head eye_l eye_r --format png --scale 2 --background none',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const format = args.flags.format ?? 'svg';
-        if (format !== 'svg' && format !== 'html') throw new AiaError('--format is svg or html');
+        if (typeof format !== 'string' || !EXPORT_FORMATS.includes(/** @type {any} */ (format))) throw new AiaError(`--format is one of: ${EXPORT_FORMATS.join(', ')}`);
+        const background = args.flags.background;
+        if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
         const { document } = await store.get(id, ORIGIN);
-        const assets = await store.assetUrls(id, document);
-        const data = format === 'svg' ? toSvg(document, { assetUrl: (src) => assets[src] ?? null }) : htmlPage(document, assets);
-        return { ok: true, text: `${id}.${format}: ${Math.round(data.length / 102.4) / 10} KB`, file: { name: `${id}.${format}`, data } };
+        const file = await exportFile(store, id, document, {
+          format: /** @type {import('../export.js').ExportFormat} */ (format),
+          ids: args.positional.slice(1),
+          scale: number(args, 'scale') ?? 1,
+          background: background !== 'none',
+          around: args.flags.context === true,
+          resolved: args.flags.resolved === true,
+        });
+        const { x, y, width, height } = file.box;
+        const size = typeof file.data === 'string' ? file.data.length : file.data.byteLength;
+        const text = `${file.name}: ${Math.round(size / 102.4) / 10} KB, the region ${x},${y},${width},${height} of the artboard.`;
+        if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
+        return { ok: true, text, file: { name: file.name, data: String(file.data) } };
       },
     },
 
@@ -145,38 +163,6 @@ export function outputCommands(ctx) {
   };
 }
 
-
-/**
- * A web page that plays a document with the runtime, with nothing else to load (its pictures go inside).
- * @param {import('../../src/core/document.js').Doc} doc @param {Record<string, string>} assets data URLs by name
- */
-function htmlPage(doc, assets) {
-  /** @param {string} text */
-  const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const json = JSON.stringify(doc).replace(/</g, '\\u003c');
-  const assetJson = JSON.stringify(assets).replace(/</g, '\\u003c');
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(String(doc.meta.name ?? 'aia-studio'))}</title>
-<style>html, body { margin: 0; height: 100%; } body { display: grid; place-items: center; background: #2b2a33; } svg { max-width: 100vw; max-height: 100vh; height: auto; }</style>
-</head>
-<body>
-<svg id="aia" xmlns="http://www.w3.org/2000/svg"></svg>
-<script type="application/json" id="aia-document">${json}</script>
-<script type="application/json" id="aia-assets">${assetJson}</script>
-<script>
-${bundleRuntime()}</script>
-<script>
-const read = (id) => JSON.parse(document.getElementById(id).textContent);
-aiaRuntime.createPlayer(document.getElementById('aia'), read('aia-document'), { assets: read('aia-assets') });
-</script>
-</body>
-</html>
-`;
-}
 
 /** Pixels of the margin where the grid's numbers go. */
 const RULER = 34;

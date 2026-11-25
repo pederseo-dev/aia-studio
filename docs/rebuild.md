@@ -586,6 +586,25 @@ proportions of the head; symmetrical), one looking at its renders and one withou
 - Not done: a flag for commands to take artboard coordinates in a transformed layer (the answers say where things
   landed; decide after the "after" test). Labels of small parts can cover each other.
 
+**Step 3, Export (2026-11-25):** one function, `exportFile` in `server/export.js`, makes the file for the editor and
+the AI. PNG (a scale in px per unit, up to 8000 px), SVG, HTML (the player, whole document only) and JSON (the
+objects with what is inside them, as saved, or resolved). With ids, only those objects are drawn, framed around them
+with room for half the widest stroke (whole units); `around` draws everything in that frame; `background: false`
+leaves it clear. The file is named after the document and the ids (`face-eye_l@2x.png`).
+- **Editor:** an **Export panel** under the Inspector (`src/editor/exportPanel.js`; first tried as a section at the
+  end of the Inspector, where it was out of sight below a part's sections), for what is selected (nothing: the
+  document; its header names it): Format, Scale (PNG), Background and «Include what is around» (PNG, SVG), Resolved
+  (JSON), Export (the server answers the file through `POST /api/documents/<id>/export`; Electron asks where to
+  save it) and, for JSON, Copy. The choices are kept per person in the browser (`aia.export`).
+- **Panels that fold (asked by the user, as Rive's property groups):** each column is a stack of panels (Layers on
+  the left, where more panels will go under it later; Inspector, Export and Document JSON on the right), and a click
+  on a panel's title (a chevron and its name) folds it to its header, so the others take its room
+  (`src/editor/panels.js`; a `section[data-panel]` with a `.panel-toggle` button; folded ones kept in the browser,
+  `aia.panels`). Export takes the room its content needs (at most half the column); the others share the rest.
+- **AI:** `aia export <doc> [id…] --format png|svg|html|json [--scale n] [--background none] [--context]
+  [--resolved]`; the answer says the region of the artboard. Over MCP a PNG comes back as an image. (`--context` and
+  not `--around`, which `transform` takes with a place.)
+
 ## Next: Fill & Stroke (part 4)
 
 **Where it stands (2026-11-19, read this first):** the tool is **Create Shape** (F, the bean), as Moho's: it picks
