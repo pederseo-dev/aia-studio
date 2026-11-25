@@ -275,7 +275,7 @@ export function transformVertices(part, indices, m) {
 }
 
 /** The four control points of the stretch from vertex `i` to the next one. @param {Vertex[]} vertices @param {number} i @returns {[Point, Point, Point, Point]} */
-function controlsOf(vertices, i) {
+export function controlsOf(vertices, i) {
   const a = vertices[i];
   const b = vertices[(i + 1) % vertices.length];
   return [

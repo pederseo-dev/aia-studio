@@ -4,7 +4,7 @@
 // image layer one <image>; hidden layers and parts are left out. Where an image's file
 // is found depends on who draws: the editor asks the server, the PNG and the export put the file inside (data URLs).
 
-import { childrenOf } from './document.js';
+import { childrenOf, findObject, subtree } from './document.js';
 import { holeOutlinesOf, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc, strokedOutlines } from './points.js';
 import { hiddenFlags, hidesEdges } from './edges.js';
@@ -15,8 +15,11 @@ import { svgTransform } from './transform.js';
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null }} DrawOptions assetUrl: the href of an asset file (null: it is
- *   not there, so nothing is drawn); by default "assets/<src>", next to the document
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[] }} DrawOptions assetUrl: the href of an asset
+ *   file (null: it is not there, so nothing is drawn); by default "assets/<src>", next to the document. only: draw
+ *   just these objects (with what is inside them, inside the layers that hold them, transformed as they are)
+ * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null }} DrawContext
+ * @typedef {import('./geometry.js').Box} Box
  */
 
 /** @param {string} src */
@@ -134,14 +137,14 @@ function drawPart(part) {
 /**
  * @param {Doc} doc
  * @param {string | null} parent
- * @param {Required<DrawOptions>} options
+ * @param {DrawContext} options
  * @returns {SvgNode[]}
  */
 function drawChildren(doc, parent, options) {
   /** @type {SvgNode[]} */
   const nodes = [];
   for (const object of childrenOf(doc, parent)) {
-    if (object.visible === false) continue;
+    if (object.visible === false || (options.keep && !options.keep.has(object.id))) continue;
     if (object.type === 'group' || object.type === 'vector' || object.type === 'image') {
       const transform = svgTransform(doc, object);
       const children = object.type === 'image' ? drawImage(object, options) : drawChildren(doc, object.id, options);
@@ -155,7 +158,7 @@ function drawChildren(doc, parent, options) {
 
 /**
  * An image layer's picture, from (0, 0) to (width, height) in its own coordinates.
- * @param {DocObject} layer @param {Required<DrawOptions>} options
+ * @param {DocObject} layer @param {DrawContext} options
  * @returns {SvgNode[]}
  */
 function drawImage(layer, options) {
@@ -173,24 +176,40 @@ function drawImage(layer, options) {
  * @param {DrawOptions} [options]
  * @returns {{ width: number, height: number, background: string | null, nodes: SvgNode[] }}
  */
-export function drawDocument(doc, { assetUrl = besideTheDocument } = {}) {
+export function drawDocument(doc, { assetUrl = besideTheDocument, only } = {}) {
   doc = resolveDoc(doc);
   const background = doc.meta.background === undefined ? '#ffffff' : doc.meta.background;
   return {
     width: Number(doc.meta.width ?? 800),
     height: Number(doc.meta.height ?? 600),
     background: background === null ? null : String(background),
-    nodes: drawChildren(doc, null, { assetUrl }),
+    nodes: drawChildren(doc, null, { assetUrl, keep: only ? kept(doc, only) : null }),
   };
 }
 
 /**
- * The drawing as SVG text (for previews and files).
- * @param {Doc} doc
- * @param {DrawOptions} [options]
+ * What drawing only some objects draws: each of them, everything inside it, and the layers that hold it.
+ * @param {Doc} doc @param {string[]} ids @returns {Set<string>}
  */
-export function toSvg(doc, options) {
+function kept(doc, ids) {
+  /** @type {Set<string>} */
+  const keep = new Set();
+  for (const id of ids) {
+    for (const o of subtree(doc, id)) keep.add(o.id);
+    for (let o = findObject(doc, id); o?.parent; o = findObject(doc, o.parent)) keep.add(o.parent);
+  }
+  return keep;
+}
+
+/**
+ * The drawing as SVG text (for previews and files): the artboard, or a region of it (in artboard coordinates; the
+ * background is the artboard's, so a region beyond it is clear there).
+ * @param {Doc} doc
+ * @param {DrawOptions & { region?: Box }} [options]
+ */
+export function toSvg(doc, options = {}) {
   const { width, height, background, nodes } = drawDocument(doc, options);
+  const view = options.region ?? { x: 0, y: 0, width, height };
   /** @param {string} text */
   const escape = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   /** @param {SvgNode} node @returns {string} */
@@ -201,5 +220,5 @@ export function toSvg(doc, options) {
     return node.children.length ? `<${node.tag}${attrs}>${node.children.map(write).join('')}</${node.tag}>` : `<${node.tag}${attrs}/>`;
   };
   const back = background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${back}${nodes.map(write).join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${r(view.width)}" height="${r(view.height)}" viewBox="${r(view.x)} ${r(view.y)} ${r(view.width)} ${r(view.height)}">${back}${nodes.map(write).join('')}</svg>`;
 }

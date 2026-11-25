@@ -505,6 +505,64 @@ keeps it quick. Still to keep in mind: the editor redraws the whole SVG on each 
 hundreds of shapes; with thousands, redraw only what changed), the runtime will need to update only what an animation
 changes instead of redrawing each frame (parts 6 and 7), and lookups by id walk the list of objects.
 
+## Next: seeing, measuring and export (agreed 2026-11-25)
+
+**Where it stands (read this first):** the current stage, after part 4 and Connect AI. The aim: any AI, through the
+MCP or the CLI, with or without vision, draws with measures instead of guessing; and the person exports what is
+selected. Asked by the user after an AI tried the app from Claude Desktop and said it worked blind: the render gave
+only its size in px (not the artboard's, so no scale), `--labels` was missing from the MCP's `render`, nothing gave a
+part's box or center, and the guide explains the model but not how to draw.
+- **Rule: every visual aid has a twin in text.** An AI that sees uses both; one that does not, the text alone.
+  Measures go first: plan in numbers, build, check in numbers, and look at the picture for what numbers do not say.
+- **What the AI reads is in artboard coordinates** (boxes, answers, the render's rulers), whatever layer transforms
+  there are; commands that take a place keep the layer's coordinates (a flag for artboard ones is to decide in step 2).
+- **The grid is a view aid, not content:** it is drawn in the render (and later, maybe, in the editor's view), never
+  as a layer of the document, so it is not exported, not in Layers and cannot be moved by mistake.
+- **Export** is a section at the end of the Inspector, as in Figma, for what is selected (nothing: the document).
+  Formats: PNG (scale, transparent or the document's background), SVG, HTML (the player) and the raw JSON (as saved
+  or resolved). `.aia`, video and Lottie stay in part 7. `aia export` does the same with ids, and the PNG comes from
+  the server (resvg) for both, so the person and the AI get the same pixels.
+- **Drawing only a selection or a region** is one function of the core, used by the AI's `render --only` / `--crop`
+  and by Export.
+
+Steps, each with its tests, closed as usual:
+1. **Core:** the exact box of parts and layers on the artboard (curves by their extremes, through layer transforms),
+   and drawing only some objects or a region of the artboard.
+2. **The AI sees and measures:** `aia bounds`; `render` with `--grid` (rulers in artboard units in a margin), the
+   scale in its answer, `--only` / `--crop` and `--labels` with part names; the MCP's `render` with the same options;
+   answers of `rect`, `ellipse`, `move`, `transform`… that say the resulting box.
+3. **Export:** the Inspector's section and `aia export <doc> [id…] --format png|svg|html|json`.
+4. **The guide** (open topic 4): `aia guide drawing` (the craft: plan in numbers, big to small, symmetry with `copy`,
+   names, tracing a reference, one layer per piece that will move), drawing styles to choose from (`aia guide style
+   <name>`), and that the AI asks the person which style when they did not say. The user has more points for it, to
+   discuss when we get there.
+5. **Before and after:** the `ai-tester` draws the same task before and after these steps, with vision and without.
+
+**Step 1, the core (2026-11-25):** `src/core/measure.js`: `outlineBox` is the exact box of an outline through a
+matrix (an affine map of a cubic is the cubic of the mapped controls, so the curve is mapped first, then measured at
+its vertices and where it turns back; the old `vertexBounds` counts the handles, a little loose on curves);
+`artboardBox` gives it for a part (its drawn outline, followed stretches included), a layer (the box of its content)
+or an image layer (its picture), all through `worldOf`; `measure(doc, ids?)` lists `{ id, type, box, center, shown }`
+(`shown`: it and its layers are visible; hidden content is measured where it would be). Drawing: `drawDocument(doc,
+{ only })` draws just some objects, with what is inside them and the layers that hold them, transformed as they are;
+`toSvg(doc, { region })` draws a region of the artboard (its viewBox and size). Tests: `tests/measure.test.js`.
+
+**The "before" test (2026-11-25):** two `ai-tester`s with the CLI drew the same front-view face from a task in numbers
+(a head 300 × 360 centered on the 800 × 600 artboard; ears, eyes with pupils, nose, mouth and hair placed in
+proportions of the head; symmetrical), one looking at its renders and one without vision (reports:
+`docs/ai-tests/2026-11-25-face-before-vision.md`, `…-before-blind.md`). Measured afterwards with `measure()`:
+- **Both placed every `--box` part exactly** (0 units off; symmetric). With numbers given, placing is arithmetic.
+- **The cost was checking:** 49 commands (3 renders) with vision, 63 without; about 25 and 30 of them `aia at`
+  probes, point by point, to find edges, and mental math on `show`'s vertices. The renders found nothing to fix:
+  the picture added little that numbers did not.
+- **The free shape was the weak part:** the hair (a cap written as Bézier handles by hand in `ops`) pokes out of the
+  head at its lower corners (7 units with vision, 4 without), and neither could measure its real reach.
+- Findings: no command gives a part's drawn box, the gap or overlap of two parts, or checks symmetry; `aia at` has a
+  reach its help does not state (≈3 units) and says "element" for a part with its own fill and stroke, which both read
+  as not telling fill from stroke; no mirrored copy, so each pair is written twice with reflected numbers.
+- **For the "after" test:** the same task, plus one without numbers (proportions said in words, or tracing a
+  reference image), since a task in numbers does not test seeing.
+
 ## Next: Fill & Stroke (part 4)
 
 **Where it stands (2026-11-19, read this first):** the tool is **Create Shape** (F, the bean), as Moho's: it picks
