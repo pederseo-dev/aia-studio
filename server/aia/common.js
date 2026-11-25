@@ -2,9 +2,11 @@
 // that work on the store (a context made once per interpreter).
 
 import { findObject } from '../../src/core/document.js';
-import { around, bounds, multiply, rotate, roundVertex, scale, shapePoint, transformPart, translate, verticesOf } from '../../src/core/geometry.js';
+import { around, bounds, IDENTITY, multiply, rotate, roundVertex, scale, shapePoint, transformPart, translate, verticesOf } from '../../src/core/geometry.js';
+import { worldOf } from '../../src/core/transform.js';
 import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
+import { measure } from '../../src/core/measure.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
@@ -16,6 +18,9 @@ import { pointsNamed, resolveDoc } from '../../src/core/points.js';
  */
 
 export class AiaError extends Error {}
+
+/** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
+const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
 const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show']);
 
@@ -71,6 +76,7 @@ export function parseArgs(words) {
     if (word.startsWith('--') && word.length > 2) {
       const name = word.slice(2);
       if (BOOLEAN_FLAGS.has(name)) args.flags[name] = true;
+      else if (OPTIONAL_NUMBER_FLAGS.has(name)) args.flags[name] = i + 1 < words.length && /^-?[\d.]+$/.test(words[i + 1]) ? words[++i] : true;
       else {
         if (i + 1 >= words.length) throw new AiaError(`--${name} needs a value`);
         args.flags[name] = words[++i];
@@ -82,6 +88,26 @@ export function parseArgs(words) {
 
 /** @param {string} text @returns {Result} */
 export const ok = (text) => ({ ok: true, text });
+
+/** @param {number} n */
+const tenth = (n) => Math.round(n * 10) / 10 || 0;
+
+/**
+ * One object's place on the artboard, as --box takes it: "head: box 250,120,300,360 · center 400,300".
+ * @param {import('../../src/core/measure.js').Measure} m
+ */
+export function boxLine(m) {
+  if (!m.box || !m.center) return `${m.id}: draws nothing`;
+  const { x, y, width, height } = m.box;
+  return `${m.id}: box ${tenth(x)},${tenth(y)},${tenth(width)},${tenth(height)} · center ${tenth(m.center.x)},${tenth(m.center.y)}${m.shown ? '' : ' (hidden)'}`;
+}
+
+/**
+ * Where some objects are now, on the artboard, a line each: what the commands that draw or move answer, so the AI
+ * reads the result without measuring it again.
+ * @param {import('../../src/core/document.js').Doc} doc @param {string[]} ids
+ */
+export const placedText = (doc, ids) => ['On the artboard:', ...measure(doc, ids).map((m) => `  ${boxLine(m)}`)].join('\n');
 
 const LINE = 100;
 
@@ -191,8 +217,8 @@ export function createContext({ store, schema }) {
     if (!Number.isFinite(degrees) || !Number.isFinite(sx) || !Number.isFinite(sy) || !sx || !sy) throw new AiaError('--rotate is degrees and --scale a number (or sx,sy), not 0');
     const m = multiply(translate(move.x, move.y), around(pivot, multiply(rotate(degrees), scale(sx, sy))));
     const ops = parts.map((part) => ({ op: 'set', target: part.id, props: transformPart(part, m) }));
-    await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${names.join(', ')}` });
-    return ok(`Transformed ${names.join(', ')} around ${round(pivot.x)}, ${round(pivot.y)}.`);
+    const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${names.join(', ')}` });
+    return ok(`Transformed ${names.join(', ')} around ${round(pivot.x)}, ${round(pivot.y)}.\n${placedText(after, names)}`);
   };
 
   /** @param {number} n */
@@ -271,9 +297,12 @@ export function createContext({ store, schema }) {
       ...(holder ? [] : [{ op: 'create', type: 'vector', id: layer }]),
       { op: 'create', type: 'path', id: partId, parent: layer, props: { vertices: shaped, ...styleFlags(args) } },
     ];
-    await store.apply(id, ops, { origin: ORIGIN, note: `Draw ${kind} ${partId}` });
+    const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Draw ${kind} ${partId}` });
     const named = names.filter(Boolean).length ? `, named ${names.filter(Boolean).map((n) => `${partId}.${n}`).join(', ')}` : '';
-    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ' (a new layer)'}: ${shaped.length} points${named}.`);
+    // In a moved, turned or scaled layer, --box is in the layer's own coordinates, so the artboard box differs.
+    const moved = worldOf(after, partId).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9);
+    const note = moved ? `\n${layer} is transformed: --box is in its own coordinates, so on the artboard the ${kind} is elsewhere.` : '';
+    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ' (a new layer)'}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}`);
   };
 
   /** curve / corner: reshapes points as point editing does. @param {Args} args @param {boolean} corner */

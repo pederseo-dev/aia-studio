@@ -563,6 +563,29 @@ proportions of the head; symmetrical), one looking at its renders and one withou
 - **For the "after" test:** the same task, plus one without numbers (proportions said in words, or tracing a
   reference image), since a task in numbers does not test seeing.
 
+**Step 2, the AI sees and measures (2026-11-25):**
+- **`aia bounds <doc> [id…]`** (`server/aia/output.js`, on `measure`): each layer and part with its box as
+  `x,y,width,height` (what `--box` takes) and its center, on the artboard; indented by layer without ids; a shape's
+  part says fill or stroke, a hidden one is marked, and a transformed layer says its parts' vertices are in its own
+  coordinates.
+- **`aia render`**: the answer says which region of the artboard the image shows and its scale ("1 unit = 9.52 px").
+  `--grid [step]` draws lines at multiples of a round step (about 10 over the longer side) or the one given, numbered
+  in a 34 px margin on the top and left. `--crop x,y,w,h`, or `--crop eye_l,eye_r` for the region around objects (a
+  fifth of their size around them, whole numbers), draws everything there, 800 px wide by default. `--only ids` draws
+  just those objects (with what is inside them), framed the same way. `--labels` names each element at its center and
+  leaves out the point names the core gave by itself (`head_1`). The image stays within 2000 px both ways.
+- **The MCP's `render`** takes `grid` (true or a step), `crop`, `only` and `labels`, as the CLI; its instructions say
+  to measure with `bounds`. (Claude Desktop must be restarted to see the new options.)
+- **The answers of `rect`, `ellipse`, `copy`, `move`, `transform`, `shape` and `fill`** end with where the result is
+  on the artboard (`placedText` in `server/aia/common.js`); drawing into a transformed layer says that `--box` was in
+  the layer's coordinates.
+- **`aia copy --mirror x`**: the copy flipped across the up-down line at x (the other side of a symmetrical drawing),
+  asked by both AIs of the "before" test.
+- `aia at`'s help says its reach (2 units plus half the stroke width) and what an element is; `guide start` has a
+  "Measure, do not guess" paragraph with `bounds`, `--grid`, `--crop` and `--only`, and `copy --mirror`.
+- Not done: a flag for commands to take artboard coordinates in a transformed layer (the answers say where things
+  landed; decide after the "after" test). Labels of small parts can cover each other.
+
 ## Next: Fill & Stroke (part 4)
 
 **Where it stands (2026-11-19, read this first):** the tool is **Create Shape** (F, the bean), as Moho's: it picks

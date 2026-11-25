@@ -36,7 +36,9 @@ const server = new McpServer(
     instructions:
       'aia-studio is a 2D vector drawing and animation tool. Everything is done with `aia` commands through the aia tool: ' +
       'start with "help" and "guide start". Before changing a document, look at "history <doc>": steps by "user" are the ' +
-      'person’s own touch-ups and must be kept. After a visible change, look at it with the render tool.',
+      'person’s own touch-ups and must be kept. Measure instead of guessing: "bounds <doc>" gives where each part is on ' +
+      'the artboard, in numbers. After a visible change, look at it with the render tool (grid: true numbers it; crop ' +
+      'looks closer).',
   },
 );
 
@@ -64,13 +66,32 @@ server.registerTool(
 server.registerTool(
   'render',
   {
-    description: 'The document as a PNG image (the artboard as the editor draws it), to check the work by eye.',
+    description:
+      'The document as a PNG image (the artboard as the editor draws it), to check the work by eye; the same as the ' +
+      '"render" command (help render). The answer says which region of the artboard it shows and its scale. ' +
+      'Measures in numbers: the command "bounds <doc>".',
     inputSchema: {
       doc: z.string().describe('document id'),
-      width: z.number().int().positive().max(2000).optional().describe('width in px; the artboard width by default'),
+      width: z.number().int().positive().max(2000).optional().describe('width in px; the artboard width by default, 800 for a closer look'),
+      grid: z
+        .union([z.boolean(), z.number().positive()])
+        .optional()
+        .describe('true: lines every round step, numbered in a margin in artboard units, to read places off; or the step, for example 50'),
+      crop: z.string().optional().describe('a closer look: a region of the artboard "x,y,w,h", or ids "eye_l,eye_r" for the region around them'),
+      only: z.string().optional().describe('ids, comma-separated: draw only these parts or layers, framed around them'),
+      labels: z.boolean().optional().describe('name each element at its center and mark the named and shared points'),
     },
   },
-  async ({ doc, width }) => run(['render', doc, ...(width ? ['--width', String(width)] : [])]),
+  async ({ doc, width, grid, crop, only, labels }) =>
+    run([
+      'render',
+      doc,
+      ...(width ? ['--width', String(width)] : []),
+      ...(grid === true ? ['--grid'] : typeof grid === 'number' ? ['--grid', String(grid)] : []),
+      ...(crop ? ['--crop', crop] : []),
+      ...(only ? ['--only', only] : []),
+      ...(labels ? ['--labels'] : []),
+    ]),
 );
 
 await server.connect(new StdioServerTransport());

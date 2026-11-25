@@ -306,3 +306,49 @@ test('aia at says what is drawn at a place; aia edge hides a chain of stretches 
   assert.match((await aia.run('style face nope --fill #000000')).text, /no part "nope"/);
   assert.match((await aia.run('style face box --stroke-cap flat')).text, /--stroke-cap is one of/);
 });
+
+/** A PNG's size, from its header. @param {Buffer} png */
+const pngSize = (png) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
+
+test('aia bounds and the answers of drawing commands say where things are on the artboard', async () => {
+  await ok('new "Face" --width 800 --height 600');
+  assert.match(await ok('ellipse face ink head --box 250,120,300,360'), /head: box 250,120,300,360 · center 400,300/);
+  await ok('ellipse face ink eye_l --box 310,244,60,40');
+  // The other side, mirrored across the middle of the artboard.
+  assert.match(await ok('copy face eye_l --mirror 400'), /eye_l_2: box 430,244,60,40 · center 460,264/);
+  assert.match(await ok('move face head.0 --by 0,-20'), /head: box 250,100,300,380/);
+  assert.match(await ok('transform face eye_l --move 0,10'), /eye_l: box 310,254,60,40/);
+  const all = await ok('bounds face');
+  assert.match(all, /^Artboard 800 × 600/);
+  assert.match(all, /\nink: box .* \(vector layer\)\n {2}head: box 250,100,300,380/);
+  // In a turned layer, a box drawn with --box lands elsewhere, and the answers say so.
+  const turned = await ok('transform face ink --rotate 90');
+  assert.match(turned, /ink: box /);
+  assert.match(await ok('rect face ink mouth --box 340,375,120,30'), /ink is transformed: --box is in its own coordinates/);
+  assert.match(await ok('bounds face ink'), /transformed: its parts’ vertices are in its own coordinates/);
+  assert.match((await aia.run('bounds face nope')).text, /no object "nope"/);
+});
+
+test('aia render says what region it shows and its scale; a grid, a closer look, only some parts', async () => {
+  await ok('new "Face" --width 800 --height 600');
+  await ok('ellipse face ink head --box 250,120,300,360');
+  await ok('ellipse face ink eye_l --box 310,244,60,40');
+  const whole = await aia.run('render face --width 400');
+  assert.match(whole.text, /400 × 300 px showing the whole artboard \(800 × 600\); 1 px = 2 units\./);
+  const grid = await aia.run('render face --grid');
+  assert.match(grid.text, /grid every 100 units, numbered on the top and left/);
+  assert.ok(grid.image);
+  assert.equal(pngSize(grid.image).width, 834, 'the margin with the numbers is added to the image');
+  assert.match((await aia.run('render face --grid 50 --labels')).text, /grid every 50 units/);
+  const close = await aia.run('render face --crop eye_l --grid');
+  assert.match(close.text, /showing the region 298,232,84,64 of the 800 × 600 artboard; 1 unit = 9\.52 px/);
+  assert.match((await aia.run('render face --crop 300,200,100,50')).text, /region 300,200,100,50 .* 1 unit = 8 px \(8×\)/);
+  assert.match((await aia.run('render face --only eye_l')).text, /; only eye_l\./);
+  // A tall region keeps the image within the limit.
+  const tall = await aia.run('render face --crop 0,0,10,600');
+  assert.ok(tall.image && pngSize(tall.image).height <= 2000);
+  assert.match((await aia.run('render face --crop 1,2,3')).text, /takes 4 numbers/);
+  assert.match((await aia.run('render face --crop nope')).text, /no object "nope" \(--crop\)/);
+  assert.match((await aia.run('render face --only')).text, /--only needs a value|needs ids/);
+  assert.match((await aia.run('render face --grid 0.5')).text, /too many lines/);
+});

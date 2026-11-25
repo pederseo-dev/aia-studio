@@ -6,7 +6,7 @@ import { insertVertex, nearestOnOutline, verticesOf } from '../../src/core/geome
 import { followedLines, movePointsOps, pointsNamed } from '../../src/core/points.js';
 import { deletePointsOps, followOps, groupOps, namePoint, unweld, weld } from '../../src/core/weld.js';
 import { edgeOps, edgesOps, isHidden, stretchBetweenPoints } from '../../src/core/edges.js';
-import { AiaError, ok } from './common.js';
+import { AiaError, ok, placedText } from './common.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -42,9 +42,10 @@ export function pointsCommands(ctx) {
           throw new AiaError(e.message);
         }
         const note = typeof args.flags.note === 'string' ? args.flags.note : `Move ${names.join(', ')}`;
-        await store.apply(id, ops, { origin: ORIGIN, note });
+        const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note });
         const where = by ? `by ${by.x}, ${by.y}` : `to ${to?.x}, ${to?.y}`;
-        return ok(`Moved ${names.join(', ')} ${where}. Changed: ${ops.map((o) => o.target).join(', ')}.`);
+        const changed = [...new Set(ops.map((o) => String(o.target)))];
+        return ok(`Moved ${names.join(', ')} ${where}. Changed: ${changed.join(', ')}.\n${placedText(after, changed)}`);
       },
     },
 

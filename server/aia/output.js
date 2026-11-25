@@ -1,18 +1,26 @@
-// The `aia` commands of one topic. Output: a file to use elsewhere (export) and a picture to check by eye (render).
+// The `aia` commands of one topic. Output and measures: a file to use elsewhere (export), a picture to check by eye
+// (render: with a grid, a closer look or only some parts) and where things are, in numbers (bounds).
 
 import path from 'node:path';
+import { findObject, subtree } from '../../src/core/document.js';
 import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, verticesOf } from '../../src/core/geometry.js';
-import { worldOf } from '../../src/core/transform.js';
+import { isShown, measure, unionBox } from '../../src/core/measure.js';
+import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
+import { kindOf } from '../../src/core/shapes.js';
 import { svgToPng } from '../png.js';
 import { bundleRuntime } from '../bundle.js';
-import { AiaError, ok } from './common.js';
+import { AiaError, boxLine, ok } from './common.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
  * @typedef {import('./common.js').Context} Context
  * @typedef {import('../../src/core/operations.js').Operation} Operation
+ * @typedef {import('../../src/core/document.js').Doc} Doc
+ * @typedef {import('../../src/core/document.js').DocObject} DocObject
+ * @typedef {import('../../src/core/geometry.js').Box} Box
+ * @typedef {import('../../src/core/geometry.js').Point} Point
  */
 
 const RENDER_MAX = 2000;
@@ -40,25 +48,98 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--labels] [--out file.png]',
-      summary: 'A PNG of the document, to check your work by eye',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--out file.png]',
+      summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
-        'The image is the artboard as the editor and the export draw it, --width px wide (its own width by default).\n' +
+        'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
+        'default; 800 for a closer look). The answer says which region of the artboard it shows and its scale.\n' +
+        '--grid draws lines every step units (a round step by itself, or --grid 50) and numbers them in a margin on the\n' +
+        'top and left, in artboard units: read places off it as you would off a ruler.\n' +
+        '--crop x,y,w,h shows only that region of the artboard, bigger; --crop eye_l (or eye_l,eye_r) shows the\n' +
+        'region around those objects, with what is around them.\n' +
+        '--only eye_l,pupil_l draws only those parts or layers (and what is inside them), framed around them.\n' +
+        '--labels names each element at its center, marks the named points (labeled) and the shared ones (rings).\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
-        'comes back as an image. --labels marks the named points (labeled) and the shared ones (rings) where they\n' +
-        'are on the artboard, to check welds and names.',
+        'comes back as an image. Measures in numbers: aia bounds.\n' +
+        'Example: aia render face --crop eye_l --grid',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const { document } = await store.get(id, ORIGIN);
-        const docWidth = Number(document.meta.width ?? 800);
-        const docHeight = Number(document.meta.height ?? 600);
-        const width = Math.min(RENDER_MAX, number(args, 'width') ?? docWidth);
+        const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
+        const only = idList(document, args.flags.only, '--only');
+        /** @type {Box} */
+        let region = artboard;
+        if (typeof args.flags.crop === 'string') {
+          const words = args.flags.crop.split(',').map((v) => v.trim());
+          const numbers = words.map(Number);
+          if (words.every((w) => w !== '' && Number.isFinite(Number(w))) && numbers.length !== 4) throw new AiaError('--crop x,y,w,h takes 4 numbers (or ids: --crop eye_l)');
+          if (numbers.length === 4 && numbers.every(Number.isFinite)) {
+            if (numbers[2] <= 0 || numbers[3] <= 0) throw new AiaError('--crop x,y,w,h needs a width and a height above 0');
+            region = { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] };
+          } else region = framed(document, /** @type {string[]} */ (idList(document, args.flags.crop, '--crop')));
+        } else if (args.flags.crop !== undefined) throw new AiaError('--crop is x,y,w,h or ids: --crop 300,200,200,150 or --crop eye_l');
+        else if (only) region = framed(document, only);
+        const whole = region === artboard;
+        let width = Math.min(RENDER_MAX, number(args, 'width') ?? (whole ? artboard.width : 800));
+        // The height stays within the limit too.
+        width = Math.max(1, Math.min(width, Math.floor((RENDER_MAX * region.width) / region.height)));
+        const unit = region.width / width; // artboard units per image px
+        const step = gridStep(args.flags.grid, region);
         const assets = await store.assetUrls(id, document);
-        const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null });
-        const svg = args.flags.labels === true ? withPoints(document, drawn, docWidth / width) : drawn;
-        const image = svgToPng(svg, width, { text: args.flags.labels === true });
-        const height = Math.round((width * docHeight) / docWidth);
-        return { ok: true, text: `${id}: ${width} × ${height} px`, image, name: `${id}.png` };
+        const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null, only, region });
+        const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
+        const labels = args.flags.labels === true ? labelMarks(document, unit, only) : '';
+        const margin = step ? RULER * unit : 0;
+        const view = { x: region.x - margin, y: region.y - margin, width: region.width + margin, height: region.height + margin };
+        const outWidth = Math.round(width + (step ? RULER : 0));
+        const outHeight = Math.round((outWidth * view.height) / view.width);
+        const grid = step ? gridMarks(region, step, unit) : '';
+        const svg =
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${view.x} ${view.y} ${view.width} ${view.height}">` +
+          (step ? `<rect x="${view.x}" y="${view.y}" width="${view.width}" height="${view.height}" fill="#ececf0"/>` : '') +
+          (step && !whole ? `<rect x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}" fill="#ffffff"/>` : '') +
+          `${inner}${grid}${labels}</svg>`;
+        const image = svgToPng(svg, outWidth, { text: !!labels || !!step });
+        const zoom = 1 / unit;
+        const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
+        const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
+        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : ''].filter(Boolean);
+        return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.`, image, name: `${id}.png` };
+      },
+    },
+
+    bounds: {
+      usage: 'aia bounds <doc> [id…]',
+      summary: 'Where parts and layers are on the artboard: the box and center of each, in numbers',
+      details:
+        'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
+        'not where their handles reach; strokes not counted), through every layer transform. Without ids it lists\n' +
+        'every layer and part, inside each other; a part of a shape says which (fill or stroke). Hidden ones are\n' +
+        'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
+        'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
+        'Example: aia bounds face head eye_l eye_r',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const { document } = await store.get(id, ORIGIN);
+        const ids = args.positional.slice(1);
+        for (const n of ids) if (!findObject(document, n)) throw new AiaError(`${id} has no object "${n}"`);
+        const resolvedDoc = resolveDoc(document);
+        /** @param {DocObject} o */
+        const depth = (o) => {
+          let d = 0;
+          for (let p = o.parent; p; p = findObject(document, p)?.parent ?? null) d++;
+          return d;
+        };
+        const lines = measure(document, ids.length ? ids : undefined).map((m) => {
+          const object = /** @type {DocObject} */ (findObject(resolvedDoc, m.id));
+          const kind = object.type === 'path' ? kindOf(object) : object.type;
+          const what =
+            kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${isTransformed(object) ? ', transformed: its parts’ vertices are in its own coordinates' : ''})`;
+          return `${ids.length ? '' : '  '.repeat(depth(object))}${boxLine(m)}${what}`;
+        });
+        const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;
+        if (!lines.length) return ok(`${id} is empty (artboard ${artboard}).`);
+        return ok(`Artboard ${artboard}. Boxes are x,y,width,height on it:\n${lines.join('\n')}`);
       },
     },
   };
@@ -97,28 +178,116 @@ aiaRuntime.createPlayer(document.getElementById('aia'), read('aia-document'), { 
 `;
 }
 
+/** Pixels of the margin where the grid's numbers go. */
+const RULER = 34;
+
+/** @param {number} n */
+const round = (n) => Math.round(n * 100) / 100 || 0;
+
 /**
- * The drawing with its named and shared points marked and labeled where they are on the artboard (aia render
- * --labels), to check welds and names by eye.
- * @param {import('../../src/core/document.js').Doc} doc @param {string} svg @param {number} unit document px per image px
+ * Ids from a flag ("eye_l,pupil_l"), each one checked; undefined when the flag is not given.
+ * @param {Doc} doc @param {string | true | undefined} value @param {string} flag
  */
-function withPoints(doc, svg, unit) {
+function idList(doc, value, flag) {
+  if (value === undefined) return undefined;
+  if (value === true || !value.trim()) throw new AiaError(`${flag} needs ids, comma-separated: ${flag} eye_l,pupil_l`);
+  const ids = value.split(',').map((v) => v.trim()).filter(Boolean);
+  for (const n of ids) if (!findObject(doc, n)) throw new AiaError(`there is no object "${n}" (${flag})`);
+  return ids;
+}
+
+/**
+ * The region around some objects, with room around them (a fifth of their size, at least 10 units), never thinner
+ * than a third of its length, so a line still shows its surroundings.
+ * @param {Doc} doc @param {string[]} ids @returns {Box}
+ */
+function framed(doc, ids) {
+  const box = unionBox(measure(doc, ids).map((m) => m.box));
+  if (!box) throw new AiaError(`${ids.join(', ')} ${ids.length === 1 ? 'draws' : 'draw'} nothing to frame`);
+  const long = Math.max(box.width, box.height, 1);
+  const pad = Math.max(10, long / 5);
+  const width = Math.max(box.width + 2 * pad, long / 3);
+  const height = Math.max(box.height + 2 * pad, long / 3);
+  // Whole numbers, so the answer reads clean.
+  const x = Math.floor(box.x + box.width / 2 - width / 2);
+  const y = Math.floor(box.y + box.height / 2 - height / 2);
+  return { x, y, width: Math.ceil(box.x + box.width / 2 + width / 2) - x, height: Math.ceil(box.y + box.height / 2 + height / 2) - y };
+}
+
+/**
+ * The grid's step: the one asked for, or a round one (1, 2 or 5 times a power of 10) that cuts the longer side of the
+ * region in about 8 to 12; null without --grid.
+ * @param {string | true | undefined} value @param {Box} region
+ */
+function gridStep(value, region) {
+  if (value === undefined) return null;
+  if (value !== true) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) throw new AiaError('--grid takes a step above 0, or nothing: --grid 50');
+    if (Math.max(region.width, region.height) / n > 200) throw new AiaError(`--grid ${value} would draw too many lines here: use a bigger step`);
+    return n;
+  }
+  const rough = Math.max(region.width, region.height) / 10;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 5, 10].map((k) => k * power).find((s) => s >= rough * 0.75) ?? 10 * power;
+}
+
+/**
+ * The grid's lines over a region and their numbers in the margin (top and left), in artboard units.
+ * @param {Box} region @param {number} step @param {number} unit artboard units per image px
+ */
+function gridMarks(region, step, unit) {
+  /** @type {string[]} */
+  const marks = [];
+  const font = 10 * unit;
+  // Lines at whole multiples of the step (counted, so they do not drift).
+  const first = (/** @type {number} */ from) => Math.ceil(from / step - 1e-9);
+  for (let k = first(region.x); k * step <= region.x + region.width + 1e-9; k++) {
+    const x = round(k * step);
+    marks.push(`<line x1="${x}" y1="${region.y}" x2="${x}" y2="${region.y + region.height}" stroke="#2f7cf6" stroke-opacity="${x === 0 ? 0.8 : 0.35}" stroke-width="${unit}"/>`);
+    marks.push(`<text x="${x}" y="${region.y - 8 * unit}" font-family="Arial" font-size="${font}" fill="#3a3a48" text-anchor="middle">${x}</text>`);
+  }
+  for (let k = first(region.y); k * step <= region.y + region.height + 1e-9; k++) {
+    const y = round(k * step);
+    marks.push(`<line x1="${region.x}" y1="${y}" x2="${region.x + region.width}" y2="${y}" stroke="#2f7cf6" stroke-opacity="${y === 0 ? 0.8 : 0.35}" stroke-width="${unit}"/>`);
+    marks.push(`<text x="${region.x - 4 * unit}" y="${y + 3.5 * unit}" font-family="Arial" font-size="${font}" fill="#3a3a48" text-anchor="end">${y}</text>`);
+  }
+  return marks.join('');
+}
+
+/**
+ * Labels over the drawing (aia render --labels): each element's id at its center, the named points labeled and the
+ * shared ones ringed where they are on the artboard. Names the core gave by itself (head_1) are left out: they say
+ * nothing and crowd the picture.
+ * @param {Doc} doc @param {number} unit artboard units per image px @param {string[]} [only] only these (and what is inside them)
+ */
+function labelMarks(doc, unit, only) {
   const shown = resolveDoc(doc);
+  const inside = only ? new Set(only.flatMap((id) => subtree(shown, id).map((o) => o.id))) : null;
   /** @type {string[]} */
   const marks = [];
   /** @param {string} text */
   const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  for (const part of shown.objects) {
+  /** @param {Point} p @param {string} text @param {string} color @param {string} [anchor] */
+  const tag = (p, text, color, anchor = 'start') =>
+    `<text x="${p.x}" y="${p.y}" font-family="Arial" font-size="${11 * unit}" fill="${color}" stroke="#ffffff" stroke-width="${3 * unit}" paint-order="stroke" text-anchor="${anchor}">${escape(text)}</text>`;
+  const parts = shown.objects.filter((o) => o.type === 'path' && (!inside || inside.has(o.id)) && isShown(shown, o));
+  for (const part of parts) {
     const w = worldOf(shown, part.id);
-    for (const [i, v] of verticesOf(part).entries()) {
-      if (!v.name && !v.ref) continue;
+    for (const v of verticesOf(part)) {
+      if (v.ref) {
+        const p = applyMatrix(w, v);
+        marks.push(`<circle cx="${p.x}" cy="${p.y}" r="${4 * unit}" fill="none" stroke="#e0306a" stroke-width="${1.5 * unit}"/>`);
+        continue;
+      }
+      if (!v.name || new RegExp(`^${part.id}_\\d+$`).test(String(v.name))) continue;
       const p = applyMatrix(w, v);
-      const shared = !!v.ref;
-      // A shared vertex sits on its point: only the point itself gets a label.
-      marks.push(`<circle cx="${p.x}" cy="${p.y}" r="${4 * unit}" fill="${shared ? 'none' : '#e0306a'}" stroke="#e0306a" stroke-width="${1.5 * unit}"/>`);
-      if (!shared) marks.push(`<text x="${p.x + 6 * unit}" y="${p.y - 6 * unit}" font-family="Arial" font-size="${11 * unit}" fill="#e0306a" stroke="#ffffff" stroke-width="${3 * unit}" paint-order="stroke">${escape(`${part.id}.${v.name}`)}</text>`);
-      void i;
+      marks.push(`<circle cx="${p.x}" cy="${p.y}" r="${3 * unit}" fill="#e0306a"/>`);
+      marks.push(tag({ x: p.x + 5 * unit, y: p.y - 5 * unit }, `${part.id}.${v.name}`, '#e0306a'));
     }
   }
-  return svg.replace(/<\/svg>$/, `${marks.join('')}</svg>`);
+  for (const m of measure(doc, parts.filter((p) => kindOf(p) === 'element').map((p) => p.id))) {
+    if (m.center) marks.push(tag({ x: m.center.x, y: m.center.y + 4 * unit }, m.id, '#1f4fd1', 'middle'));
+  }
+  return marks.join('');
 }

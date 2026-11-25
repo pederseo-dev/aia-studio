@@ -12,7 +12,7 @@ import { crossingsOf, weldCrossingOps } from '../../src/core/crossings.js';
 import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps } from '../../src/core/transform.js';
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
 import { applyOps } from '../../src/core/operations.js';
-import { AiaError, ok } from './common.js';
+import { AiaError, ok, placedText } from './common.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -67,9 +67,13 @@ export function shapesCommands(ctx) {
     },
 
     copy: {
-      usage: 'aia copy <doc> <part>... [--to <layer>] [--move dx,dy]',
-      summary: 'Copies parts (into their layer, or another), moved by an offset; each copy gets a free name',
-      details: 'A copy does not share the original’s points: its shared vertices stay where they are, as its own.',
+      usage: 'aia copy <doc> <part>... [--to <layer>] [--move dx,dy] [--mirror x]',
+      summary: 'Copies parts (into their layer, or another), moved by an offset or mirrored; each copy gets a free name',
+      details:
+        'A copy does not share the original’s points: its shared vertices stay where they are, as its own.\n' +
+        '--mirror x flips the copy across the up-down line at x (the other side of a symmetrical drawing; x in the\n' +
+        'layer’s coordinates, as the vertices): aia copy face ear_l --mirror 400, then aia ops … rename to ear_r.\n' +
+        'The answer says where each copy is on the artboard.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const doc = await resolved(id);
@@ -83,9 +87,15 @@ export function shapesCommands(ctx) {
         const to = typeof args.flags.to === 'string' ? args.flags.to : undefined;
         if (to && findObject(doc, to)?.type !== 'vector') throw new AiaError(`there is no vector layer "${to}"`);
         const move = pair(args, 'move') ?? { x: 0, y: 0 };
-        const { ops, ids } = copyOps(doc, parts, move.x || move.y ? translate(move.x, move.y) : IDENTITY, to);
-        await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${names.join(', ')}` });
-        return ok(`Made ${ids.join(', ')}.`);
+        let m = move.x || move.y ? translate(move.x, move.y) : IDENTITY;
+        if (args.flags.mirror !== undefined) {
+          const x = Number(args.flags.mirror);
+          if (typeof args.flags.mirror !== 'string' || !Number.isFinite(x)) throw new AiaError('--mirror is the x of the line to mirror across, for example --mirror 400');
+          m = multiply(m, around({ x, y: 0 }, scale(-1, 1)));
+        }
+        const { ops, ids } = copyOps(doc, parts, m, to);
+        const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${names.join(', ')}` });
+        return ok(`Made ${ids.join(', ')}.\n${placedText(after, ids)}`);
       },
     },
 
@@ -112,8 +122,8 @@ export function shapesCommands(ctx) {
         } catch (e) {
           throw new AiaError(e.message);
         }
-        await store.apply(id, result.ops, { origin: ORIGIN, note: result.note });
-        return ok(madeShape(result.ids));
+        const { document: after } = await store.apply(id, result.ops, { origin: ORIGIN, note: result.note });
+        return ok(`${madeShape(result.ids)}\n${placedText(after, result.ids)}`);
       },
     },
 
@@ -178,7 +188,7 @@ export function shapesCommands(ctx) {
         const part = findObject((await store.get(id, ORIGIN)).document, result.id);
         const lines = [...followedLines(/** @type {any} */ (part))].join(', ');
         const holes = (/** @type {any[][]} */ (part?.holes ?? [])).length;
-        return ok(`${madeShape(result.ids)} It follows ${lines}${holes ? `, with ${holes === 1 ? 'a hole' : `${holes} holes`}` : ''}.`);
+        return ok(`${madeShape(result.ids)} It follows ${lines}${holes ? `, with ${holes === 1 ? 'a hole' : `${holes} holes`}` : ''}.\n${placedText((await store.get(id, ORIGIN)).document, result.ids)}`);
       },
     },
 
@@ -187,8 +197,11 @@ export function shapesCommands(ctx) {
       summary: 'What is drawn at a place, from the top down: each part as an element, a shape’s fill or a shape’s stroke',
       details:
         'x,y is on the artboard (as aia render shows it). A part is there when the place is inside what it fills or\n' +
-        'near a stretch its stroke draws (hidden parts and hidden stretches do not count). This is what the editor’s\n' +
-        'Select Shape tool shows (Alt+click goes down the same list). Then: aia order, aia style, aia edge.',
+        `within ${AT_REACH} units plus half its stroke width of a stretch its stroke draws (hidden parts and hidden\n` +
+        'stretches do not count), so a place just outside an edge may still name the part. An element is a part drawn\n' +
+        'with its own fill and stroke (rect, ellipse, the Pen): it is one part, taken whole. A shape’s fill and its stroke\n' +
+        'are two parts (aia shape, aia fill), named apart. This is what the editor’s Select Shape tool shows (Alt+click\n' +
+        'goes down the same list). To measure where parts are, use aia bounds. Then: aia order, aia style, aia edge.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const where = need(args, 1, 'the place, x,y');
@@ -306,14 +319,13 @@ export function shapesCommands(ctx) {
           // A fill moves the lines it follows.
           ops = partsToMove(doc, [object]).map((part) => ({ op: 'set', target: part.id, props: transformPart(part, m) }));
         } else throw new AiaError(`${target} is a ${object.type}: only layers and parts transform`);
-        await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${target}` });
-        const after = (await store.get(id, ORIGIN)).document;
+        const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${target}` });
         const now = findObject(after, target);
         if (isLayer && now) {
           const t = transformOf(now);
-          return ok(`${target}: x ${t.x}, y ${t.y}, rotation ${t.rotation}, scale ${t.scaleX}, ${t.scaleY} (its vertices are unchanged).`);
+          return ok(`${target}: x ${t.x}, y ${t.y}, rotation ${t.rotation}, scale ${t.scaleX}, ${t.scaleY} (its vertices are unchanged).\n${placedText(after, [target])}`);
         }
-        return ok(`Transformed ${target}'s vertices.`);
+        return ok(`Transformed ${target}'s vertices.\n${placedText(after, [target])}`);
       },
     },
   };

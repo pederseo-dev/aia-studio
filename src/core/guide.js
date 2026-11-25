@@ -29,6 +29,13 @@ Work like this:
   3. aia ops <doc> '<batch>'        change it (see: aia guide ops)
   4. aia render <doc>               look at the result, then fix what is wrong (aia undo <doc> takes back your step)
 
+Measure, do not guess. Every place you read is on the artboard (x right, y down, from its top left corner):
+  aia bounds <doc> [id…]            the box (x,y,width,height, as --box takes it) and center of each part and layer
+  aia render <doc> --grid           a grid numbered in artboard units, to read places off the picture
+  aia render <doc> --crop eye_l     a closer look around some parts (or --crop x,y,w,h); --only eye_l draws just them
+The commands that draw or move answer with where the result is on the artboard. If you cannot see images, work
+from those numbers and aia bounds.
+
 The person sees your changes live in the editor and can change anything by hand.
 Layers have a transform of their own (x, y, rotation, scaleX, scaleY around their origin) that moves the whole
 layer without changing its vertices: aia transform <doc> <layer> --rotate 20. Transforming a part rewrites its
@@ -44,7 +51,8 @@ did after that step (it says what); aia undo --skip then leaves that step as it 
 Drawing by name, without writing vertices (the layer is made if it is not there):
   aia rect face mouth_box --box 100,80,200,60 --radius 8 --fill #e05555
   aia ellipse face head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
-  aia copy face ear_l --move 300,0 · aia transform face eye_l eye_r --scale 1.2 (together, around their center)
+  aia copy face ear_l --move 300,0 · aia copy face ear_l --mirror 400 (the other side, mirrored across x = 400)
+  aia transform face eye_l eye_r --scale 1.2 (together, around their center)
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
@@ -123,7 +131,7 @@ The commands do this by name, without writing vertices (points are part.point or
   aia show face --resolved            each shared vertex with the x, y of the point it shares
   aia delete-point face head.3        (whoever shared it keeps its place)
   aia curve face head.3 · aia corner face head.3    smooth curve or corner, as in point editing
-  aia render face --labels            the picture with named points labeled and shared points ringed
+  aia render face --labels            the picture with elements named, named points labeled, shared points ringed
 
 Following a curve: a stretch of an outline can go along another part's outline instead of having its own curve,
 so a fill and a line drawn over the same points stay together when the line is curved:
