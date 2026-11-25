@@ -1,4 +1,4 @@
-// The Export panel, under the Inspector: what is selected (nothing: the whole document) as a file. PNG at a scale,
+// The Inspector's Export section: what is selected (nothing: the whole document) as a file. PNG at a scale,
 // SVG, HTML (a page that plays the whole document) or the raw JSON of the objects. The server makes the file
 // (POST /api/documents/<id>/export, server/export.js), the same as `aia export`, so the person and the AI get the
 // same pixels. The choices are kept per person in the browser.
@@ -107,25 +107,20 @@ function saveFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-const panel = /** @type {HTMLElement} */ (document.getElementById('export'));
-const title = /** @type {HTMLElement} */ (document.getElementById('export-title'));
-
-/** What the panel was last built for, so a change elsewhere in the document does not rebuild it. */
-let builtFor = '';
-
-/** The Export panel, for what is selected (built again only when that changes). */
-export function renderExport() {
+/**
+ * The Export section of the Inspector, for what is selected: a heading as the Inspector's other sections (a line
+ * above it, its title in the accent color) and the choices under it.
+ * @returns {HTMLElement}
+ */
+export function exportSection() {
   const docId = state.active;
-  const ids = docId && state.document ? [...state.selection] : [];
-  const key = JSON.stringify([docId, ids]);
-  if (key === builtFor) return;
-  builtFor = key;
-  if (!docId) {
-    title.textContent = '';
-    panel.replaceChildren();
-    return;
-  }
-  title.textContent = !ids.length ? 'Document' : ids.length === 1 ? ids[0] : `${ids.length} selected`;
+  const ids = [...state.selection];
+  const section = document.createElement('div');
+  section.className = 'export-section';
+  const heading = document.createElement('h3');
+  heading.className = 'section';
+  heading.textContent = 'Export';
+  heading.title = 'What is selected as a file; nothing selected: the whole document.';
 
   const build = () => {
     const whole = !ids.length;
@@ -206,7 +201,8 @@ export function renderExport() {
       );
     }
     rows.push(row('', '', ...actions, status));
-    panel.replaceChildren(...rows);
+    section.replaceChildren(heading, ...rows);
   };
   build();
+  return section;
 }

@@ -16,7 +16,6 @@ import { copy, cut, duplicate, paste } from './clipboard.js';
 import { renderToolbar, setupToolbar } from './toolbar.js';
 import { renderOptions } from './options.js';
 import { renderInspector } from './inspector.js';
-import { renderExport } from './exportPanel.js';
 import { setupPanels } from './panels.js';
 import { render as renderJson, setupJson } from './json.js';
 import { setupConnectAi } from './connectAi.js';
@@ -52,7 +51,6 @@ onChange(() => {
   renderToolbar();
   renderOptions();
   renderInspector();
-  renderExport();
   renderLayers();
   renderCanvas();
   renderJson();

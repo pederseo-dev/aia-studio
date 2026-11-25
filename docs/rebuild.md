@@ -591,16 +591,22 @@ the AI. PNG (a scale in px per unit, up to 8000 px), SVG, HTML (the player, whol
 objects with what is inside them, as saved, or resolved). With ids, only those objects are drawn, framed around them
 with room for half the widest stroke (whole units); `around` draws everything in that frame; `background: false`
 leaves it clear. The file is named after the document and the ids (`face-eye_l@2x.png`).
-- **Editor:** an **Export panel** under the Inspector (`src/editor/exportPanel.js`; first tried as a section at the
-  end of the Inspector, where it was out of sight below a part's sections), for what is selected (nothing: the
-  document; its header names it): Format, Scale (PNG), Background and «Include what is around» (PNG, SVG), Resolved
-  (JSON), Export (the server answers the file through `POST /api/documents/<id>/export`; Electron asks where to
-  save it) and, for JSON, Copy. The choices are kept per person in the browser (`aia.export`).
+- **Editor:** an **Export section** at the end of the Inspector (`src/editor/exportSection.js`), with a line above
+  it and its title in the accent color like the Element and Shape sections, for what is selected (nothing: the
+  document): Format, Scale (PNG), Background and «Include what is around» (PNG, SVG), Resolved (JSON), Export (the
+  server answers the file through `POST /api/documents/<id>/export`; Electron asks where to save it) and, for JSON,
+  Copy. The choices are kept per person in the browser (`aia.export`). It was a panel of its own for a while; the
+  user brought it back into the Inspector to leave room for the panels to come.
 - **Panels that fold (asked by the user, as Rive's property groups):** each column is a stack of panels (Layers on
-  the left, where more panels will go under it later; Inspector, Export and Document JSON on the right), and a click
-  on a panel's title (a chevron and its name) folds it to its header, so the others take its room
+  the left, where more panels will go under it later; Inspector and Document JSON on the right), and a click on a
+  panel's title (a chevron and its name) folds it to its header, so the others take its room
   (`src/editor/panels.js`; a `section[data-panel]` with a `.panel-toggle` button; folded ones kept in the browser,
-  `aia.panels`). Export takes the room its content needs (at most half the column); the others share the rest.
+  `aia.panels`).
+- **Cap / join in one row** (asked by the user): an element's Stroke cap and Stroke join share one row in the
+  Inspector, as a shape's do (`capJoinRow`), also with several parts selected, with a faint «/» between the two
+  groups of icons.
+- **Narrower columns** (asked by the user, for more room to draw): Layers 210 px and the right column 300 px, as in
+  v1 (they were 240 and 340); the Inspector's names take 84 px and the cap and join icons 24 px, so a row still fits.
 - **AI:** `aia export <doc> [id…] --format png|svg|html|json [--scale n] [--background none] [--context]
   [--resolved]`; the answer says the region of the artboard. Over MCP a PNG comes back as an image. (`--context` and
   not `--around`, which `transform` takes with a place.)

@@ -10,7 +10,8 @@
 // points, holes, closing and pivot are edited on the canvas, so they are not shown. One selected part shows two
 // sections: its Element (the part drawn with its own points: order, fill and stroke, square swatches) and its Shape
 // (the shapes Create Shape made on it: a dropdown, delete, and each one's fill and stroke with their own order, as
-// beans); a click on a shape on the canvas shows the element it belongs to with that shape picked.
+// beans); a click on a shape on the canvas shows the element it belongs to with that shape picked. Stroke cap and
+// stroke join share one row. The last section is Export (exportSection.js), for what is selected.
 
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
@@ -23,6 +24,7 @@ import { drawStyle, isDrawTool, isLocked, run, select, setDrawStyle, state } fro
 import { elementOf, shapesOf } from '../core/shapes.js';
 import { isPart, schema } from './schema.js';
 import { icon } from './icons.js';
+import { exportSection } from './exportSection.js';
 
 /**
  * @typedef {import('../core/schema.js').PropertySpec} PropertySpec
@@ -368,8 +370,9 @@ function partSections(doc, part) {
   ];
   // Its properties as the schema has them (a new one shows by itself), its own fill and stroke as squares.
   for (const [name, property] of Object.entries(spec.properties)) {
-    if (SHOWN_WITH.has(name) || HIDDEN_FOR_PARTS.has(name)) continue;
-    out.push(propertyRow(name, property, own, { bean: false }));
+    if (SHOWN_WITH.has(name) || HIDDEN_FOR_PARTS.has(name) || name === 'strokeJoin') continue;
+    // Cap and join share one row, as in the Shape section.
+    out.push(name === 'strokeCap' ? capJoinRow(spec, own) : propertyRow(name, property, own, { bean: false }));
   }
   const shapes = shapesOf(doc, element);
   out.push(sectionHeading('Shape', 'Shapes made with Create Shape (F) on this element: each a fill and a stroke that follow its lines.'));
@@ -417,16 +420,26 @@ function partSections(doc, part) {
   out.push(paint('fill'), paint('stroke'));
   // The stroke part's caps and joins go with its Stroke row.
   const stroke = current.stroke;
-  if (stroke) {
-    const target = [{ id: stroke.id, values: stroke }];
-    /** @param {string} key */
-    const pick = (key) => {
-      const property = /** @type {PropertySpec} */ (spec.properties[key]);
-      return choiceControl(key, property, valueOf(target, key, property), (v) => save(target, { [key]: v }));
-    };
-    out.push(row('Cap / join', `${spec.properties.strokeCap.help} ${spec.properties.strokeJoin.help}`, pick('strokeCap'), pick('strokeJoin')));
-  }
+  if (stroke) out.push(capJoinRow(spec, [{ id: stroke.id, values: stroke }]));
   return out;
+}
+
+/**
+ * One row with a part's stroke cap and stroke join, each a row of icon buttons.
+ * @param {import('../core/schema.js').ResolvedType} spec @param {Target[]} target
+ */
+function capJoinRow(spec, target) {
+  /** @param {string} key */
+  const pick = (key) => {
+    const property = /** @type {PropertySpec} */ (spec.properties[key]);
+    return choiceControl(key, property, valueOf(target, key, property), (v) => save(target, { [key]: v }));
+  };
+  // A slash between the two groups, as in the row's name.
+  const slash = document.createElement('span');
+  slash.className = 'choice-slash';
+  slash.textContent = '/';
+  slash.setAttribute('aria-hidden', 'true');
+  return row('Cap / join', `${spec.properties.strokeCap.help} ${spec.properties.strokeJoin.help}`, pick('strokeCap'), slash, pick('strokeJoin'));
 }
 
 /**
@@ -555,12 +568,13 @@ export function renderInspector() {
         parts.push(flipRow(unlocked), orderRow(unlocked));
       }
       for (const [name, property] of Object.entries(spec.properties)) {
-        if (SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name))) continue;
-        parts.push(propertyRow(name, property, targets));
+        if (SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
+        parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));
       }
       const only = objects.length === 1 ? objects[0] : null;
       if (only?.type === 'vector' && isTransformed(only)) parts.push(applyTransformRow(only));
     }
   }
+  parts.push(exportSection());
   panel.replaceChildren(...parts);
 }
