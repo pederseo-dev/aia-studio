@@ -51,7 +51,8 @@ did after that step (it says what); aia undo --skip then leaves that step as it 
 Drawing by name, without writing vertices (the layer is made if it is not there):
   aia rect face mouth_box --box 100,80,200,60 --radius 8 --fill #e05555
   aia ellipse face head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
-  aia copy face ear_l --move 300,0 · aia copy face ear_l --mirror 400 (the other side, mirrored across x = 400)
+  aia copy face ear_l --move 300,0 · aia copy face ear_l --id ear_r --mirror 400 (the other side, across x = 400)
+  aia rename face ear_l_2 ear_r (layers and parts share one set of ids; what names it follows)
   aia transform face eye_l eye_r --scale 1.2 (together, around their center)
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)

@@ -161,8 +161,12 @@ function checkNewId(doc, id) {
     throw new Error(`"${id}" is not a valid id (lowercase letters, digits and _, starting with a letter)`);
   }
   if (id === 'meta') throw new Error('"meta" is reserved for the document itself');
-  if (findObject(doc, id)) throw new Error(`the id "${id}" is already taken`);
+  const taken = findObject(doc, id);
+  if (taken) throw new Error(`the id "${id}" is already taken by ${takenBy(taken)} (layers and parts share one set of ids): pick another`);
 }
+
+/** What an object is, for a message: "a vector layer", "a part". @param {DocObject} o */
+const takenBy = (o) => (o.type === 'path' ? 'a part' : `a${o.type === 'image' ? 'n' : ''} ${o.type} layer`);
 
 /** @param {Schema} schema @param {Doc} doc @param {string} type @param {string | null} parent */
 function checkParent(schema, doc, type, parent) {

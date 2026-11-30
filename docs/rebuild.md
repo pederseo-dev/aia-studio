@@ -534,8 +534,15 @@ Steps, each with its tests, closed as usual:
 3. **Export:** the Inspector's section and `aia export <doc> [id…] --format png|svg|html|json`.
 4. **The guide** (open topic 4): `aia guide drawing` (the craft: plan in numbers, big to small, symmetry with `copy`,
    names, tracing a reference, one layer per piece that will move), drawing styles to choose from (`aia guide style
-   <name>`), and that the AI asks the person which style when they did not say. The user has more points for it, to
-   discuss when we get there.
+   <name>`), and that the AI asks the person which style when they did not say. **Put off (agreed 2026-11-25):** the
+   guide is more than drawing. It must also say how to build a character for bones (one group per body region, one
+   layer per piece that moves, origins at the joints, pieces that overlap where they meet, `piece_side` names, what
+   is in front), with several guides: `aia guide drawing`, `aia guide character`, and skills per kind of character or
+   style (a `skills/` folder, each a `SKILL.md` as Anthropic's Agent Skills, maybe a `structure.json` template as
+   Moho's Character Wizard, served to every AI by `aia skill`). Nearest tools: Adobe Character Animator (layer names
+   that rig by themselves), Cartoon Animator and Moho (character templates), Spine (PSD to skeleton). Bones,
+   animation and Puppet do not exist yet (open topic 2), so the guide waits for them; meanwhile the AI works with what
+   there is, and the AI tests at the end will show what the guide has to say.
 5. **Before and after:** the `ai-tester` draws the same task before and after these steps, with vision and without.
 
 **Step 1, the core (2026-11-25):** `src/core/measure.js`: `outlineBox` is the exact box of an outline through a
@@ -611,7 +618,57 @@ leaves it clear. The file is named after the document and the ids (`face-eye_l@2
   [--resolved]`; the answer says the region of the artboard. Over MCP a PNG comes back as an image. (`--context` and
   not `--around`, which `transform` takes with a place.)
 
-## Next: Fill & Stroke (part 4)
+**Step 5, the "after" test (2026-11-27):** four `ai-tester`s with the CLI: the same face as before (with and without
+vision) and a task without numbers, a cartoon owl on a branch with its proportions said in words (with and without
+vision). Reports: `docs/ai-tests/2026-11-27-face-after-vision.md`, `…-face-after-blind.md`, `…-owl-after-vision.md`,
+`…-owl-after-blind.md`.
+
+| | Before (2026-11-25) | After |
+| --- | --- | --- |
+| Face, vision | 49 commands, 3 renders, ~25 `aia at` probes | 40 commands, 6 renders (grid, crops), 8 probes |
+| Face, blind | 63 commands, ~30 probes | 58 commands |
+| Face, placing | every `--box` part exact; hair 4–7 units out | the same: exact, hair about 6 out |
+| Owl, vision | — | 80 commands, 10 renders (grid, crops), 3 fixes it saw in a render (body not egg-shaped, wings over the belly, tufts like a cat's ears) |
+| Owl, blind | — | 126 commands, 37 `aia at` probes to check the egg shape; reads well when rendered |
+
+- **What worked:** `bounds` replaced most probes and mental math; the answers with boxes let the AI check each step;
+  `copy --mirror` made symmetry exact in all four; with vision, the grid and the crops were used to judge and fix the
+  drawing. Both owls read as asked, the blind one too.
+- **What is still missing (candidates for the next commands):**
+  - Measuring outlines, not boxes: the gap or overlap of two parts, how far one goes outside another, a part's width
+    at a height (all four; the blind owl needed 37 probes for one shape). Something like `aia gap a b` and
+    `aia bounds <part> --at-y n`.
+  - Free shapes are still Bézier handles by hand: the hair cap "the top of the head" (both faces). Cutting a part with
+    another (an intersection) or drawing an arc of an ellipse would do it.
+  - Renaming: there is no `aia rename` and `copy` has no `--id`; a mirrored copy keeps the original's point names
+    (`wing_l_2` with `wing_l_*` points) and lands on top of the order without saying so (the blind face found its ear
+    over the head with `at`).
+  - `move` takes one `--to` for several points, so reshaping a body is one command per point.
+  - Answers that mislead: a batch that only moves (reorders) an object answers "Nothing changed" (a bug: `changes`
+    compares the objects, not their order); `create "branch"` taken says "Operation 2" the AI never wrote and not that
+    a layer has that id (ids are shared by layers and parts); `aia at` saying "an element" is read as not telling fill
+    from stroke; the sign of `transform --rotate` is not said.
+  - Without vision: what covers what is found only by probing; a text description of the picture (`render
+    --describe`: what is in front of what, how much of each part shows) was asked for.
+  - `--labels` crowds small parts.
+
+**The small fixes of the "after" test (2026-11-27, agreed with the user):**
+- **`aia rename <doc> <id> <new id>`** (the `rename` op: what names it follows, and the shapes named after a line);
+  the answer says `Renamed: ring → hoop, ring_fill → hoop_fill`. `aia ops` answers renames the same way instead of
+  "created … gone …" (`changes` takes the batch).
+- **`aia copy --id name,…`** names the copies; in `copyOps` (so the editor's copies too), point names the core gave
+  after the original (`ear_l_3`) take the copy's name (`ear_r_3`); names given by hand stay. The answer says the
+  copies are on top of their layer.
+- **A batch that only reorders** answers `moved in the order: ear_r` (only what the batch moved), not "Nothing
+  changed".
+- **Ids shared by layers and parts are said plainly:** `rect`/`ellipse` refuse a part named like its layer or like
+  something there, before any operation (no "Operation 2" the AI never wrote); the `create` and `rename` ops say
+  what has the id ("already taken by a part (layers and parts share one set of ids)").
+- `aia at` says "an element (its own fill and stroke, one part)"; `transform`'s help says a positive `--rotate` turns
+  clockwise; `guide start` shows `copy --id … --mirror` and `rename`.
+Still open from that list: measuring outlines (gap, overlap, width at a height), cutting a part with another,
+`move` with one place per point, `render --describe`, and labels on small parts.
+
 
 **Where it stands (2026-11-19, read this first):** the tool is **Create Shape** (F, the bean), as Moho's: it picks
 **points** of a layer's lines (a click, Shift to add or take out, a box, or a click inside a gap for all the points

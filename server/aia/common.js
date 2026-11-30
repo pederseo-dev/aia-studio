@@ -126,19 +126,62 @@ export function compactJson(value, indent = '') {
 }
 
 /**
- * What a batch changed, in a line: created, changed, deleted, renamed ids.
- * @param {import('../../src/core/document.js').Doc} before @param {import('../../src/core/document.js').Doc} after
+ * Each object's place among its siblings ("parent index"), to tell a reordered object.
+ * @param {import('../../src/core/document.js').Doc} doc @returns {Map<string, string>}
  */
-export function changes(before, after) {
+function places(doc) {
+  /** @type {Map<string | null, number>} */
+  const counts = new Map();
+  /** @type {Map<string, string>} */
+  const place = new Map();
+  for (const o of doc.objects) {
+    const n = counts.get(o.parent) ?? 0;
+    counts.set(o.parent, n + 1);
+    place.set(o.id, `${o.parent} ${n}`);
+  }
+  return place;
+}
+
+/**
+ * What a batch changed, in a line: created, renamed, changed, moved in the order, deleted ids. A renamed object (and
+ * the shapes renamed with it) is said as renamed, not as gone and created.
+ * @param {import('../../src/core/document.js').Doc} before @param {import('../../src/core/document.js').Doc} after
+ * @param {Operation[]} [ops] the batch, for its renames
+ */
+export function changes(before, after, ops = []) {
   const was = new Map(before.objects.map((o) => [o.id, JSON.stringify(o)]));
   const now = new Set(after.objects.map((o) => o.id));
-  const created = after.objects.filter((o) => !was.has(o.id)).map((o) => o.id);
+  let created = after.objects.filter((o) => !was.has(o.id)).map((o) => o.id);
+  let deleted = before.objects.filter((o) => !now.has(o.id)).map((o) => o.id);
+  /** @type {string[]} */
+  const renamed = [];
+  for (const op of ops) {
+    if (op.op !== 'rename' || typeof op.target !== 'string' || typeof op.id !== 'string') continue;
+    const [from, to] = [op.target, op.id];
+    // The object itself, and what was renamed with it (head_fill → face_fill).
+    const olds = deleted.filter((d) => d === from || d.startsWith(`${from}_`)).sort((a, b) => Number(b === from) - Number(a === from));
+    for (const old of olds) {
+      const next = to + old.slice(from.length);
+      if (!created.includes(next)) continue;
+      renamed.push(`${old} → ${next}`);
+      deleted = deleted.filter((d) => d !== old);
+      created = created.filter((c) => c !== next);
+    }
+  }
   const changed = after.objects.filter((o) => was.has(o.id) && was.get(o.id) !== JSON.stringify(o)).map((o) => o.id);
-  const deleted = before.objects.filter((o) => !now.has(o.id)).map((o) => o.id);
+  const placeBefore = places(before);
+  const placeAfter = places(after);
+  // What the batch moved, not the siblings that shifted a place because of it.
+  const movedIds = new Set(ops.filter((op) => op.op === 'move').map((op) => String(op.target)));
+  const moved = after.objects
+    .filter((o) => movedIds.has(o.id) && was.has(o.id) && !changed.includes(o.id) && placeBefore.get(o.id) !== placeAfter.get(o.id))
+    .map((o) => o.id);
   const metaChanged = JSON.stringify(before.meta) !== JSON.stringify(after.meta) ? ['meta'] : [];
   const parts = [
     created.length ? `created: ${created.join(', ')}` : '',
+    renamed.length ? `renamed: ${renamed.join(', ')}` : '',
     [...metaChanged, ...changed].length ? `changed: ${[...metaChanged, ...changed].join(', ')}` : '',
+    moved.length ? `moved in the order: ${moved.join(', ')}` : '',
     deleted.length ? `gone: ${deleted.join(', ')}` : '',
   ].filter(Boolean);
   return parts.length ? `${parts.join('; ')}.` : 'Nothing changed.';
@@ -289,6 +332,10 @@ export function createContext({ store, schema }) {
     const doc = (await store.get(id, ORIGIN)).document;
     const holder = findObject(doc, layer);
     if (holder && holder.type !== 'vector') throw new AiaError(`${layer} is a ${holder.type}: shapes go into a vector layer`);
+    // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
+    if (partId === layer) throw new AiaError(`the part cannot be called ${layer} like its layer (layers and parts share one set of ids): name it, for example, ${partId}_shape`);
+    const taken = findObject(doc, partId);
+    if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
     const names = typeof args.flags.names === 'string' ? args.flags.names.split(',').map((n) => n.trim()) : [];
     if (names.length > vertices.length) throw new AiaError(`--names has ${names.length} names for ${vertices.length} points`);
     const shaped = vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));

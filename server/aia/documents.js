@@ -100,7 +100,26 @@ export function documentsCommands(ctx) {
         const note = typeof args.flags.note === 'string' ? args.flags.note : undefined;
         const before = (await store.get(id, ORIGIN)).document;
         const { document } = await store.apply(id, ops, { origin: ORIGIN, note });
-        return ok(`Applied ${ops.length} operation${ops.length > 1 ? 's' : ''} to ${id}. ${changes(before, document)}`);
+        return ok(`Applied ${ops.length} operation${ops.length > 1 ? 's' : ''} to ${id}. ${changes(before, document, ops)}`);
+      },
+    },
+
+    rename: {
+      usage: 'aia rename <doc> <id> <new id>',
+      summary: 'Renames a layer or a part; everything that names it follows',
+      details:
+        'Shared points, followed stretches, point groups and hidden edges that name it are renamed too, and so are the\n' +
+        'shapes named after a line (head_fill → face_fill). Ids are shared by layers and parts, so the new one must be\n' +
+        'free. Example: aia rename face ear_l_2 ear_r',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const target = need(args, 1, 'the layer or part to rename');
+        const to = need(args, 2, 'the new id');
+        const before = (await store.get(id, ORIGIN)).document;
+        if (!findObject(before, target)) throw new AiaError(`${id} has no object "${target}"`);
+        const ops = [{ op: 'rename', target, id: to }];
+        const { document } = await store.apply(id, ops, { origin: ORIGIN, note: `Rename ${target} to ${to}` });
+        return ok(changes(before, document, ops).replace(/^renamed: /, 'Renamed: '));
       },
     },
 

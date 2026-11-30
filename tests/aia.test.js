@@ -284,7 +284,7 @@ test('aia at says what is drawn at a place; aia edge hides a chain of stretches 
   await ok('rect face ink box --box 0,0,100,100 --fill none --names a,b,c,d');
   await ok('fill face ink --at 50,50 --fill #f0c040 --stroke #cc3333 --stroke-width 6');
   const at = await ok('at face 50,0');
-  assert.match(at, /At 50,0, from the top:\n1\. box: an element, in ink\n2\. box_stroke: a shape’s stroke \(on box\), in ink\n3\. box_fill: a shape’s fill \(on box\), in ink/);
+  assert.match(at, /At 50,0, from the top:\n1\. box: an element \(its own fill and stroke, one part\), in ink\n2\. box_stroke: a shape’s stroke \(on box\), in ink\n3\. box_fill: a shape’s fill \(on box\), in ink/);
   assert.match(await ok('at face 50,50'), /1\. box_fill: a shape’s fill/);
   assert.match(await ok('at face 300,250'), /Nothing is drawn at 300,250/);
   assert.match((await aia.run('at face 50')).text, /two numbers/);
@@ -378,4 +378,31 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match((await aia.run('export face nope --format png')).text, /no object "nope"/);
   assert.match((await aia.run('export face --format png --scale 40')).text, /over 8000 px/);
   assert.match((await aia.run('export face --format png --background white')).text, /only none/);
+});
+
+test('small fixes from the "after" test: rename, copy --id, ids shared by layers and parts, reorder answers', async () => {
+  await ok('new "Face" --width 800 --height 600');
+  await ok('ellipse face ink head --box 250,120,300,360');
+  await ok('ellipse face ink ear_l --box 205,224,50,80');
+  await ok('name face ear_l.0 ear_l_1');
+  await ok('name face ear_l.1 tip');
+  // A named copy, mirrored: the core's point names follow the copy, names given by hand stay.
+  assert.match(await ok('copy face ear_l --id ear_r --mirror 400'), /Made ear_r, on top of ink [\s\S]*ear_r: box 545,224,50,80/);
+  const ear = /** @type {any} */ ((await store.get('face', 'ai')).document.objects.find((o) => o.id === 'ear_r'));
+  assert.deepEqual(ear.vertices.map((/** @type {any} */ v) => v.name).filter(Boolean), ['ear_r_1', 'tip']);
+  assert.match((await aia.run('copy face ear_l --id a,b')).text, /2 names for 1 part/);
+  assert.match((await aia.run('copy face ear_l --id head')).text, /"head" is already a part in ink/);
+  // Ids are shared by layers and parts: said plainly, not as an operation the AI never wrote.
+  assert.match((await aia.run('rect face bar bar --box 0,0,10,10')).text, /cannot be called bar like its layer/);
+  assert.match((await aia.run('rect face ink ink --box 0,0,10,10')).text, /like its layer/);
+  assert.match((await aia.run('ops face [{"op":"create","type":"vector","id":"head"}]')).text, /already taken by a part \(layers and parts share one set of ids\)/);
+  // Rename, with what follows it.
+  await ok('ellipse face lines ring --box 0,0,100,100 --fill none');
+  await ok('fill face lines --at 50,50 --fill #f0c090');
+  assert.match(await ok('rename face ring hoop'), /^Renamed: ring → hoop, ring_fill → hoop_fill\./);
+  assert.match((await aia.run('rename face nope x')).text, /no object "nope"/);
+  // Reordering is a change.
+  assert.match(await ok('ops face [{"op":"move","target":"ear_r","parent":"ink","index":0}]'), /moved in the order: ear_r\./);
+  assert.match(await ok('ops face [{"op":"move","target":"ear_r","parent":"ink","index":0}]'), /Nothing changed\./);
+  assert.match(await ok('at face 400,300'), /an element \(its own fill and stroke, one part\)/);
 });

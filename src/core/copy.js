@@ -47,15 +47,16 @@ function copiedEdges(part, id, vertices) {
  * @param {DocObject[]} parts
  * @param {Matrix | ((part: DocObject) => Matrix)} m the same for all, or one for each part (in its layer's coordinates)
  * @param {string} [layer]
+ * @param {string[]} [names] the copies' ids, in the order of `parts` (by default a free name from each original)
  * @returns {{ ops: Operation[], ids: string[] }}
  */
-export function copyOps(doc, parts, m, layer) {
+export function copyOps(doc, parts, m, layer, names = []) {
   /** @type {Set<string>} */
   const used = new Set();
   /** @type {Operation[]} */
   const ops = [];
-  for (const part of parts) {
-    const id = idFromName(part.id, (x) => x === 'meta' || !!findObject(doc, x) || used.has(x));
+  for (const [k, part] of parts.entries()) {
+    const id = names[k] ?? idFromName(part.id, (x) => x === 'meta' || !!findObject(doc, x) || used.has(x));
     used.add(id);
     // What is drawn, not what is stored: a shape's followed stretches become its own points.
     /** @type {DocObject} */
@@ -65,6 +66,11 @@ export function copyOps(doc, parts, m, layer) {
     Object.assign(props, matrix === IDENTITY ? {} : transformPart(drawn, matrix));
     // A copy does not share the original's points: its shared vertices stay where they are, as its own.
     if (Array.isArray(props.vertices)) props.vertices = props.vertices.map(own);
+    // Names the core gave after the original (wing_l_3) take the copy's name (wing_r_3); names given by hand stay.
+    const given = new RegExp(`^${part.id}_(\\d+)$`);
+    if (Array.isArray(props.vertices)) {
+      props.vertices = props.vertices.map((/** @type {Vertex} */ v) => (v.name && given.test(v.name) ? { ...v, name: v.name.replace(given, `${id}_$1`) } : v));
+    }
     if (Array.isArray(props.holes)) props.holes = props.holes.map((/** @type {Vertex[]} */ hole) => hole.map(own));
     if (hiddenEdgesOf(part).length) Object.assign(props, copiedEdges(part, id, /** @type {Vertex[]} */ (props.vertices)));
     ops.push({ op: 'create', type, id, parent: layer ?? parent, props });

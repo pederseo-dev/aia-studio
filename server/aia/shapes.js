@@ -67,13 +67,15 @@ export function shapesCommands(ctx) {
     },
 
     copy: {
-      usage: 'aia copy <doc> <part>... [--to <layer>] [--move dx,dy] [--mirror x]',
-      summary: 'Copies parts (into their layer, or another), moved by an offset or mirrored; each copy gets a free name',
+      usage: 'aia copy <doc> <part>... [--id name,…] [--to <layer>] [--move dx,dy] [--mirror x]',
+      summary: 'Copies parts (into their layer, or another), moved by an offset or mirrored',
       details:
+        'Each copy gets --id (one name per part, comma-separated), or a free name from its original (ear_l_2).\n' +
+        'Point names the core gave after the original (ear_l_3) take the copy’s name (ear_r_3); names given by hand stay.\n' +
         'A copy does not share the original’s points: its shared vertices stay where they are, as its own.\n' +
         '--mirror x flips the copy across the up-down line at x (the other side of a symmetrical drawing; x in the\n' +
-        'layer’s coordinates, as the vertices): aia copy face ear_l --mirror 400, then aia ops … rename to ear_r.\n' +
-        'The answer says where each copy is on the artboard.',
+        'layer’s coordinates, as the vertices): aia copy face ear_l --id ear_r --mirror 400.\n' +
+        'Copies go on top of their layer (aia order moves them). The answer says where each is on the artboard.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const doc = await resolved(id);
@@ -93,9 +95,22 @@ export function shapesCommands(ctx) {
           if (typeof args.flags.mirror !== 'string' || !Number.isFinite(x)) throw new AiaError('--mirror is the x of the line to mirror across, for example --mirror 400');
           m = multiply(m, around({ x, y: 0 }, scale(-1, 1)));
         }
-        const { ops, ids } = copyOps(doc, parts, m, to);
+        /** @type {string[]} */
+        let given = [];
+        if (args.flags.id !== undefined) {
+          given = String(args.flags.id).split(',').map((n) => n.trim());
+          if (given.length !== parts.length) throw new AiaError(`--id has ${given.length} name${given.length === 1 ? '' : 's'} for ${parts.length} part${parts.length === 1 ? '' : 's'}: one each, comma-separated`);
+          for (const n of given) {
+            if (!/^[a-z][a-z0-9_]*$/.test(n)) throw new AiaError(`--id "${n}" is not a name: lowercase letters, digits and _, starting with a letter`);
+            const taken = findObject(doc, n);
+            if (taken) throw new AiaError(`"${n}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
+          }
+          if (new Set(given).size !== given.length) throw new AiaError('--id has the same name twice');
+        }
+        const { ops, ids } = copyOps(doc, parts, m, to, given);
         const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${names.join(', ')}` });
-        return ok(`Made ${ids.join(', ')}.\n${placedText(after, ids)}`);
+        const layers = [...new Set(ids.map((n) => findObject(after, n)?.parent))].join(', ');
+        return ok(`Made ${ids.join(', ')}, on top of ${layers} (aia order moves them).\n${placedText(after, ids)}`);
       },
     },
 
@@ -212,7 +227,7 @@ export function shapesCommands(ctx) {
         if (!found.length) return ok(`Nothing is drawn at ${x},${y}.`);
         const lines = found.map(({ id: partId, kind }, i) => {
           const part = /** @type {any} */ (findObject(doc, partId));
-          const what = kind === 'element' ? 'an element' : `a shape’s ${kind} (on ${elementOf(doc, part).id})`;
+          const what = kind === 'element' ? 'an element (its own fill and stroke, one part)' : `a shape’s ${kind} (on ${elementOf(doc, part).id})`;
           return `${i + 1}. ${partId}: ${what}, in ${part.parent}`;
         });
         return ok(`At ${x},${y}, from the top:\n${lines.join('\n')}`);
@@ -278,6 +293,7 @@ export function shapesCommands(ctx) {
         'its vertices are rewritten. --move is in the coordinates the object lives in (a part: its layer’s).\n' +
         'Several parts of one layer turn and scale together around the center of their box, or --around x,y.\n' +
         '--apply puts a vector layer’s transform into its parts’ vertices and leaves it without one.\n' +
+        '--rotate turns clockwise for a positive angle (y points down), counterclockwise for a negative one.\n' +
         '--scale -1,1 flips horizontally and --scale 1,-1 vertically (the editor’s Flip). Example: aia transform robot arm_l --rotate -20',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
