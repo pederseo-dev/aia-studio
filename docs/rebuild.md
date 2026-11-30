@@ -388,6 +388,20 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
 - **Tests:** `tests/skeleton.test.js`. The editor only opens such a document for now (bones show as rows in Layers);
   step 2 gives them their place.
 
+**Step 2, the editor's bones (2026-11-30):** `src/editor/boneTools.js`, as Moho's.
+- **Bones on the canvas:** drawn over the drawing (a thin diamond from a round joint). Those of the bone layer in use
+  (the selected one, or the one of the selected object) show always; all of them while a bone tool is on. The
+  picked bone is in the accent color; other bone layers are faint.
+- **Transform Bone (Z):** a click picks a bone. Dragging it moves its joint; dragging the tip of the picked one turns
+  it and changes its length (Shift: 15° steps). Its child bones go with it. It changes the setup, so what is bound
+  does not move.
+- **Add Bone (B):** drag from the joint to the tip. The bone goes into the bone layer in use (a new `bones_1` if
+  there is none, where a new layer goes) and inside the picked bone if there is one. It is picked, so drags chain.
+- **Layers:** Bone in the add menu, a bone icon; bones are not rows (a picked bone highlights its bone layer).
+- **Inspector:** a bone shows x, y, rotation and length. The `bone` of a layer or part inside a bone layer is a menu
+  of that layer's bones (Bind Layer); outside one it does not show.
+- Both math paths are the core's (`boneFrames`, `boneFromTo`), as `aia bone` uses them.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with

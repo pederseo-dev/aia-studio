@@ -10,6 +10,7 @@ import { cancelPen, setupDrawTools } from './drawTools.js';
 import { clearPicks, createPicked, setupShapeTool } from './shapeTool.js';
 import { setupHideEdgeTool } from './hideEdgeTool.js';
 import { setupSelectShapeTool } from './selectShapeTool.js';
+import { setupBoneTools } from './boneTools.js';
 import { nudgeSelection, setupSelectTool } from './selectTool.js';
 import { deletePoints, nudgePoints, setupPointEdit, stopEditing } from './pointEdit.js';
 import { copy, cut, duplicate, paste } from './clipboard.js';
@@ -34,6 +35,7 @@ setupDrawTools();
 setupShapeTool();
 setupHideEdgeTool();
 setupSelectShapeTool();
+setupBoneTools();
 setupSelectTool();
 setupPointEdit();
 setupJson();
@@ -57,7 +59,7 @@ onChange(() => {
 });
 
 /** @type {Record<string, typeof state.tool>} */
-const TOOL_KEYS = { v: 'select', m: 'move', s: 'scale', t: 'rotate', p: 'pen', r: 'rect', e: 'ellipse', f: 'shape', h: 'edge', q: 'shapeSelect' };
+const TOOL_KEYS = { v: 'select', m: 'move', s: 'scale', t: 'rotate', p: 'pen', r: 'rect', e: 'ellipse', f: 'shape', h: 'edge', q: 'shapeSelect', z: 'bone', b: 'addBone' };
 /** @type {Record<string, [number, number]>} */
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 

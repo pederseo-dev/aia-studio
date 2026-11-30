@@ -15,6 +15,7 @@
 
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
+import { boneLayerOf, bonesOf } from '../core/skeleton.js';
 import { showPreview } from './canvas.js';
 import { colorSwatch } from './colorSwatch.js';
 import { flipPoints } from './pointEdit.js';
@@ -282,6 +283,24 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
   if (spec.type === 'number' && spec.min === 0 && spec.max === 1) return row(labelOf(key), spec.help, ...unitSlider(value, live, change));
   if (spec.type === 'number') return row(labelOf(key), spec.help, numberField(spec, value, live, change));
   if (spec.type === 'choice') return row(labelOf(key), spec.help, choiceControl(key, spec, value, change));
+  if (spec.type === 'bone') {
+    // Bind Layer: the bones of the bone layer the targets are in; nothing outside one.
+    const doc = state.document;
+    const objects = doc ? targets.map((t) => findObject(doc, t.id)) : [];
+    const layers = doc ? [...new Set(objects.map((o) => (o ? boneLayerOf(doc, o)?.id : undefined)))] : [];
+    const layer = doc && layers.length === 1 && layers[0] ? findObject(doc, layers[0]) : undefined;
+    if (!doc || !layer) {
+      const nothing = document.createElement('div');
+      nothing.hidden = true;
+      return nothing;
+    }
+    const pick = document.createElement('select');
+    const none = new Option(mixed ? 'mixed' : 'None (follows its layer)', '');
+    pick.append(none, ...bonesOf(doc, layer).map((b) => new Option(b.id, b.id)));
+    pick.value = mixed ? '' : String(value ?? '');
+    pick.addEventListener('change', () => change(pick.value || null));
+    return row(labelOf(key), spec.help, pick);
+  }
   if (spec.type === 'child') {
     const span = document.createElement('span');
     span.className = 'faint';
@@ -568,7 +587,7 @@ export function renderInspector() {
       help.className = 'type-help';
       help.textContent = spec.help;
       parts.push(help);
-      const flippable = objects.length > 0 && !state.editing && objects.every((o) => o.type !== 'meta');
+      const flippable = objects.length > 0 && !state.editing && objects.every((o) => o.type !== 'meta' && o.type !== 'bone');
       if (flippable) {
         const unlocked = objects.every((o) => !isLocked(o.id));
         parts.push(flipRow(unlocked), orderRow(unlocked));

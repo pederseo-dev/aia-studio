@@ -411,3 +411,11 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas .layer-point { fill: #fff; stroke: var(--accent); stroke-width: 1; opacity: 0.8; }
 #canvas .layer-point.shared { stroke-width: 2; }
 #canvas .weld-hint.continue { fill: color-mix(in srgb, var(--accent) 20%, transparent); stroke: var(--accent); }
+/* Bones on the canvas (boneTools.js), as Moho draws them: the picked one in the accent color, other bone layers faint. */
+#canvas .overlay .bone .bone-body { fill: color-mix(in srgb, #6fa8ff 35%, transparent); stroke: #3c78d8; stroke-width: 1.2; }
+#canvas .overlay .bone .bone-joint { fill: #fff; stroke: #3c78d8; stroke-width: 1.2; }
+#canvas .overlay .bone.picked .bone-body { fill: color-mix(in srgb, var(--accent) 55%, transparent); stroke: var(--accent); }
+#canvas .overlay .bone.picked .bone-joint { stroke: var(--accent); }
+#canvas .overlay .bone.faint { opacity: 0.4; }
+#canvas .overlay .bone-tip { fill: var(--accent); stroke: #fff; stroke-width: 1; }
+#canvas[data-tool="bone"], #canvas[data-tool="addBone"] { cursor: crosshair; }

@@ -17,6 +17,10 @@ export const ICONS = {
   vector: stroke('<path d="M5 18.5C7.5 9 16.5 9 19 18.5"/><path d="M6.5 11.5h11"/><circle cx="6.5" cy="11.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="11.5" r="1.2" fill="currentColor"/><rect x="3.3" y="17" width="3.4" height="3.4" fill="currentColor"/><rect x="17.3" y="17" width="3.4" height="3.4" fill="currentColor"/>'),
   // Switch: two arrows that trade places.
   switch: stroke('<path d="M4 8h13M14 4.5 17.5 8 14 11.5"/><path d="M20 16H7M10 12.5 6.5 16l3.5 3.5"/>'),
+  // A bone, as Moho draws it: a long thin diamond from a round joint.
+  bone: stroke('<path d="M5.5 18.5 8 12.5 19 5l-7.5 11z"/><circle cx="5.5" cy="18.5" r="1.8" fill="currentColor"/>'),
+  // Add Bone: a bone and a plus.
+  addBone: stroke('<path d="M4.5 19.5 6.5 14.5 15 9l-5.5 8.5z"/><circle cx="4.5" cy="19.5" r="1.6" fill="currentColor"/><path d="M18 3.5v6M15 6.5h6"/>'),
   image: stroke('<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-5 3.5 3.5 2.5-2.5 5 4.5"/>'),
   eye: stroke('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
   eyeOff: stroke('<path d="M4 4l16 16"/><path d="M9.6 6A10 10 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.6M6.3 7.6A17 17 0 0 0 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1"/>'),

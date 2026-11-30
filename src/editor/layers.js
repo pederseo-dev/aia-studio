@@ -5,6 +5,7 @@
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
 import { holdsLayers } from '../core/transform.js';
+import { boneLayerOf } from '../core/skeleton.js';
 import { orderOps } from '../core/order.js';
 import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js';
 import { icon } from './icons.js';
@@ -43,10 +44,10 @@ export function newLayerPlace() {
   return { parent: selected.parent, index: childrenOf(doc, selected.parent).indexOf(selected) + 1 };
 }
 
-/** @param {'vector' | 'group' | 'switch'} type */
+/** @param {'vector' | 'group' | 'switch' | 'skeleton'} type */
 export function addLayer(type) {
   if (!state.document) return;
-  const id = idFromName(`${type === 'vector' ? 'layer' : type}_1`, taken);
+  const id = idFromName(`${{ vector: 'layer', skeleton: 'bones' }[type] ?? type}_1`, taken);
   const { parent, index } = newLayerPlace();
   /** @type {Operation} */
   const create = { op: 'create', type, id };
@@ -169,9 +170,9 @@ function row(object, depth) {
   const fold = document.createElement('button');
   fold.type = 'button';
   fold.className = 'fold';
-  // Only layers show here; a layer's parts are picked on the canvas and named in the options bar.
-  const children = childrenOf(/** @type {import('../core/document.js').Doc} */ (state.document), object.id).filter((o) => !isPart(o.type));
-  const container = schema.get(object.type)?.childTypes.some((type) => !isPart(type)) ?? false;
+  // Only layers show here; a layer's parts and a bone layer's bones are picked on the canvas and named in the options bar.
+  const children = childrenOf(/** @type {import('../core/document.js').Doc} */ (state.document), object.id).filter((o) => !isPart(o.type) && o.type !== 'bone');
+  const container = schema.get(object.type)?.childTypes.some((type) => !isPart(type) && type !== 'bone') ?? false;
   if (container) {
     fold.innerHTML = icon('chevron');
     fold.classList.toggle('open', !folded.has(object.id));
@@ -187,8 +188,8 @@ function row(object, depth) {
   const kind = document.createElement('span');
   kind.className = 'kind';
   // Layers lists only layers (a part is named in the options bar).
-  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers' }[object.type] ?? object.type;
-  kind.innerHTML = icon(/** @type {any} */ (object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
+  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers', skeleton: 'Bone layer: holds bones and the drawing they move' }[object.type] ?? object.type;
+  kind.innerHTML = icon(/** @type {any} */ (object.type === 'skeleton' ? 'bone' : object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
 
   const name = document.createElement('span');
   name.className = 'name';
@@ -327,8 +328,7 @@ function partLayers() {
   if (!doc) return [];
   return state.selection
     .map((id) => findObject(doc, id))
-    .filter((o) => o && isPart(o.type))
-    .map((o) => /** @type {string} */ (o?.parent));
+    .flatMap((o) => (o && isPart(o.type) ? [/** @type {string} */ (o.parent)] : o?.type === 'bone' ? [boneLayerOf(doc, o)?.id ?? ''] : []));
 }
 
 /** @param {string} id */
@@ -365,7 +365,7 @@ export function render() {
 export function setupLayers() {
   for (const item of document.querySelectorAll('#layer-menu [data-type]')) {
     const type = item.getAttribute('data-type');
-    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group' | 'switch'} */ (type))));
+    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group' | 'switch' | 'skeleton'} */ (type))));
   }
   document.getElementById('layer-delete')?.addEventListener('click', deleteSelected);
   // A click on the empty part of the panel clears the selection, so a new layer goes to the root.
