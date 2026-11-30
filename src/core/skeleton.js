@@ -11,7 +11,7 @@
 
 import { findObject, subtree } from './document.js';
 import { apply, applyVector, holesOf, IDENTITY, multiply, rotate, round2, translate, verticesOf } from './geometry.js';
-import { pointOf } from './points.js';
+import { pointOf, storedVertex } from './points.js';
 import { BONE_DELTA, invert, isLayer, layerMatrix, worldOf } from './transform.js';
 
 /**
@@ -294,3 +294,56 @@ export function boneOfPoint(doc, part, v) {
   return null;
 }
 
+
+/**
+ * Bind Points: the `set`s that bind some points to a bone (`bone`), to none (null), or each to the bone of its bone
+ * layer nearest to it (`near`). A vertex that shares a point binds the point it shares (its owner's vertex).
+ * @param {Doc} doc resolved (shared vertices have x, y)
+ * @param {{ part: string, index: number }[]} points
+ * @param {{ bone: string | null } | { near: true }} how
+ * @returns {{ ops: import('./operations.js').Operation[], bones: Map<string, Set<string>> }} bones: the bones each part's points got
+ */
+export function bindPointsOps(doc, points, how) {
+  /** @type {Map<string, Map<number, string | null>>} */
+  const chosen = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const bones = new Map();
+  for (let { part: partId, index } of points) {
+    let part = findObject(doc, partId);
+    const v = part ? verticesOf(part)[index] : undefined;
+    if (!part || !v) continue;
+    if (v.ref) {
+      const owner = pointOf(doc, v.ref);
+      if (!owner) continue;
+      part = owner.part;
+      index = owner.index;
+    }
+    let bone = 'bone' in how ? how.bone : null;
+    if ('near' in how) {
+      const layer = boneLayerOf(doc, part);
+      const holder = part.parent ? findObject(doc, part.parent) : undefined;
+      if (!layer || !holder) continue;
+      const at = apply(inBoneLayer(doc, holder, layer), verticesOf(part)[index]);
+      bone = nearestBone(doc, layer, at)?.id ?? null;
+      if (!bone) continue;
+    }
+    const forPart = chosen.get(part.id) ?? new Map();
+    forPart.set(index, bone);
+    chosen.set(part.id, forPart);
+    if (bone) bones.set(part.id, (bones.get(part.id) ?? new Set()).add(bone));
+  }
+  /** @type {import('./operations.js').Operation[]} */
+  const ops = [];
+  for (const [partId, forPart] of chosen) {
+    const part = /** @type {DocObject} */ (findObject(doc, partId));
+    const vertices = verticesOf(part).map((v, i) => {
+      const stored = storedVertex(v);
+      if (!forPart.has(i)) return stored;
+      const { bone: _old, ...rest } = stored;
+      const bone = forPart.get(i);
+      return bone ? { ...rest, bone } : rest;
+    });
+    ops.push({ op: 'set', target: partId, props: { vertices } });
+  }
+  return { ops, bones };
+}

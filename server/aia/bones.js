@@ -4,7 +4,7 @@
 import { findObject } from '../../src/core/document.js';
 import { apply, verticesOf } from '../../src/core/geometry.js';
 import { pointsNamed } from '../../src/core/points.js';
-import { boneFromTo, boneFrames, boneLayerOf, boneOnArtboard, bonesOf, inBoneLayer, nearestBone } from '../../src/core/skeleton.js';
+import { bindPointsOps, boneFromTo, boneFrames, boneLayerOf, boneOnArtboard, bonesOf } from '../../src/core/skeleton.js';
 import { holdsLayers, isLayer } from '../../src/core/transform.js';
 import { AiaError, ok } from './common.js';
 
@@ -109,12 +109,14 @@ export function bonesCommands(ctx) {
         const bone = args.flags.bone === undefined ? null : String(args.flags.bone);
         if (args.flags.bone === true) throw new AiaError('--bone names a bone');
         const doc = await resolved(id);
-        /** @type {Map<string, Map<number, string | null>>} the points to bind, by part and vertex index */
-        const pointBones = new Map();
+        /** @type {{ part: string, index: number }[]} the points to bind */
+        const points = [];
         /** @type {Operation[]} */
         const ops = [];
         /** @type {string[]} */
         const done = [];
+        /** @type {string[]} the parts --near binds */
+        const nearParts = [];
         for (const name of names) {
           const object = name.includes('.') ? undefined : findObject(doc, name);
           if (!name.includes('.') && !object) throw new AiaError(`${id} has no object "${name}"`);
@@ -128,12 +130,8 @@ export function bonesCommands(ctx) {
             const layer = /** @type {DocObject} */ (boneLayer);
             if (!bonesOf(doc, layer).length) throw new AiaError(`${layer.id} has no bones yet: aia bone ${id} ${layer.id} <id> --from x,y --to x,y`);
             for (const part of parts) {
-              const m = inBoneLayer(doc, /** @type {DocObject} */ (findObject(doc, /** @type {string} */ (part.parent))), layer);
-              const near = verticesOf(part).map((v) => (v.ref ? null : (nearestBone(doc, layer, apply(m, v))?.id ?? null)));
-              const bones = pointBones.get(part.id) ?? new Map();
-              near.forEach((b, i) => b && bones.set(i, b));
-              pointBones.set(part.id, bones);
-              done.push(`${part.id}: ${[...new Set(near.filter(Boolean))].join(', ')}`);
+              verticesOf(part).forEach((v, index) => v.ref || points.push({ part: part.id, index }));
+              nearParts.push(part.id);
             }
             continue;
           }
@@ -143,30 +141,16 @@ export function bonesCommands(ctx) {
             done.push(name);
             continue;
           }
-          let found;
           try {
-            found = pointsNamed(doc, [name]);
+            points.push(...pointsNamed(doc, [name]));
           } catch (e) {
             throw new AiaError(e.message);
           }
-          for (const p of found) {
-            const bones = pointBones.get(p.part) ?? new Map();
-            bones.set(p.index, bone);
-            pointBones.set(p.part, bones);
-          }
           done.push(name);
         }
-        const raw = (await store.get(id, ORIGIN)).document;
-        for (const [partId, bones] of pointBones) {
-          const part = /** @type {DocObject} */ (findObject(raw, partId));
-          const vertices = verticesOf(part).map((v, i) => {
-            if (!bones.has(i)) return v;
-            const { bone: _old, ...rest } = v;
-            const b = bones.get(i);
-            return b ? { ...rest, bone: b } : rest;
-          });
-          ops.push({ op: 'set', target: partId, props: { vertices } });
-        }
+        const bound = bindPointsOps(doc, points, args.flags.near ? { near: true } : { bone });
+        ops.push(...bound.ops);
+        for (const part of nearParts) done.push(`${part}: ${[...(bound.bones.get(part) ?? [])].join(', ')}`);
         const what = args.flags.none ? 'Unbound' : args.flags.near ? 'Bound each point to its nearest bone' : `Bound to ${bone}`;
         await store.apply(id, ops, { origin: ORIGIN, note: `${what}: ${names.join(', ')}` });
         return ok(`${what}: ${done.join(args.flags.near ? '; ' : ', ')}.${args.flags.none ? '' : ` Try it: aia render ${id} --turn ${args.flags.near ? '<bone>' : bone}=30.`}`);

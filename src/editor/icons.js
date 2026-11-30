@@ -19,6 +19,8 @@ export const ICONS = {
   switch: stroke('<path d="M4 8h13M14 4.5 17.5 8 14 11.5"/><path d="M20 16H7M10 12.5 6.5 16l3.5 3.5"/>'),
   // A bone, as Moho draws it: a long thin diamond from a round joint.
   bone: stroke('<path d="M5.5 18.5 8 12.5 19 5l-7.5 11z"/><circle cx="5.5" cy="18.5" r="1.8" fill="currentColor"/>'),
+  // Manipulate Bones: a bone and a curved arrow around its joint.
+  manipulate: stroke('<path d="M5 19 7 14.5 15.5 9 10 17z"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><path d="M13 4.5a8 8 0 0 1 6.5 6.5M19.5 11l.3-3.2M19.5 11l-3-.9"/>'),
   // Add Bone: a bone and a plus.
   addBone: stroke('<path d="M4.5 19.5 6.5 14.5 15 9l-5.5 8.5z"/><circle cx="4.5" cy="19.5" r="1.6" fill="currentColor"/><path d="M18 3.5v6M15 6.5h6"/>'),
   image: stroke('<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-5 3.5 3.5 2.5-2.5 5 4.5"/>'),

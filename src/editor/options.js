@@ -23,11 +23,15 @@ import { addPoint, autoWeld, drawStyle, editPoints, shapeStyle, isDrawTool, penO
 import { canCreate, createPicked, pickedCount } from './shapeTool.js';
 import { colorSwatch } from './colorSwatch.js';
 import { isPart } from './schema.js';
+import { resetPose } from './boneTools.js';
 
 const KINDS = /** @type {Record<string, string>} */ ({
   vector: 'Vector layer',
   group: 'Group layer',
   image: 'Image layer',
+  switch: 'Switch layer',
+  skeleton: 'Bone layer',
+  bone: 'Bone',
   path: 'Shape',
 });
 
@@ -181,6 +185,12 @@ export function renderOptions() {
   const doc = state.document;
   const selection = doc ? state.selection.map((id) => findObject(doc, id)).filter((o) => !!o) : [];
   actions.replaceChildren();
+  if (state.tool === 'manipulate') {
+    const note = document.createElement('span');
+    note.className = 'faint';
+    note.textContent = 'Test pose: not saved';
+    actions.append(note, button('rotate', 'Reset', 'Put every bone back where the setup has it (Esc)', () => resetPose(), { disabled: !Object.keys(state.turns).length }));
+  }
   if (selection.length !== 1) {
     showing = null;
     label.hidden = true;

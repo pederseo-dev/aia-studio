@@ -402,6 +402,21 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   of that layer's bones (Bind Layer); outside one it does not show.
 - Both math paths are the core's (`boneFrames`, `boneFromTo`), as `aia bone` uses them.
 
+**Step 3, the editor's binding (2026-11-30):**
+- **Bind Layer** is the Inspector's Bone menu (step 2).
+- **Bind Points** uses `bindPointsOps` in `core/skeleton.js`, which `aia bind` uses too. A shared vertex binds the
+  point it shares.
+  - While editing points in a bone layer, the Inspector's Points section has a Bone menu for the picked points
+    (None: they follow their part) and Nearest (each to its nearest bone).
+  - A selected vector layer in a bone layer has Points: Nearest bones / Unbind, for all its points.
+  - The bones the picked points follow are marked on the canvas.
+- **Manipulate Bones (X):** dragging a bone turns it around its joint in a test pose (`state.turns`) that is never
+  saved, and the canvas draws what is bound following it (`drawDocument`'s `turns`, as `aia render --turn`).
+  - The options bar says «Test pose: not saved» with Reset (also Esc).
+  - Every other tool shows and edits the setup.
+  - A turned bone that is deleted is forgotten.
+- The options bar names bone layers, bones and switches.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with

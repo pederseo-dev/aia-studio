@@ -55,7 +55,8 @@ export function render() {
   svg.dataset.tool = state.tool;
   showZoom(!!doc);
   if (!doc) return;
-  const drawing = drawDocument(doc, { assetUrl, showing: showingNow() });
+  // Manipulate Bones shows its test pose; every other tool works on the setup.
+  const drawing = drawDocument(doc, { assetUrl, showing: showingNow(), turns: state.tool === 'manipulate' ? state.turns : undefined });
   // Where the artboard sits: the document's kept view, or the artboard fitted (navigate.js).
   placeView(drawing);
   const box = area.getBoundingClientRect();

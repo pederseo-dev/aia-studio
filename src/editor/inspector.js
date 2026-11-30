@@ -15,7 +15,9 @@
 
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
-import { boneLayerOf, bonesOf } from '../core/skeleton.js';
+import { bindPointsOps, boneLayerOf, bonesOf } from '../core/skeleton.js';
+import { verticesOf } from '../core/geometry.js';
+import { pointOf } from '../core/points.js';
 import { showPreview } from './canvas.js';
 import { colorSwatch } from './colorSwatch.js';
 import { flipPoints } from './pointEdit.js';
@@ -355,7 +357,79 @@ function pointsSection() {
       iconButton('flipV', 'Flip the picked points vertically (top ↔ bottom)', picked, () => flipPoints(false), 'pick some points first'),
     ),
   );
+  const bind = bindPointsRow();
+  if (bind) section.append(bind);
   return section;
+}
+
+/**
+ * Bind Points while editing points in a bone layer: the bone the picked points follow (a menu of the bone layer's
+ * bones; None = they follow their part), and Nearest, which binds each to the bone nearest to it.
+ * @returns {HTMLElement | null}
+ */
+function bindPointsRow() {
+  const doc = state.document;
+  const layer = doc && state.editing ? findObject(doc, state.editing) : undefined;
+  const boneLayer = doc && layer ? boneLayerOf(doc, layer) : undefined;
+  if (!doc || !boneLayer) return null;
+  const picks = state.points.map((key) => {
+    const [part, index] = key.split(':');
+    return { part, index: Number(index) };
+  });
+  /** The bone a pick follows by itself (a shared vertex: its owner's). @param {{ part: string, index: number }} p */
+  const ownBone = (p) => {
+    const part = findObject(doc, p.part);
+    let v = part ? verticesOf(part)[p.index] : undefined;
+    if (v?.ref) v = pointOf(doc, v.ref)?.vertex;
+    return typeof v?.bone === 'string' ? v.bone : '';
+  };
+  const now = [...new Set(picks.map(ownBone))];
+  const pick = document.createElement('select');
+  pick.disabled = !picks.length;
+  pick.append(new Option(now.length > 1 ? 'mixed' : 'None (follow their part)', ''), ...bonesOf(doc, boneLayer).map((b) => new Option(b.id, b.id)));
+  pick.value = now.length === 1 ? now[0] : '';
+  const bindTo = (/** @type {{ bone: string | null } | { near: true }} */ how, /** @type {string} */ note) => {
+    if (isLocked(state.editing ?? '')) return;
+    const { ops } = bindPointsOps(doc, picks, how);
+    if (ops.length) run(ops, { note });
+  };
+  pick.addEventListener('change', () => bindTo({ bone: pick.value || null }, pick.value ? `Bind ${picks.length} points to ${pick.value}` : `Unbind ${picks.length} points`));
+  const nearest = document.createElement('button');
+  nearest.type = 'button';
+  nearest.className = 'small';
+  nearest.textContent = 'Nearest';
+  nearest.title = 'Bind each picked point to the bone nearest to it';
+  nearest.disabled = !picks.length || !bonesOf(doc, boneLayer).length;
+  nearest.addEventListener('click', () => bindTo({ near: true }, `Bind ${picks.length} points to their nearest bones`));
+  return row('Bone', 'Bind Points: the bone the picked points follow. A line bends where its points follow different bones; None: they follow their part (or its layer).', pick, nearest);
+}
+
+/**
+ * Bind Points for a whole vector layer in a bone layer: every point of its parts to its nearest bone, or none.
+ * @param {DocObject} layer
+ * @returns {HTMLElement | null}
+ */
+function bindLayerPointsRow(layer) {
+  const doc = state.document;
+  const boneLayer = doc ? boneLayerOf(doc, layer) : undefined;
+  if (!doc || !boneLayer || layer.type !== 'vector') return null;
+  const all = doc.objects.filter((o) => o.parent === layer.id && o.type === 'path').flatMap((part) => verticesOf(part).map((_, index) => ({ part: part.id, index })));
+  const unlocked = !isLocked(layer.id);
+  const nearest = document.createElement('button');
+  nearest.type = 'button';
+  nearest.className = 'small';
+  nearest.textContent = 'Nearest bones';
+  nearest.title = `Bind each point of ${layer.id}'s parts to the bone nearest to it`;
+  nearest.disabled = !unlocked || !all.length || !bonesOf(doc, boneLayer).length;
+  nearest.addEventListener('click', () => run(bindPointsOps(doc, all, { near: true }).ops, { note: `Bind the points of ${layer.id} to their nearest bones` }));
+  const none = document.createElement('button');
+  none.type = 'button';
+  none.className = 'small';
+  none.textContent = 'Unbind';
+  none.title = `Take the bone off every point of ${layer.id}'s parts (they follow their part or the layer)`;
+  none.disabled = !unlocked || !all.length;
+  none.addEventListener('click', () => run(bindPointsOps(doc, all, { bone: null }).ops, { note: `Unbind the points of ${layer.id}` }));
+  return row('Points', 'Bind Points for the whole layer. To bind some points, edit points (click a picked part again), pick them and choose their bone.', nearest, none);
 }
 
 
@@ -565,7 +639,7 @@ export function renderInspector() {
   const single = objects.length === 1 && objects[0].type === 'path' && !state.editing ? objects[0] : null;
   const element = single ? elementOf(doc, single) : null;
   const related = element ? [element, ...shapesOf(doc, element).flatMap((sh) => [sh.fill, sh.stroke])] : [];
-  const key = JSON.stringify([state.active, targets, drawing && drawStyle, state.editing, state.points.length > 0, related, element && chosenShape.get(element.id)]);
+  const key = JSON.stringify([state.active, targets, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
   if (key === builtFrom) return;
   builtFrom = key;
   title.textContent = heading;
@@ -598,6 +672,8 @@ export function renderInspector() {
       }
       const only = objects.length === 1 ? objects[0] : null;
       if (only?.type === 'vector' && isTransformed(only)) parts.push(applyTransformRow(only));
+      const bindPoints = only && !state.editing ? bindLayerPointsRow(only) : null;
+      if (bindPoints) parts.push(bindPoints);
     }
   }
   parts.push(exportSection());

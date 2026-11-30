@@ -10,7 +10,7 @@ import { cancelPen, setupDrawTools } from './drawTools.js';
 import { clearPicks, createPicked, setupShapeTool } from './shapeTool.js';
 import { setupHideEdgeTool } from './hideEdgeTool.js';
 import { setupSelectShapeTool } from './selectShapeTool.js';
-import { setupBoneTools } from './boneTools.js';
+import { resetPose, setupBoneTools } from './boneTools.js';
 import { nudgeSelection, setupSelectTool } from './selectTool.js';
 import { deletePoints, nudgePoints, setupPointEdit, stopEditing } from './pointEdit.js';
 import { copy, cut, duplicate, paste } from './clipboard.js';
@@ -59,7 +59,7 @@ onChange(() => {
 });
 
 /** @type {Record<string, typeof state.tool>} */
-const TOOL_KEYS = { v: 'select', m: 'move', s: 'scale', t: 'rotate', p: 'pen', r: 'rect', e: 'ellipse', f: 'shape', h: 'edge', q: 'shapeSelect', z: 'bone', b: 'addBone' };
+const TOOL_KEYS = { v: 'select', m: 'move', s: 'scale', t: 'rotate', p: 'pen', r: 'rect', e: 'ellipse', f: 'shape', h: 'edge', q: 'shapeSelect', z: 'bone', b: 'addBone', x: 'manipulate' };
 /** @type {Record<string, [number, number]>} */
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
@@ -89,6 +89,8 @@ document.addEventListener('keydown', (event) => {
     // the picked points were cleared
   } else if (event.key === 'Enter' && state.tool === 'shape' && createPicked()) {
     // the shape of the picked points was made
+  } else if (event.key === 'Escape' && state.tool === 'manipulate' && resetPose()) {
+    // the test pose was cleared
   } else if (event.key === 'Escape' && stopEditing()) {
     // point editing ended
   } else if (state.tool === 'shapeSelect' && arrow && !ctrl) {

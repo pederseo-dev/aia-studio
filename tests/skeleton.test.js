@@ -14,7 +14,7 @@ import { applyOps } from '../src/core/operations.js';
 import { toSvg } from '../src/core/draw.js';
 import { measure } from '../src/core/measure.js';
 import { resolveDoc } from '../src/core/points.js';
-import { boneFromTo, boneOnArtboard, nearestBone, posedDoc } from '../src/core/skeleton.js';
+import { bindPointsOps, boneFromTo, boneOnArtboard, nearestBone, posedDoc } from '../src/core/skeleton.js';
 import { worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
 
@@ -92,6 +92,17 @@ test('a binding names a bone of its own bone layer; a rename follows it; bones m
   assert.equal(find(renamed, 'sleeve').vertices[2].bone, 'forearm');
   const byId = Object.fromEntries(measure(arm()).map((m) => [m.id, m]));
   assert.deepEqual(byId.lower.box, { x: 200, y: 100, width: 100, height: 0 });
+});
+
+test('Bind Points binds the point a shared vertex shares, each to a bone or to its nearest, and unbinds', () => {
+  const doc = arm([{ op: 'create', type: 'path', id: 'cuff', parent: 'arm', props: { closed: false, fill: null, vertices: [{ ref: 'sleeve.elbow' }, { x: 190, y: 104 }] } }]);
+  const shared = applyOps(schema, doc, bindPointsOps(resolveDoc(doc), [{ part: 'cuff', index: 0 }], { bone: 'lower' }).ops).document;
+  assert.equal(find(shared, 'sleeve').vertices[1].bone, 'lower', 'the owner’s vertex gets it');
+  assert.deepEqual(find(shared, 'cuff').vertices[0], { ref: 'sleeve.elbow' }, 'the sharing vertex stays as it was stored');
+  const near = bindPointsOps(resolveDoc(doc), [{ part: 'cuff', index: 1 }], { near: true });
+  assert.deepEqual([...(near.bones.get('cuff') ?? [])], ['lower']);
+  const none = applyOps(schema, doc, bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: null }).ops).document;
+  assert.equal(find(none, 'sleeve').vertices[0].bone, undefined);
 });
 
 /** @type {string} */

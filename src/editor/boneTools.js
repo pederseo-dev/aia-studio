@@ -6,15 +6,19 @@
 //   does not move (Manipulate Bones, step 3, tries the binding).
 // - Add Bone (B): drag from the joint to the tip. It goes into the bone layer in use (a new one if there is none),
 //   inside the picked bone if there is one, and is picked, so the next drag chains on.
+// - Manipulate Bones (X): dragging a bone turns it around its joint in a test pose (state.turns) that is never saved:
+//   the canvas shows what is bound following it, as `aia render --turn` does. Reset (Esc) puts the bones back.
+// While editing points in a bone layer, the bones the picked points follow are marked (Bind Points).
 // Where bones are comes from the core (core/skeleton.js), as for the AI's `aia bone`.
 
 import { findObject, idFromName } from '../core/document.js';
 import { apply, multiply, round2 } from '../core/geometry.js';
-import { boneFrames, boneFromTo, boneLayerOf, bonesOf } from '../core/skeleton.js';
+import { boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf } from '../core/skeleton.js';
+import { pointOf } from '../core/points.js';
 import { invert, worldOf } from '../core/transform.js';
-import { addPainter, onToolDown, paintOverlay, showPreview } from './canvas.js';
+import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
-import { isHidden, isLocked, notify, run, select, state } from './state.js';
+import { isHidden, isLocked, notify, onChange, run, select, state } from './state.js';
 import { drag, element, screen, toDoc } from './view.js';
 
 /**
@@ -29,7 +33,10 @@ const BONE_HIT = 6; // screen px, how near a bone a click takes it
 const TIP_HIT = 8; // screen px, how near the tip of the picked bone a drag turns it
 
 /** Whether a bone tool is on. */
-const boneTool = () => state.tool === 'bone' || state.tool === 'addBone';
+const boneTool = () => state.tool === 'bone' || state.tool === 'addBone' || state.tool === 'manipulate';
+
+/** The test pose, while Manipulate Bones is on. */
+const turnsNow = () => (state.tool === 'manipulate' ? state.turns : undefined);
 
 /**
  * The bone layer in use: the selected one, or the one the selected object is in.
@@ -53,7 +60,7 @@ function shownBones(doc) {
   for (const layer of doc.objects) {
     if (layer.type !== 'skeleton' || isHidden(layer.id) || (!boneTool() && layer.id !== active?.id)) continue;
     const world = worldOf(doc, layer.id);
-    const frames = boneFrames(doc, layer);
+    const frames = boneFrames(doc, layer, turnsNow());
     for (const bone of bonesOf(doc, layer)) {
       const m = multiply(world, /** @type {Matrix} */ (frames.get(bone.id)));
       placed.push({ bone, layer, joint: apply(m, { x: 0, y: 0 }), tip: apply(m, { x: Number(bone.length ?? 100), y: 0 }) });
@@ -133,6 +140,61 @@ function transformDown(event, at) {
   );
 }
 
+/**
+ * Manipulate Bones (X): turns the bone under the pointer around its joint, in the test pose.
+ * @param {PointerEvent} event @param {Point} at
+ */
+function manipulateDown(event, at) {
+  const doc = state.document;
+  if (!doc) return;
+  const hit = boneAt(doc, at);
+  if (!hit) return;
+  const { bone, layer, joint } = hit.placed;
+  if (state.selected !== bone.id) select(bone.id);
+  // Angles in the bone layer's own coordinates, so a flipped bone layer turns the way the pointer goes.
+  const toLayer = invert(worldOf(doc, layer.id));
+  const angle = (/** @type {Point} */ p) => {
+    const a = apply(toLayer, p);
+    const j = apply(toLayer, joint);
+    return (Math.atan2(a.y - j.y, a.x - j.x) * 180) / Math.PI;
+  };
+  const from = angle(at);
+  const before = state.turns[bone.id] ?? 0;
+  drag(
+    event,
+    (p, e) => {
+      let turn = before + angle(p) - from;
+      if (e.shiftKey) turn = Math.round(turn / 15) * 15;
+      state.turns = { ...state.turns, [bone.id]: Math.round(turn * 100) / 100 };
+      render();
+    },
+    () => select(bone.id),
+  );
+}
+
+/** Puts the test pose's bones back where the setup has them. @returns {boolean} whether there was a pose */
+export function resetPose() {
+  if (!Object.keys(state.turns).length) return false;
+  state.turns = {};
+  select(state.selected);
+  return true;
+}
+
+/** The bones the picked points follow while editing points (Bind Points), to mark them. @param {Doc} doc */
+function bonesOfPicks(doc) {
+  /** @type {Set<string>} */
+  const bones = new Set();
+  for (const key of state.points) {
+    const [id, index] = key.split(':');
+    const part = findObject(doc, id);
+    const v = part && Array.isArray(part.vertices) ? part.vertices[Number(index)] : undefined;
+    if (!part || !v) continue;
+    const bone = boneOfPoint(doc, part, v.ref ? (pointOf(doc, v.ref)?.vertex ?? v) : v);
+    if (bone) bones.add(bone);
+  }
+  return bones;
+}
+
 /** @type {{ from: Point, to: Point } | null} the bone being drawn */
 let rubber = null;
 
@@ -201,8 +263,9 @@ function boneShape(joint, tip, kind) {
 /** @param {SVGGElement} overlay @param {Doc} doc */
 function paint(overlay, doc) {
   const active = activeBoneLayer(doc);
+  const bound = state.editing ? bonesOfPicks(doc) : new Set();
   for (const { bone, layer, joint, tip } of shownBones(doc)) {
-    const kind = bone.id === state.selected ? 'picked' : layer.id === active?.id ? '' : 'faint';
+    const kind = bone.id === state.selected ? 'picked' : bound.has(bone.id) ? 'bound' : layer.id === active?.id ? '' : 'faint';
     overlay.append(boneShape(joint, tip, kind));
     if (kind === 'picked' && state.tool === 'bone') overlay.append(element('circle', { cx: tip.x, cy: tip.y, r: screen(4), class: 'bone-tip' }));
   }
@@ -212,6 +275,14 @@ function paint(overlay, doc) {
 export function setupBoneTools() {
   onToolDown('bone', (event) => transformDown(event, toDoc(event)));
   onToolDown('addBone', (event) => addDown(event, toDoc(event)));
+  onToolDown('manipulate', (event) => manipulateDown(event, toDoc(event)));
+  // A test pose is for trying: a bone it turned that is gone is forgotten.
+  onChange(() => {
+    const doc = state.document;
+    if (!doc || !Object.keys(state.turns).length) return;
+    const kept = Object.fromEntries(Object.entries(state.turns).filter(([id]) => findObject(doc, id)?.type === 'bone'));
+    if (Object.keys(kept).length !== Object.keys(state.turns).length) state.turns = kept;
+  });
   addPainter((overlay, doc) => paint(overlay, doc));
 }
 

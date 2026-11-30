@@ -10,7 +10,7 @@ import { isDrawn, variantsHolding } from '../core/switches.js';
  * @typedef {import('../core/document.js').Doc} Doc
  * @typedef {import('../core/operations.js').Operation} Operation
  * @typedef {{ id: string, name: string }} Tab
- * @typedef {'select' | 'move' | 'scale' | 'rotate' | 'pen' | 'rect' | 'ellipse' | 'shape' | 'edge' | 'shapeSelect' | 'bone' | 'addBone'} Tool
+ * @typedef {'select' | 'move' | 'scale' | 'rotate' | 'pen' | 'rect' | 'ellipse' | 'shape' | 'edge' | 'shapeSelect' | 'bone' | 'addBone' | 'manipulate'} Tool
  */
 
 const TABS_KEY = 'aia.tabs';
@@ -38,6 +38,8 @@ export const state = {
   points: [],
   /** @type {string} the last message for the person (an error or what happened) */
   notice: '',
+  /** @type {Record<string, number>} Manipulate Bones' test pose: degrees some bones turn from the setup (never saved) */
+  turns: {},
 };
 
 /** @type {Set<() => void>} */

@@ -419,3 +419,5 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas .overlay .bone.faint { opacity: 0.4; }
 #canvas .overlay .bone-tip { fill: var(--accent); stroke: #fff; stroke-width: 1; }
 #canvas[data-tool="bone"], #canvas[data-tool="addBone"] { cursor: crosshair; }
+#canvas .overlay .bone.bound .bone-body { stroke: var(--accent); stroke-width: 2; }
+#canvas[data-tool="manipulate"] { cursor: grab; }
