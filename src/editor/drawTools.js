@@ -46,7 +46,7 @@ export function targetLayer() {
   const selected = state.selected ? findObject(doc, state.selected) : undefined;
   /** @type {Operation} */
   const create = { op: 'create', type: 'vector', id };
-  if (selected?.type === 'group') create.parent = selected.id;
+  if (selected?.type === 'group' || selected?.type === 'switch') create.parent = selected.id;
   else if (selected) {
     create.parent = selected.parent;
     create.index = childrenOf(doc, selected.parent).indexOf(selected) + 1;

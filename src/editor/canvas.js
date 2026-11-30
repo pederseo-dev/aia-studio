@@ -7,7 +7,7 @@ import { drawDocument, partData } from '../core/draw.js';
 import { syncShared } from '../core/points.js';
 import { hidesAll } from '../core/edges.js';
 import { assetUrl } from './images.js';
-import { state } from './state.js';
+import { showingNow, state } from './state.js';
 import { area, element, screen, svg, view } from './view.js';
 import { placeView, showZoom } from './navigate.js';
 
@@ -55,7 +55,7 @@ export function render() {
   svg.dataset.tool = state.tool;
   showZoom(!!doc);
   if (!doc) return;
-  const drawing = drawDocument(doc, { assetUrl });
+  const drawing = drawDocument(doc, { assetUrl, showing: showingNow() });
   // Where the artboard sits: the document's kept view, or the artboard fitted (navigate.js).
   placeView(drawing);
   const box = area.getBoundingClientRect();

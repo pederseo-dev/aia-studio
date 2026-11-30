@@ -1,0 +1,16 @@
+{
+  "name": "switch",
+  "extends": "layer",
+  "childTypes": ["vector", "image", "group", "switch"],
+  "description": "Switch layer, as Moho's: it holds layers (its variants: mouths, eyes, hands that change drawing) and shows only one of them at a time, the one named by active, or the first (the one at the back) when active is null. The others are not drawn. Its transform applies to every variant.",
+  "help": "Switch layer: shows one of its layers at a time.",
+  "properties": {
+    "active": {
+      "type": "child",
+      "default": null,
+      "nullable": true,
+      "description": "The id of the layer inside it that shows. null = the first one (the one at the back). Renaming that layer follows; deleting it or moving it out leaves null.",
+      "help": "The layer it shows. Empty = the first one (at the back)."
+    }
+  }
+}

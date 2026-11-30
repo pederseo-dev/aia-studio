@@ -74,6 +74,13 @@ const FIXTURES = {
     { op: 'create', type: 'path', id: 'hand', parent: 'arm', props: { vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }] } },
     { op: 'set', target: 'meta', props: { background: null, width: 400, height: 300 } },
   ],
+  switch: [
+    { op: 'create', type: 'switch', id: 'mouth', props: { x: 5, active: 'mouth_o' } },
+    { op: 'create', type: 'vector', id: 'mouth_a', parent: 'mouth' },
+    { op: 'create', type: 'path', id: 'lip', parent: 'mouth_a', props: { vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }] } },
+    { op: 'create', type: 'vector', id: 'mouth_o', parent: 'mouth' },
+    { op: 'create', type: 'path', id: 'o', parent: 'mouth_o', props: { vertices: ellipseVertices({ x: 0, y: 0, width: 20, height: 20 }) } },
+  ],
   image: [
     { op: 'create', type: 'group', id: 'refs', props: { x: 10, rotation: 5 } },
     { op: 'create', type: 'image', id: 'photo', parent: 'refs', props: { src: 'photo.png', width: 200, height: 150, x: 20, y: 30, opacity: 0.5, scaleX: 2, originX: 100, originY: 75 } },
@@ -105,6 +112,13 @@ test('the runtime draws what the editor draws: shared points, followed stretches
   createPlayer(/** @type {any} */ (moved), fixture('transformed'));
   assert.match(String(moved.children[0].attributes.get('transform')), /^matrix\(/);
   assert.equal(moved.children.length, 1, 'no background rect when the background is none');
+});
+
+test('the runtime draws only the layer a switch shows', () => {
+  const svg = new FakePage().createElementNS('', 'svg');
+  createPlayer(/** @type {any} */ (svg), fixture('switch'));
+  const [, mouth] = svg.children;
+  assert.deepEqual(mouth.children.map((c) => c.attributes.get('data-id')), ['mouth_o']);
 });
 
 test('the runtime finds an image layer’s picture in its assets, or beside the page', () => {

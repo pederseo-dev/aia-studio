@@ -99,7 +99,13 @@ const tenth = (n) => Math.round(n * 10) / 10 || 0;
 export function boxLine(m) {
   if (!m.box || !m.center) return `${m.id}: draws nothing`;
   const { x, y, width, height } = m.box;
-  return `${m.id}: box ${tenth(x)},${tenth(y)},${tenth(width)},${tenth(height)} · center ${tenth(m.center.x)},${tenth(m.center.y)}${m.shown ? '' : ' (hidden)'}`;
+  return `${m.id}: box ${tenth(x)},${tenth(y)},${tenth(width)},${tenth(height)} · center ${tenth(m.center.x)},${tenth(m.center.y)}${hiddenText(m)}`;
+}
+
+/** Why an object is not drawn, for its line. @param {import('../../src/core/measure.js').Measure} m */
+function hiddenText(m) {
+  if (m.shown) return '';
+  return m.hiddenBy ? ` (hidden: ${m.hiddenBy} shows another layer; aia switch)` : ' (hidden)';
 }
 
 /**

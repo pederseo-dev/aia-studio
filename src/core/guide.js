@@ -13,8 +13,10 @@ const TOPICS = {
     text: `A document is a flat list of objects, each with a stable id that is also its name ("head", "left_eye") and the
 id of its parent (null at the root). The list is in tree order; siblings draw in order, the last one on top.
 
-Layers (at the root or inside a group):
+Layers (at the root, or inside a group or a switch):
   group    holds other layers
+  switch   holds layers and shows one of them at a time (its variants: mouths, eyes, hands): aia switch <doc> <switch>
+           lists them, aia switch <doc> <switch> <layer> shows another (aia guide switch)
   vector   holds parts: the drawing
   image    a picture (PNG, JPEG, WebP, SVG), for example a reference to draw over: aia image <doc> <file>
            (aia guide image). Lower its opacity and lock it to trace over it.

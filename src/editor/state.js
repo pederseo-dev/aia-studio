@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { findObject } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
+import { isDrawn, variantsHolding } from '../core/switches.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -298,13 +299,19 @@ export function activeVector() {
   return parent?.type === 'vector' ? parent : undefined;
 }
 
-/** Whether an object or one of its ancestors is hidden. @param {string} id */
+/**
+ * The variants of switches the editor shows instead of their own: the ones that hold what is selected, so a picked
+ * hidden variant can be seen and edited. Only the view: the document does not change.
+ */
+export function showingNow() {
+  return state.document ? variantsHolding(state.document, state.selection) : {};
+}
+
+/** Whether an object is not drawn: it or a layer it is in is hidden, or is a variant its switch does not show. @param {string} id */
 export function isHidden(id) {
   const doc = state.document;
-  for (let object = doc ? findObject(doc, id) : undefined; object; object = object.parent ? findObject(doc, object.parent) : undefined) {
-    if (object.visible === false) return true;
-  }
-  return false;
+  const object = doc ? findObject(doc, id) : undefined;
+  return !!doc && !!object && !isDrawn(doc, object, showingNow());
 }
 
 /**

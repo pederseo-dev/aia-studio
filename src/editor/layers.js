@@ -1,8 +1,11 @@
 // The Layers panel, as in Moho: the layer on top of the list is drawn on top. Click selects, double click or F2
-// renames, the eye hides, the padlock locks, and dragging reorders (on the middle of a group: into it).
+// renames, the eye hides, the padlock locks, and dragging reorders (on the middle of a group or a switch: into it).
+// A switch layer's ▾ picks which of its layers shows; the ones it does not show are dimmed (a picked one shows on the
+// canvas anyway, to edit it).
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
 import { orderOps } from '../core/order.js';
+import { isHiddenVariant, variantOf } from '../core/switches.js';
 import { icon } from './icons.js';
 import { chooseImages } from './images.js';
 import { isLocked, notify, run, select, state, toggleSelect } from './state.js';
@@ -22,7 +25,7 @@ let dragged = null;
 const taken = (/** @type {string} */ id) => !!state.document && (id === 'meta' || !!findObject(state.document, id));
 
 /**
- * Where a new layer goes, as in Moho: above the selected layer, or inside it (on top) if it is a group; with a part
+ * Where a new layer goes, as in Moho: above the selected layer, or inside it (on top) if it is a group or a switch; with a part
  * selected, next to its vector layer; at the top of the root with nothing selected.
  * @returns {{ parent: string | null, index?: number }}
  */
@@ -32,17 +35,17 @@ export function newLayerPlace() {
   if (!doc || !selected) return { parent: null };
   if (isPart(selected.type)) selected = findObject(doc, /** @type {string} */ (selected.parent));
   if (!selected) return { parent: null };
-  if (selected.type === 'group') {
+  if (selected.type === 'group' || selected.type === 'switch') {
     folded.delete(selected.id);
     return { parent: selected.id };
   }
   return { parent: selected.parent, index: childrenOf(doc, selected.parent).indexOf(selected) + 1 };
 }
 
-/** @param {'vector' | 'group'} type */
+/** @param {'vector' | 'group' | 'switch'} type */
 export function addLayer(type) {
   if (!state.document) return;
-  const id = idFromName(`${type === 'group' ? 'group' : 'layer'}_1`, taken);
+  const id = idFromName(`${type === 'vector' ? 'layer' : type}_1`, taken);
   const { parent, index } = newLayerPlace();
   /** @type {Operation} */
   const create = { op: 'create', type, id };
@@ -156,7 +159,7 @@ function row(object, depth) {
   const item = document.createElement('li');
   item.setAttribute('role', 'treeitem');
   const line = document.createElement('div');
-  line.className = `row${rowState(object.id)}${object.visible === false ? ' hidden-layer' : ''}`;
+  line.className = `row${rowState(object.id)}${object.visible === false ? ' hidden-layer' : ''}${offVariant(object.id) ? ' off-variant' : ''}`;
   line.dataset.id = object.id;
   line.dataset.type = object.type;
   line.draggable = true;
@@ -183,8 +186,8 @@ function row(object, depth) {
   const kind = document.createElement('span');
   kind.className = 'kind';
   // Layers lists only layers (a part is named in the options bar).
-  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer' }[object.type] ?? object.type;
-  kind.innerHTML = icon(/** @type {any} */ (object.type in { group: 1, vector: 1, image: 1 } ? object.type : 'vector'));
+  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers' }[object.type] ?? object.type;
+  kind.innerHTML = icon(/** @type {any} */ (object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
 
   const name = document.createElement('span');
   name.className = 'name';
@@ -208,6 +211,7 @@ function row(object, depth) {
   const locked = object.locked === true;
 
   line.append(fold, kind, name);
+  if (object.type === 'switch') line.append(variantButton(object));
   line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
   line.addEventListener('click', (event) => {
     if (event.shiftKey || event.ctrlKey || event.metaKey) toggleSelect(object.id);
@@ -246,6 +250,70 @@ function row(object, depth) {
   return item;
 }
 
+/** Whether a layer is a variant its switch does not show (dimmed in the list). @param {string} id */
+function offVariant(id) {
+  const doc = state.document;
+  const object = doc ? findObject(doc, id) : undefined;
+  return !!doc && !!object && isHiddenVariant(doc, object);
+}
+
+/** The ▾ of a switch layer's row: which of its layers it shows, and a menu to pick another. @param {DocObject} sw */
+function variantButton(sw) {
+  const doc = /** @type {import('../core/document.js').Doc} */ (state.document);
+  const shown = variantOf(doc, sw);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'variant';
+  button.title = shown ? `Shows ${shown}: pick another of its layers` : 'Nothing inside it yet';
+  button.innerHTML = `<span>${shown ?? '—'}</span>${icon('chevron')}`;
+  button.disabled = !shown;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    openVariantMenu(sw, button);
+  });
+  return button;
+}
+
+/** @type {HTMLDivElement | null} */
+let variantMenu = null;
+
+/**
+ * The menu of a switch's layers, from the top down as Layers lists them, the one it shows checked; a pick makes it
+ * the one shown (one undo step). It floats over the panel, so the list's scrolling does not clip it.
+ * @param {DocObject} sw @param {HTMLElement} button
+ */
+function openVariantMenu(sw, button) {
+  const doc = state.document;
+  if (!doc) return;
+  variantMenu?.remove();
+  const shown = variantOf(doc, sw);
+  const menu = document.createElement('div');
+  menu.className = 'menu variant-menu';
+  menu.setAttribute('role', 'menu');
+  for (const child of [...childrenOf(doc, sw.id)].reverse()) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.setAttribute('role', 'menuitemradio');
+    item.setAttribute('aria-checked', String(child.id === shown));
+    item.innerHTML = `<span>${child.id}</span>${child.id === shown ? icon('check') : ''}`;
+    item.addEventListener('click', () => {
+      menu.remove();
+      if (child.id === shown) return;
+      if (isLocked(sw.id)) return notify(`The layer "${sw.id}" is locked`);
+      run([{ op: 'set', target: sw.id, props: { active: child.id } }], { note: `${sw.id} shows ${child.id}` });
+    });
+    menu.append(item);
+  }
+  const box = button.getBoundingClientRect();
+  menu.style.position = 'fixed';
+  menu.style.top = `${box.bottom + 4}px`;
+  menu.style.left = `${box.left}px`;
+  document.body.append(menu);
+  variantMenu = menu;
+  // Any other click closes it.
+  setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }));
+}
+
 function clearDropMarks() {
   for (const el of tree.querySelectorAll('.drop-above, .drop-below, .drop-inside')) {
     el.classList.remove('drop-above', 'drop-below', 'drop-inside');
@@ -279,6 +347,7 @@ export function render() {
       const id = /** @type {HTMLElement} */ (line).dataset.id ?? '';
       line.classList.toggle('selected', state.selection.includes(id));
       line.classList.toggle('holds-selection', partLayers().includes(id));
+      line.classList.toggle('off-variant', offVariant(id));
     }
     return;
   }
@@ -295,7 +364,7 @@ export function render() {
 export function setupLayers() {
   for (const item of document.querySelectorAll('#layer-menu [data-type]')) {
     const type = item.getAttribute('data-type');
-    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group'} */ (type))));
+    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group' | 'switch'} */ (type))));
   }
   document.getElementById('layer-delete')?.addEventListener('click', deleteSelected);
   // A click on the empty part of the panel clears the selection, so a new layer goes to the root.

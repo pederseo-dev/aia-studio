@@ -6,6 +6,7 @@ import { findObject, childrenOf } from './document.js';
 import { apply, controlsOf, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc } from './points.js';
 import { isLayer, worldOf } from './transform.js';
+import { isDrawn, switchHiding, variantOf } from './switches.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -14,7 +15,8 @@ import { isLayer, worldOf } from './transform.js';
  * @typedef {import('./geometry.js').Point} Point
  * @typedef {import('./geometry.js').Matrix} Matrix
  * @typedef {import('./geometry.js').Vertex} Vertex
- * @typedef {{ id: string, type: string, box: Box | null, center: Point | null, shown: boolean }} Measure
+ * @typedef {{ id: string, type: string, box: Box | null, center: Point | null, shown: boolean, hiddenBy: string | null }} Measure
+ *   hiddenBy: the switch that does not show it (it is in another variant), or null
  */
 
 /**
@@ -92,16 +94,14 @@ export function artboardBox(doc, object) {
     const h = Number(object.height ?? 100);
     return outlineBox([{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }], true, worldOf(doc, object.id));
   }
+  // A switch is where the variant it shows is.
+  if (object.type === 'switch') {
+    const shown = variantOf(doc, object);
+    const variant = shown === null ? undefined : findObject(doc, shown);
+    return variant ? artboardBox(doc, variant) : null;
+  }
   if (isLayer(object)) return unionBox(childrenOf(doc, object.id).map((child) => artboardBox(doc, child)));
   return outlineBox(outlineOf(object), object.closed !== false, worldOf(doc, object.id));
-}
-
-/** Whether an object is drawn: it and every layer it is in are visible. @param {Doc} doc @param {DocObject} object */
-export function isShown(doc, object) {
-  for (let o = /** @type {DocObject | undefined} */ (object); o; o = o.parent ? findObject(doc, o.parent) : undefined) {
-    if (o.visible === false) return false;
-  }
-  return true;
 }
 
 /**
@@ -119,7 +119,8 @@ export function measure(doc, ids) {
       type: o.type,
       box,
       center: box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null,
-      shown: isShown(resolved, o),
+      shown: isDrawn(resolved, o),
+      hiddenBy: switchHiding(resolved, o),
     };
   });
 }

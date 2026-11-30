@@ -6,13 +6,13 @@
 // non-zero without). Curves are sampled, and caps and joins are not looked at, so at the very edge of a stroke this
 // may differ a little from what the browser draws.
 
-import { findObject } from './document.js';
 import { apply, insidePolygon, sampledOutline, windingAt } from './geometry.js';
 import { DEFAULTS } from './draw.js';
 import { stretchNear } from './edges.js';
 import { strokedOutlines } from './points.js';
 import { kindOf } from './shapes.js';
 import { invert, worldOf } from './transform.js';
+import { isDrawn } from './switches.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -22,11 +22,6 @@ import { invert, worldOf } from './transform.js';
  * @typedef {import('./shapes.js').PartKind} PartKind
  */
 
-/** Whether a part is shown: neither it nor a layer it is in is hidden. @param {Doc} doc @param {DocObject} part */
-function shown(doc, part) {
-  for (let o = /** @type {DocObject | undefined} */ (part); o; o = o.parent ? findObject(doc, o.parent) : undefined) if (o.visible === false) return false;
-  return true;
-}
 
 /** How much a matrix stretches lengths, at least and at most (its singular values). @param {import('./geometry.js').Matrix} m */
 function stretchOf([a, b, c, d]) {
@@ -41,7 +36,7 @@ function stretchOf([a, b, c, d]) {
  */
 function* partsFromTop(doc, at, reach, include) {
   for (const part of [...doc.objects].reverse()) {
-    if (part.type !== 'path' || !shown(doc, part) || !include(part)) continue;
+    if (part.type !== 'path' || !isDrawn(doc, part) || !include(part)) continue;
     const world = worldOf(doc, part.id);
     const { least, most } = stretchOf(world);
     const half = Number(part.strokeWidth ?? DEFAULTS.strokeWidth) / 2;

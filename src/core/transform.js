@@ -20,7 +20,7 @@ import { apply, applyVector, around, bounds, IDENTITY, multiply, originOf, rotat
  */
 
 /** Whether an object is a layer (anything in Layers), not a part. @param {DocObject | undefined} o */
-export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group';
+export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group' || o?.type === 'switch';
 
 /** A layer's transform, with the defaults filled in. @param {DocObject} layer @returns {LayerTransform} */
 export function transformOf(layer) {

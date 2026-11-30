@@ -1,11 +1,12 @@
 // The `aia` commands of one topic. Documents: list, make, delete, look at, change with operations, undo, redo,
-// history, add an image.
+// history, add an image, pick what a switch shows.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { findObject, subtree } from '../../src/core/document.js';
+import { childrenOf, findObject, subtree } from '../../src/core/document.js';
 import { addImageOps, replaceImageOps } from '../../src/core/images.js';
 import { resolveDoc } from '../../src/core/points.js';
+import { variantOf } from '../../src/core/switches.js';
 import { AiaError, changes, compactJson, ok } from './common.js';
 
 /**
@@ -123,6 +124,33 @@ export function documentsCommands(ctx) {
       },
     },
 
+    switch: {
+      usage: 'aia switch <doc> <switch> [layer]',
+      summary: 'Which layer a switch layer shows: lists them, or shows another one',
+      details:
+        'A switch layer (Moho’s) holds layers, its variants (mouths, eyes, hands), and shows one at a time: the one\n' +
+        'its active names, or the first (the one at the back) when none is named. Without a layer, it lists them and\n' +
+        'says which shows; with one, that one shows. Make a switch with ops (create type "switch") and put layers in\n' +
+        'it with create or move (parent: the switch). Example: aia switch face mouth mouth_o',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const target = need(args, 1, 'the switch layer');
+        const before = (await store.get(id, ORIGIN)).document;
+        const layer = findObject(before, target);
+        if (!layer) throw new AiaError(`${id} has no object "${target}"`);
+        if (layer.type !== 'switch') throw new AiaError(`${target} is a${layer.type === 'image' ? 'n' : ''} ${layer.type === 'path' ? 'part' : `${layer.type} layer`}, not a switch layer`);
+        const variants = childrenOf(before, target).map((c) => c.id);
+        const list = (/** @type {string | null} */ shown) =>
+          variants.length ? `inside it, from the back: ${variants.map((v) => (v === shown ? `${v} (shows)` : v)).join(', ')}` : 'nothing inside it yet';
+        const wanted = args.positional[2];
+        if (wanted === undefined) return ok(`${target}: ${list(variantOf(before, layer))}.`);
+        if (!variants.includes(wanted)) throw new AiaError(`${wanted} is not a layer inside ${target} (${list(variantOf(before, layer))})`);
+        const { document } = await store.apply(id, [{ op: 'set', target, props: { active: wanted } }], { origin: ORIGIN, note: `${target} shows ${wanted}` });
+        const after = /** @type {import('../../src/core/document.js').DocObject} */ (findObject(document, target));
+        return ok(`${target} shows ${wanted}; ${list(variantOf(document, after))}.`);
+      },
+    },
+
     undo: {
       usage: 'aia undo <doc> [--skip]',
       summary: 'Undoes your last step (never the person’s)',
@@ -168,11 +196,11 @@ export function documentsCommands(ctx) {
     },
 
     image: {
-      usage: 'aia image <doc> <file> [--id name] [--in group] [--at x,y] [--width N | --height N] [--opacity 0.5] | --replace <layer>',
+      usage: 'aia image <doc> <file> [--id name] [--in group|switch] [--at x,y] [--width N | --height N] [--opacity 0.5] | --replace <layer>',
       summary: 'Adds an image layer from a picture file (PNG, JPEG, WebP or SVG), for example a reference to draw over',
       details:
         'The file is copied into the document’s assets folder; <file> is a path on this computer (relative to where\n' +
-        'aia runs, or absolute). The layer goes on top of the root (--in: of a group), as big as the picture made\n' +
+        'aia runs, or absolute). The layer goes on top of the root (--in: of a group or a switch), as big as the picture made\n' +
         'smaller to fit the artboard, centered (--at: on that point of the artboard). The picture is drawn from (0, 0)\n' +
         'in the layer’s coordinates: x, y place it, and aia transform moves, turns and scales it as any layer.\n' +
         'A reference to trace: --opacity 0.5, then lock it (set locked: true) so it is not picked by mistake.\n' +
@@ -198,7 +226,8 @@ export function documentsCommands(ctx) {
           if (typeof replace === 'string') plan = { id: replace, ops: replaceImageOps(document, replace, { src, naturalWidth, naturalHeight }) };
           else {
             const parent = typeof args.flags.in === 'string' ? args.flags.in : null;
-            if (parent !== null && findObject(document, parent)?.type !== 'group') throw new AiaError(`${id} has no group "${parent}"`);
+            const holder = parent === null ? undefined : findObject(document, parent);
+            if (parent !== null && holder?.type !== 'group' && holder?.type !== 'switch') throw new AiaError(`${id} has no group or switch layer "${parent}"`);
             plan = addImageOps(document, {
               src,
               naturalWidth,

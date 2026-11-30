@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{
- *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice',
+ *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child',
  *   default: unknown, nullable?: boolean, min?: number, max?: number, values?: string[],
  *   description: string, help: string,
  * }} PropertySpec
@@ -88,6 +88,8 @@ export function valueError(spec, value) {
       return groupsError(value);
     case 'edges':
       return edgesError(value);
+    case 'child':
+      return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a layer inside it, like "mouth_o"';
     case 'choice':
       return typeof value === 'string' && (spec.values ?? []).includes(value) ? null : `must be one of: ${(spec.values ?? []).join(', ')}`;
     default:

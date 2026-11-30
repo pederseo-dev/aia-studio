@@ -282,6 +282,12 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
   if (spec.type === 'number' && spec.min === 0 && spec.max === 1) return row(labelOf(key), spec.help, ...unitSlider(value, live, change));
   if (spec.type === 'number') return row(labelOf(key), spec.help, numberField(spec, value, live, change));
   if (spec.type === 'choice') return row(labelOf(key), spec.help, choiceControl(key, spec, value, change));
+  if (spec.type === 'child') {
+    const span = document.createElement('span');
+    span.className = 'faint';
+    span.textContent = mixed ? 'mixed' : `${value ?? 'The first one'} (pick it with ▾ in Layers)`;
+    return row(labelOf(key), spec.help, span);
+  }
   if (spec.type === 'pointGroups') {
     const span = document.createElement('span');
     span.className = 'faint';

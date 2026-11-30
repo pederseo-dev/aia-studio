@@ -248,7 +248,8 @@ binding, pose vs clip, and params and drivers stay open.
   followed part must not have followed stretches itself (a fill follows lines, not other fills). `way` is `"short"`
   by default on a closed part; Create Shape writes `"long"` where its stretch goes the long way.
 - **Point groups** belong to the vector layer (`groups: { upper_lid: ["lid.top", …] }`).
-- **Layers:** vector (holds parts), group, image; any of them with a transform (x, y, rotation, scale, origin).
+- **Layers:** vector (holds parts), group, image, switch (shows one of its layers: decision 12); any of them with a
+  transform (x, y, rotation, scale, origin).
 - **Holes** (2026-11-19): a `path` may have `holes`, closed outlines cut out of its fill (drawn even-odd), each a list
   of vertices like its own but without names; they share points and follow lines as the outline does. A hole whose
   shared point is deleted goes away with it.
@@ -279,6 +280,33 @@ works with the app closed too:
 - Not solved: the editor and an AI are still two processes on the same disk; a batch of each at the same instant
   could overwrite the other. Not seen so far. Later options: an MCP over HTTP inside the app, or the stdio MCP
   passing its commands to the app when it is open.
+
+### 12. Switch layers, back before the next mode (2026-11-30)
+
+v1 had them; the rebuild had left them out. Agreed with the user, before moving on from Design mode. As in Moho, a
+**switch layer** (`type: "switch"`, `schema/switch.json`) holds layers (vector, image, group, switch), its
+**variants** (mouths, eyes, hands that change drawing), and shows only one at a time: the one its `active` names, or
+**the first one (at the back) when `active` is null**. It goes where a group goes, and its transform applies to every
+variant.
+- **One rule in the core** (`src/core/switches.js`): `variantOf` says which variant shows; `isDrawn` (visible, and
+  shown by every switch on the way) is what drawing, `measure` (`shown`, and `hiddenBy`: the switch that hides it),
+  picking (`aia at`, Select Shape) and the editor ask. A switch's box is its shown variant's; its origin stays the
+  center of all of them, so changing the variant does not move its pivot.
+- **`active` is a new property type, `child`** (the id of a layer inside it). A batch that leaves it naming something
+  that is not inside the switch is refused (`switchError`, next to the point checks); renaming the variant follows it;
+  deleting it or moving it out is mended by the store for every origin (`mendSwitches` in `settleBatch`): the switch
+  shows its first one again, and undo brings both back.
+- **Editor:** Switch in Layers' add menu (a new layer goes inside a selected switch, as in a group); a switch's row
+  has a **▾** with the variant it shows, whose menu picks another (one undo step). Variants it does not show are dimmed
+  in italics; picking one (in Layers) shows it on the canvas so it can be edited, only in the view (`showingNow`, the
+  `showing` option of `drawDocument`). The Inspector shows Active as text pointing to the ▾.
+- **AI:** `aia switch <doc> <switch>` lists the variants, from the back, and which shows; `aia switch <doc> <switch>
+  <layer>` shows another. A switch is made with `ops` (`create` type `switch`, variants with `parent`); `aia image
+  --in` takes a switch; `render --only <variant>` draws a hidden variant; `bounds` says "(hidden: mouth shows another
+  layer; aia switch)". `aia guide switch` comes from the schema, `guide start` lists the type.
+- **Runtime:** draws only the shown variant (a fixture in `tests/runtime.test.js`). Tests: `tests/switch.test.js`.
+- **Waits for open topic 2:** choosing the variant from a pose, a clip or a parameter (visemes), as v1 did. For now
+  `active` is the setup's.
 
 ## Open topics
 

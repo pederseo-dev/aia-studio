@@ -1,7 +1,7 @@
 // How a document looks, as a tree of SVG elements ({ tag, attrs, children }). It does not use the DOM, so the same
 // function draws the editor's canvas (which turns it into elements), the AI's previews and, later, the runtime.
 // Every part is one <path> (or a <g> with its fill and its stroke apart, when it hides stretches of its stroke), every
-// image layer one <image>; hidden layers and parts are left out. Where an image's file
+// image layer one <image>; hidden layers and parts, and the variants a switch does not show, are left out. Where an image's file
 // is found depends on who draws: the editor asks the server, the PNG and the export put the file inside (data URLs).
 
 import { childrenOf, findObject, subtree } from './document.js';
@@ -9,16 +9,19 @@ import { holeOutlinesOf, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc, strokedOutlines } from './points.js';
 import { hiddenFlags, hidesEdges } from './edges.js';
 import { svgTransform } from './transform.js';
+import { variantOf, variantsHolding } from './switches.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[] }} DrawOptions assetUrl: the href of an asset
- *   file (null: it is not there, so nothing is drawn); by default "assets/<src>", next to the document. only: draw
- *   just these objects (with what is inside them, inside the layers that hold them, transformed as they are)
- * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null }} DrawContext
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: Record<string, string> }} DrawOptions
+ *   assetUrl: the href of an asset file (null: it is not there, so nothing is drawn); by default "assets/<src>", next
+ *   to the document. only: draw just these objects (with what is inside them, inside the layers that hold them,
+ *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant id } that
+ *   show instead of the switch's own (the editor shows a picked hidden variant)
+ * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: Record<string, string> }} DrawContext
  * @typedef {import('./geometry.js').Box} Box
  */
 
@@ -143,9 +146,12 @@ function drawPart(part) {
 function drawChildren(doc, parent, options) {
   /** @type {SvgNode[]} */
   const nodes = [];
+  const holder = parent === null ? undefined : findObject(doc, parent);
+  const variant = holder?.type === 'switch' ? variantOf(doc, holder, options.showing) : undefined;
   for (const object of childrenOf(doc, parent)) {
     if (object.visible === false || (options.keep && !options.keep.has(object.id))) continue;
-    if (object.type === 'group' || object.type === 'vector' || object.type === 'image') {
+    if (variant !== undefined && object.id !== variant) continue;
+    if (object.type === 'group' || object.type === 'vector' || object.type === 'image' || object.type === 'switch') {
       const transform = svgTransform(doc, object);
       const children = object.type === 'image' ? drawImage(object, options) : drawChildren(doc, object.id, options);
       nodes.push({ tag: 'g', attrs: { 'data-id': object.id, ...(transform ? { transform } : {}) }, children });
@@ -176,16 +182,18 @@ function drawImage(layer, options) {
  * @param {DrawOptions} [options]
  * @returns {{ width: number, height: number, background: string | null, nodes: SvgNode[] }}
  */
-export function drawDocument(doc, { assetUrl = besideTheDocument, only } = {}) {
+export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {} } = {}) {
   doc = resolveDoc(doc);
+  if (only) showing = { ...showing, ...variantsHolding(doc, only) };
   const background = doc.meta.background === undefined ? '#ffffff' : doc.meta.background;
   return {
     width: Number(doc.meta.width ?? 800),
     height: Number(doc.meta.height ?? 600),
     background: background === null ? null : String(background),
-    nodes: drawChildren(doc, null, { assetUrl, keep: only ? kept(doc, only) : null }),
+    nodes: drawChildren(doc, null, { assetUrl, keep: only ? kept(doc, only) : null, showing }),
   };
 }
+
 
 /**
  * What drawing only some objects draws: each of them, everything inside it, and the layers that hold it.
