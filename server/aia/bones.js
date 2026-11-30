@@ -40,8 +40,9 @@ export function bonesCommands(ctx) {
         'bone inside another (--parent) starts at its parent’s tip unless --from says where. A new bone layer goes on\n' +
         'top of the root (--in: of a group, a switch or another bone layer). Bones are not drawn in renders; aia bounds\n' +
         'lists them, and render --turn bone=degrees tries the binding without changing anything.\n' +
-        'Example: aia bone puppet body arm_upper_l --from 300,200 --to 300,280; aia bone puppet body arm_lower_l\n' +
-        '--parent arm_upper_l --to 300,350',
+        'Name a bone after its joint (shoulder_l, elbow_l): layers, parts and bones share one set of ids.\n' +
+        'Example: aia bone puppet body shoulder_l --from 300,200 --to 300,280; aia bone puppet body elbow_l\n' +
+        '--parent shoulder_l --to 300,350',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const layerId = need(args, 1, 'the bone layer');
@@ -97,7 +98,7 @@ export function bonesCommands(ctx) {
         'layer named) to the bone nearest to it. --none unbinds: a layer or part then follows the layer it is in, a\n' +
         'point its part. Only bones of the bone layer the drawing is in. Nothing moves until a bone turns: try it with\n' +
         'aia render <doc> --turn <bone>=30.\n' +
-        'Example: aia bind puppet hand_l --bone arm_lower_l; aia bind puppet sleeve_l --near',
+        'Example: aia bind puppet hand_l --bone elbow_l; aia bind puppet sleeve_l --near',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const names = args.positional.slice(1);
