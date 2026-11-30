@@ -9,19 +9,19 @@ import { holeOutlinesOf, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc, strokedOutlines } from './points.js';
 import { hiddenFlags, hidesEdges } from './edges.js';
 import { svgTransform } from './transform.js';
-import { variantOf, variantsHolding } from './switches.js';
+import { variantsDrawn, variantsHolding } from './switches.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: Record<string, string> }} DrawOptions
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing }} DrawOptions
  *   assetUrl: the href of an asset file (null: it is not there, so nothing is drawn); by default "assets/<src>", next
  *   to the document. only: draw just these objects (with what is inside them, inside the layers that hold them,
- *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant id } that
- *   show instead of the switch's own (the editor shows a picked hidden variant)
- * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: Record<string, string> }} DrawContext
+ *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant ids }
+ *   drawn instead of the one the switch shows (the editor shows the picked hidden variants)
+ * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: import('./switches.js').Showing }} DrawContext
  * @typedef {import('./geometry.js').Box} Box
  */
 
@@ -147,10 +147,10 @@ function drawChildren(doc, parent, options) {
   /** @type {SvgNode[]} */
   const nodes = [];
   const holder = parent === null ? undefined : findObject(doc, parent);
-  const variant = holder?.type === 'switch' ? variantOf(doc, holder, options.showing) : undefined;
+  const variants = holder?.type === 'switch' ? variantsDrawn(doc, holder, options.showing) : undefined;
   for (const object of childrenOf(doc, parent)) {
     if (object.visible === false || (options.keep && !options.keep.has(object.id))) continue;
-    if (variant !== undefined && object.id !== variant) continue;
+    if (variants && !variants.includes(object.id)) continue;
     if (object.type === 'group' || object.type === 'vector' || object.type === 'image' || object.type === 'switch') {
       const transform = svgTransform(doc, object);
       const children = object.type === 'image' ? drawImage(object, options) : drawChildren(doc, object.id, options);

@@ -1,9 +1,12 @@
 // Copies of parts: Ctrl+D duplicates the selection (a little down and to the right), Ctrl+C / Ctrl+V copy and paste
 // it (into the active vector layer, in the same place: pick another layer first to paste it there), Ctrl+X cuts it
 // (copies it and deletes it, so Ctrl+V moves it) and Alt+drag with Select drags a copy (selectTool.js; the
-// arrow keys nudge there too). Copies get free names from their originals: rect_1 → rect_2.
+// arrow keys nudge there too). Copies get free names from their originals: rect_1 → rect_2. Ctrl+D on a layer
+// duplicates it whole, right above it (inside a switch, the copy is the one it shows).
 
-import { copyOps } from '../core/copy.js';
+import { findObject } from '../core/document.js';
+import { copyLayerOps, copyOps } from '../core/copy.js';
+import { showNewVariant } from '../core/switches.js';
 import { IDENTITY, translate } from '../core/geometry.js';
 import { targetLayer } from './drawTools.js';
 import { notify, run, selectedParts, state } from './state.js';
@@ -21,7 +24,13 @@ let copied = [];
 export function duplicate() {
   const doc = state.document;
   const parts = selectedParts();
-  if (!doc || !parts.length) return notify(state.selected ? 'Duplicate works on parts for now' : 'Nothing to duplicate');
+  const selected = doc && state.selected ? findObject(doc, state.selected) : undefined;
+  if (doc && !parts.length && selected && selected.type !== 'path') {
+    const { ops, id } = copyLayerOps(doc, selected);
+    run([...ops, ...showNewVariant(doc, selected.parent, id)], { select: id, note: `Duplicate ${selected.id}` });
+    return;
+  }
+  if (!doc || !parts.length) return notify('Nothing to duplicate');
   const { ops, ids } = copyOps(doc, parts, translate(DUPLICATE_OFFSET, DUPLICATE_OFFSET));
   run(ops, { select: ids, note: `Duplicate ${parts.length > 1 ? `${parts.length} parts` : parts[0].id}` });
 }

@@ -305,6 +305,22 @@ variant.
   --in` takes a switch; `render --only <variant>` draws a hidden variant; `bounds` says "(hidden: mouth shows another
   layer; aia switch)". `aia guide switch` comes from the schema, `guide start` lists the type.
 - **Runtime:** draws only the shown variant (a fixture in `tests/runtime.test.js`). Tests: `tests/switch.test.js`.
+- **After the audit and the AI test** (`docs/ai-tests/2026-11-30-switch.md`):
+  - `showing` holds a set of variants per switch, so drawing or exporting `only` parts of two variants draws both,
+    and asking for a switch draws it as it is.
+  - Picking leaves what counts to the caller (by default what is drawn), so Select Shape and Hide Edge reach a picked
+    hidden variant the canvas shows.
+  - `render --only --labels` labels a hidden variant.
+  - `hiddenBy` names the outermost switch that hides a part.
+  - Renaming the shown layer and taking it away in the same batch is mended, not refused.
+  - An undo conflict on `active` says it may have changed by itself.
+  - A layer the editor makes inside a switch (new layer, drawing, image, duplicate) is the one it shows.
+  - **Layers can be copied whole:** `copyLayerOps` in `src/core/copy.js` (Ctrl+D on a layer, `aia copy <doc> <layer>
+    [--id]`), right above the original, with fresh names inside. A copied switch shows the copy of its variant, and
+    point groups name the copies' points.
+  - `aia rect`/`ellipse --in <group|switch>` make their new layer there, and say which variant the switch shows.
+  - `aia switch` says whether the variant shows because it is named or because it is the first, and whether it is
+    hidden. `--first` names none again, and extra words are refused.
 - **Waits for open topic 2:** choosing the variant from a pose, a clip or a parameter (visemes), as v1 did. For now
   `active` is the setup's.
 

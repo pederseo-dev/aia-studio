@@ -10,7 +10,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { idFromName, newDocument, subtree } from '../src/core/document.js';
+import { findObject, idFromName, newDocument, subtree } from '../src/core/document.js';
 import { assetMime, assetName, freeAssetName, readImage, usedAssets } from '../src/core/images.js';
 import { ASSET_FILE } from '../src/core/schema.js';
 import { applyOps } from '../src/core/operations.js';
@@ -143,7 +143,9 @@ export function createStore({ folder, schema }) {
       } else if (op.op === 'set') {
         const t = touched.get(op.target);
         const key = t && Object.keys(op.props ?? {}).find((k) => t.keys.has(k) || t.keys.has('*'));
-        if (t && key) return `it would overwrite ${op.target}.${key}, which ${who(t.by)} changed after that step`;
+        // A switch's active also changes by itself when a step takes away the layer it shows.
+        const how = key === 'active' && findObject(document, op.target)?.type === 'switch' ? ' (picking another layer, or taking away the one it showed)' : '';
+        if (t && key) return `it would overwrite ${op.target}.${key}, which ${who(t.by)} changed after that step${how}`;
       } else if (op.op === 'move' || op.op === 'rename') {
         const t = touched.get(op.target);
         if (t) return `it would ${op.op} ${op.target}, which ${who(t.by)} changed after that step`;

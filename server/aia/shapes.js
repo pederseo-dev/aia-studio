@@ -3,7 +3,7 @@
 
 import { childrenOf, findObject } from '../../src/core/document.js';
 import { around, bounds, ellipsePoints, ellipseVertices, IDENTITY, multiply, originOf, rectVertices, rotate, scale, transformPart, translate } from '../../src/core/geometry.js';
-import { copyOps } from '../../src/core/copy.js';
+import { copyLayerOps, copyOps } from '../../src/core/copy.js';
 import { ORDER_MOVES, orderOps } from '../../src/core/order.js';
 import { fillOps, nodeKeys, shapeFromPointsOps } from '../../src/core/fill.js';
 import { elementOf, partsToMove } from '../../src/core/shapes.js';
@@ -13,6 +13,7 @@ import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProp
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
 import { applyOps } from '../../src/core/operations.js';
 import { AiaError, ok, placedText } from './common.js';
+import { variantOf } from '../../src/core/switches.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -35,12 +36,36 @@ const SHAPE_PARTS =
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function shapesCommands(ctx) {
   const { store, schema, ORIGIN, need, number, resolved, points, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, pair } = ctx;
+
+  /**
+   * `aia copy` of a layer: a copy of it, whole, right above it.
+   * @param {import('./common.js').Args} args @param {string} id @param {import('../../src/core/document.js').Doc} doc
+   * @param {import('../../src/core/document.js').DocObject} layer
+   */
+  const copyLayer = async (args, id, doc, layer) => {
+    for (const flag of ['to', 'move', 'mirror']) {
+      if (args.flags[flag] !== undefined) throw new AiaError(`--${flag} copies parts; a layer is copied in place (then aia transform moves it)`);
+    }
+    const name = args.flags.id === undefined ? undefined : String(args.flags.id);
+    if (name !== undefined) {
+      if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new AiaError(`--id "${name}" is not a name: lowercase letters, digits and _, starting with a letter`);
+      const taken = findObject(doc, name);
+      if (taken) throw new AiaError(`"${name}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
+    }
+    const { ops, id: copy, ids } = copyLayerOps(doc, layer, name);
+    const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${layer.id}` });
+    const inside = [...ids.entries()].filter(([from]) => from !== layer.id).map(([from, to]) => `${from} → ${to}`);
+    const holder = layer.parent ? findObject(after, layer.parent) : undefined;
+    const shows = holder?.type === 'switch' ? `\n${holder.id} still shows ${variantOf(after, holder)}: aia switch ${id} ${holder.id} ${copy} to show the copy.` : '';
+    return ok(`Made ${copy}, a copy of ${layer.id}, right above it in ${layer.parent ?? 'the root'}${inside.length ? `; inside it: ${inside.join(', ')}` : ''}.\n${placedText(after, [copy])}${shows}`);
+  };
   return {
     rect: {
-      usage: 'aia rect <doc> <layer> <id> --box x,y,w,h [--radius r] [--names a,b,c,d] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      usage: 'aia rect <doc> <layer> <id> --box x,y,w,h [--in group|switch] [--radius r] [--names a,b,c,d] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Draws a rectangle (a path of 4 corners, or 8 points with rounded corners) into a vector layer',
       details:
-        'The layer is made if there is none with that id. The box is in the layer’s coordinates. --names names its\n' +
+        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
+        'in the layer’s coordinates. --names names its\n' +
         'points in order, clockwise from the top-left one. Without --fill or --stroke it gets the schema’s defaults.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -52,10 +77,11 @@ export function shapesCommands(ctx) {
     },
 
     ellipse: {
-      usage: 'aia ellipse <doc> <layer> <id> --box x,y,w,h [--points n] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      usage: 'aia ellipse <doc> <layer> <id> --box x,y,w,h [--in group|switch] [--points n] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Draws an ellipse (a path of evenly round points, 4 by default) into a vector layer',
       details:
-        'The layer is made if there is none with that id. The box is in the layer’s coordinates. --points gives more\n' +
+        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
+        'in the layer’s coordinates. --points gives more\n' +
         'points to weld or bind to (8, 12…); the first is at the top, then clockwise. --names names them in that order.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -67,9 +93,11 @@ export function shapesCommands(ctx) {
     },
 
     copy: {
-      usage: 'aia copy <doc> <part>... [--id name,…] [--to <layer>] [--move dx,dy] [--mirror x]',
-      summary: 'Copies parts (into their layer, or another), moved by an offset or mirrored',
+      usage: 'aia copy <doc> <part>... [--id name,…] [--to <layer>] [--move dx,dy] [--mirror x] | <layer> [--id name]',
+      summary: 'Copies parts (into their layer, or another), moved by an offset or mirrored; or a layer, whole',
       details:
+        'A layer is copied with everything inside it, right above it (in a switch, one more of its layers): its copy\n' +
+        'gets --id or a free name, and so does each thing inside it (lip → lip_2). aia transform moves the copy.\n' +
         'Each copy gets --id (one name per part, comma-separated), or a free name from its original (ear_l_2).\n' +
         'Point names the core gave after the original (ear_l_3) take the copy’s name (ear_r_3); names given by hand stay.\n' +
         'A copy does not share the original’s points: its shared vertices stay where they are, as its own.\n' +
@@ -81,9 +109,12 @@ export function shapesCommands(ctx) {
         const doc = await resolved(id);
         const names = args.positional.slice(1);
         if (!names.length) throw new AiaError('Missing the parts to copy');
+        const layer = names.length === 1 ? findObject(doc, names[0]) : undefined;
+        if (layer && layer.type !== 'path') return copyLayer(args, id, doc, layer);
         const parts = names.map((n) => {
           const part = findObject(doc, n);
-          if (!part || part.type !== 'path') throw new AiaError(`there is no part "${n}"`);
+          if (!part) throw new AiaError(`there is no object "${n}"`);
+          if (part.type !== 'path') throw new AiaError(`${n} is a ${part.type} layer: copy it alone (aia copy ${id} ${n}), or copy parts`);
           return part;
         });
         const to = typeof args.flags.to === 'string' ? args.flags.to : undefined;
@@ -288,7 +319,7 @@ export function shapesCommands(ctx) {
       usage: 'aia transform <doc> <id>... [--move dx,dy] [--rotate deg] [--scale s | sx,sy] [--around x,y] | --apply',
       summary: 'Moves, turns and scales a layer (its own transform) or a part (its vertices), around its origin',
       details:
-        'A layer (vector, image or group) keeps its drawing and changes its x, y, rotation, scaleX, scaleY; the first time,\n' +
+        'A layer (vector, image, group or switch) keeps its drawing and changes its x, y, rotation, scaleX, scaleY; the first time,\n' +
         'its origin is fixed where its center is, so it stays put when its content changes. A part is only geometry:\n' +
         'its vertices are rewritten. --move is in the coordinates the object lives in (a part: its layer’s).\n' +
         'Several parts of one layer turn and scale together around the center of their box, or --around x,y.\n' +

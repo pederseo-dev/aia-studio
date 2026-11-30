@@ -16,6 +16,7 @@ import { askName } from './namePrompt.js';
 import { activeVector, autoWeld, drawStyle, isHidden, isLocked, notify, penOptions, run, state } from './state.js';
 import { fromLayer, layerScreen, paintLayerPoints, shareTargets, showWeldHint, toLayer, weldPlace, weldTargetNear } from './pointEdit.js';
 import { invert, worldOf } from '../core/transform.js';
+import { showNewVariant } from '../core/switches.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
 import { drag, element, screen, svg, toDoc } from './view.js';
 
@@ -51,7 +52,7 @@ export function targetLayer() {
     create.parent = selected.parent;
     create.index = childrenOf(doc, selected.parent).indexOf(selected) + 1;
   }
-  return { layer: id, ops: [create] };
+  return { layer: id, ops: [create, ...showNewVariant(doc, create.parent, id)] };
 }
 
 /**

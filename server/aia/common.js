@@ -7,6 +7,7 @@ import { worldOf } from '../../src/core/transform.js';
 import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
 import { measure } from '../../src/core/measure.js';
+import { variantOf } from '../../src/core/switches.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
@@ -22,7 +23,7 @@ export class AiaError extends Error {}
 /** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
 const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value
@@ -329,7 +330,8 @@ export function createContext({ store, schema }) {
   };
 
   /**
-   * Draws a shape's vertices as a new part of a vector layer (made if there is none).
+   * Draws a shape's vertices as a new part of a vector layer (made if there is none: on top of the root, or with --in
+   * of a group or a switch).
    * @param {Args} args @param {string} id @param {import('../../src/core/geometry.js').Vertex[]} vertices @param {string} kind
    */
   const drawShape = async (args, id, vertices, kind) => {
@@ -337,7 +339,16 @@ export function createContext({ store, schema }) {
     const partId = need(args, 2, 'the new part’s id');
     const doc = (await store.get(id, ORIGIN)).document;
     const holder = findObject(doc, layer);
-    if (holder && holder.type !== 'vector') throw new AiaError(`${layer} is a ${holder.type}: shapes go into a vector layer`);
+    if (holder && holder.type !== 'vector') {
+      const inside = holder.type === 'group' || holder.type === 'switch' ? `; to draw in a new layer inside it: aia ${kind === 'rectangle' ? 'rect' : kind} ${id} <new layer> ${partId} --in ${layer} …` : '';
+      throw new AiaError(`${layer} is a ${holder.type} layer: shapes go into a vector layer${inside}`);
+    }
+    const into = args.flags.in;
+    if (into !== undefined) {
+      const box = typeof into === 'string' ? findObject(doc, into) : undefined;
+      if (box?.type !== 'group' && box?.type !== 'switch') throw new AiaError(`--in names a group or switch layer, and ${id} has none called "${into}"`);
+      if (holder && holder.parent !== into) throw new AiaError(`${layer} already is a layer, in ${holder.parent ?? 'the root'}: --in only says where a new layer goes`);
+    }
     // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
     if (partId === layer) throw new AiaError(`the part cannot be called ${layer} like its layer (layers and parts share one set of ids): name it, for example, ${partId}_shape`);
     const taken = findObject(doc, partId);
@@ -347,7 +358,7 @@ export function createContext({ store, schema }) {
     const shaped = vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));
     /** @type {import('../../src/core/operations.js').Operation[]} */
     const ops = [
-      ...(holder ? [] : [{ op: 'create', type: 'vector', id: layer }]),
+      ...(holder ? [] : [{ op: 'create', type: 'vector', id: layer, ...(typeof into === 'string' ? { parent: into } : {}) }]),
       { op: 'create', type: 'path', id: partId, parent: layer, props: { vertices: shaped, ...styleFlags(args) } },
     ];
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Draw ${kind} ${partId}` });
@@ -355,7 +366,11 @@ export function createContext({ store, schema }) {
     // In a moved, turned or scaled layer, --box is in the layer's own coordinates, so the artboard box differs.
     const moved = worldOf(after, partId).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9);
     const note = moved ? `\n${layer} is transformed: --box is in its own coordinates, so on the artboard the ${kind} is elsewhere.` : '';
-    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ' (a new layer)'}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}`);
+    // A new layer in a switch is one more of its layers: say which one it shows.
+    const sw = typeof into === 'string' && !holder ? findObject(after, into) : undefined;
+    const shows = sw?.type === 'switch' ? variantOf(after, sw) : null;
+    const variant = sw?.type === 'switch' && shows !== layer ? `\n${into} shows ${shows}, not ${layer}: aia switch ${id} ${into} ${layer} to show it.` : '';
+    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}`);
   };
 
   /** curve / corner: reshapes points as point editing does. @param {Args} args @param {boolean} corner */

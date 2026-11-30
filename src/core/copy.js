@@ -2,8 +2,9 @@
 // from its original (rect_1 → rect_2) and does not share the original's points: its shared vertices stay where they
 // are, as its own (so copies are taken from a resolved document, where shared vertices have x, y). A shape that
 // follows lines is copied as it is drawn: its outline and holes with the curves it follows, as points of its own.
+// A layer is copied whole (copyLayerOps: the editor's Ctrl+D on a layer, `aia copy` of a layer), right above it.
 
-import { findObject, idFromName } from './document.js';
+import { childrenOf, findObject, idFromName, subtree } from './document.js';
 import { IDENTITY, holeOutlinesOf, holesOf, outlineOf, transformPart } from './geometry.js';
 import { hiddenEdgesOf, nextPointName, strokedOutlines } from './points.js';
 import { hiddenFlags } from './edges.js';
@@ -76,4 +77,50 @@ export function copyOps(doc, parts, m, layer, names = []) {
     ops.push({ op: 'create', type, id, parent: layer ?? parent, props });
   }
   return { ops, ids: [...used] };
+}
+
+/**
+ * The ops that copy a layer with everything inside it, right above it in the same place. Every copy gets a free name
+ * from its original (the layer `name` if given); a switch inside shows the copy of the layer it showed, and point
+ * groups name the copies' points.
+ * @param {Doc} doc resolved (as copyOps)
+ * @param {DocObject} layer
+ * @param {string} [name] the copy's id
+ * @returns {{ ops: Operation[], id: string, ids: Map<string, string> }} ids: each original's copy
+ */
+export function copyLayerOps(doc, layer, name) {
+  const all = subtree(doc, layer.id);
+  /** @type {Map<string, string>} */
+  const ids = new Map();
+  const taken = (/** @type {string} */ x) => x === 'meta' || !!findObject(doc, x) || [...ids.values()].includes(x);
+  for (const o of all) ids.set(o.id, o === layer && name ? name : idFromName(o.id, taken));
+  /** A point "part.point" of an original, as its copy names it. @param {string} ref */
+  const copiedPoint = (ref) => {
+    const [part, point] = ref.split('.');
+    const copy = ids.get(part);
+    if (!copy || point === undefined) return ref;
+    return `${copy}.${point.replace(new RegExp(`^${part}_(\\d+)$`), `${copy}_$1`)}`;
+  };
+  /** @type {Operation[]} */
+  const ops = [];
+  for (const o of all) {
+    const id = /** @type {string} */ (ids.get(o.id));
+    const parent = o === layer ? o.parent : ids.get(/** @type {string} */ (o.parent));
+    if (o.type === 'path') {
+      ops.push(...copyOps(doc, [o], IDENTITY, parent ?? undefined, [id]).ops);
+      continue;
+    }
+    const { id: _id, type, parent: _parent, ...props } = structuredClone(o);
+    if (type === 'switch' && typeof props.active === 'string') props.active = ids.get(props.active) ?? null;
+    if (props.pointGroups && typeof props.pointGroups === 'object') {
+      props.pointGroups = Object.fromEntries(
+        Object.entries(/** @type {Record<string, string[]>} */ (props.pointGroups)).map(([group, refs]) => [group, refs.map(copiedPoint)]),
+      );
+    }
+    /** @type {Operation} */
+    const create = { op: 'create', type, id, parent: parent ?? null, props };
+    if (o === layer) create.index = childrenOf(doc, o.parent ?? null).indexOf(o) + 1;
+    ops.push(create);
+  }
+  return { ops, id: /** @type {string} */ (ids.get(layer.id)), ids };
 }

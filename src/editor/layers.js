@@ -5,7 +5,7 @@
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
 import { orderOps } from '../core/order.js';
-import { isHiddenVariant, variantOf } from '../core/switches.js';
+import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js';
 import { icon } from './icons.js';
 import { chooseImages } from './images.js';
 import { isLocked, notify, run, select, state, toggleSelect } from './state.js';
@@ -52,7 +52,7 @@ export function addLayer(type) {
   if (parent) create.parent = parent;
   if (index !== undefined) create.index = index;
   // Then its name is asked right away (optional), as for parts.
-  run([create], { select: id, note: `New ${type} layer` }).then(() => state.selected === id && renameSelected());
+  run([create, ...showNewVariant(state.document, parent, id)], { select: id, note: `New ${type} layer` }).then(() => state.selected === id && renameSelected());
 }
 
 export function deleteSelected() {

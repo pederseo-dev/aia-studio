@@ -46,7 +46,7 @@ function strokedParts(doc) {
  * @returns {Stretch | null}
  */
 function stretchAt(doc, p, under = false) {
-  const hits = strokesAt(doc, p, screen(STROKE_HIT), (part) => !isLocked(part.id)).slice(0, under ? 2 : 1);
+  const hits = strokesAt(doc, p, screen(STROKE_HIT), (part) => !isHidden(part.id) && !isLocked(part.id)).slice(0, under ? 2 : 1);
   return hits[hits.length - 1] ?? null;
 }
 

@@ -6,7 +6,7 @@ import { findObject, subtree } from '../../src/core/document.js';
 import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, verticesOf } from '../../src/core/geometry.js';
 import { measure, unionBox } from '../../src/core/measure.js';
-import { isDrawn } from '../../src/core/switches.js';
+import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
@@ -258,7 +258,8 @@ function labelMarks(doc, unit, only) {
   /** @param {Point} p @param {string} text @param {string} color @param {string} [anchor] */
   const tag = (p, text, color, anchor = 'start') =>
     `<text x="${p.x}" y="${p.y}" font-family="Arial" font-size="${11 * unit}" fill="${color}" stroke="#ffffff" stroke-width="${3 * unit}" paint-order="stroke" text-anchor="${anchor}">${escape(text)}</text>`;
-  const parts = shown.objects.filter((o) => o.type === 'path' && (!inside || inside.has(o.id)) && isDrawn(shown, o));
+  const showing = only ? variantsHolding(shown, only) : undefined;
+  const parts = shown.objects.filter((o) => o.type === 'path' && (!inside || inside.has(o.id)) && isDrawn(shown, o, showing));
   for (const part of parts) {
     const w = worldOf(shown, part.id);
     for (const v of verticesOf(part)) {

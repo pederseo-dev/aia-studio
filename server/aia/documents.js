@@ -125,29 +125,47 @@ export function documentsCommands(ctx) {
     },
 
     switch: {
-      usage: 'aia switch <doc> <switch> [layer]',
+      usage: 'aia switch <doc> <switch> [layer | --first]',
       summary: 'Which layer a switch layer shows: lists them, or shows another one',
       details:
         'A switch layer (Moho’s) holds layers, its variants (mouths, eyes, hands), and shows one at a time: the one\n' +
         'its active names, or the first (the one at the back) when none is named. Without a layer, it lists them and\n' +
-        'says which shows; with one, that one shows. Make a switch with ops (create type "switch") and put layers in\n' +
-        'it with create or move (parent: the switch). Example: aia switch face mouth mouth_o',
+        'says which shows; with one, that one shows; --first names none again, so the first one shows. Make a switch\n' +
+        'with ops (create type "switch"); draw its layers with rect or ellipse --in <switch>, or put layers in it with\n' +
+        'create or move (parent: the switch). render --only <layer> draws one it does not show, without changing it.\n' +
+        'Example: aia switch face mouth mouth_o',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const target = need(args, 1, 'the switch layer');
+        const unknown = Object.keys(args.flags).filter((f) => f !== 'first');
+        if (unknown.length) throw new AiaError(`aia switch has no --${unknown[0]} (only --first)`);
+        if (args.positional.length > 3) throw new AiaError(`aia switch takes one layer to show, not ${args.positional.length - 2}`);
+        const wanted = args.positional[2];
+        const first = args.flags.first === true;
+        if (first && wanted !== undefined) throw new AiaError('Name a layer to show, or --first, not both');
         const before = (await store.get(id, ORIGIN)).document;
         const layer = findObject(before, target);
         if (!layer) throw new AiaError(`${id} has no object "${target}"`);
         if (layer.type !== 'switch') throw new AiaError(`${target} is a${layer.type === 'image' ? 'n' : ''} ${layer.type === 'path' ? 'part' : `${layer.type} layer`}, not a switch layer`);
-        const variants = childrenOf(before, target).map((c) => c.id);
-        const list = (/** @type {string | null} */ shown) =>
-          variants.length ? `inside it, from the back: ${variants.map((v) => (v === shown ? `${v} (shows)` : v)).join(', ')}` : 'nothing inside it yet';
-        const wanted = args.positional[2];
-        if (wanted === undefined) return ok(`${target}: ${list(variantOf(before, layer))}.`);
-        if (!variants.includes(wanted)) throw new AiaError(`${wanted} is not a layer inside ${target} (${list(variantOf(before, layer))})`);
-        const { document } = await store.apply(id, [{ op: 'set', target, props: { active: wanted } }], { origin: ORIGIN, note: `${target} shows ${wanted}` });
-        const after = /** @type {import('../../src/core/document.js').DocObject} */ (findObject(document, target));
-        return ok(`${target} shows ${wanted}; ${list(variantOf(document, after))}.`);
+        const variants = childrenOf(before, target);
+        /** What it holds, from the back, and how the one it shows shows. @param {import('../../src/core/document.js').Doc} doc */
+        const list = (doc) => {
+          const sw = /** @type {import('../../src/core/document.js').DocObject} */ (findObject(doc, target));
+          const shown = variantOf(doc, sw);
+          const how = (/** @type {import('../../src/core/document.js').DocObject} */ v) => {
+            const notes = [typeof sw.active === 'string' ? 'shows' : 'shows: the first, none is named'];
+            if (v.visible === false) notes.push('but it is hidden, so nothing draws');
+            return `${v.id} (${notes.join('; ')})`;
+          };
+          const all = childrenOf(doc, target);
+          return all.length ? `inside it, from the back: ${all.map((v) => (v.id === shown ? how(v) : v.id)).join(', ')}` : 'nothing inside it yet';
+        };
+        if (wanted === undefined && !first) return ok(`${target}: ${list(before)}.`);
+        if (wanted !== undefined && !variants.some((v) => v.id === wanted)) throw new AiaError(`${wanted} is not a layer inside ${target} (${list(before)})`);
+        const active = first ? null : wanted;
+        const note = first ? `${target} shows its first layer` : `${target} shows ${wanted}`;
+        const { document } = await store.apply(id, [{ op: 'set', target, props: { active } }], { origin: ORIGIN, note });
+        return ok(`${note}; ${list(document)}.`);
       },
     },
 

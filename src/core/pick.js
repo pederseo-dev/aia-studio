@@ -31,12 +31,12 @@ function stretchOf([a, b, c, d]) {
 }
 
 /**
- * The shown parts, topmost first, each with a place in its layer's coordinates and what finds a stroke there.
+ * The parts that count, topmost first, each with a place in its layer's coordinates and what finds a stroke there.
  * @param {Doc} doc @param {Point} at @param {number} reach @param {(part: DocObject) => boolean} include
  */
 function* partsFromTop(doc, at, reach, include) {
   for (const part of [...doc.objects].reverse()) {
-    if (part.type !== 'path' || !isDrawn(doc, part) || !include(part)) continue;
+    if (part.type !== 'path' || !include(part)) continue;
     const world = worldOf(doc, part.id);
     const { least, most } = stretchOf(world);
     const half = Number(part.strokeWidth ?? DEFAULTS.strokeWidth) / 2;
@@ -72,10 +72,11 @@ function filledAt(part, p) {
 /**
  * The parts drawn at a place of the artboard, topmost first, each as element, fill or stroke (Select Shape).
  * @param {Doc} doc resolved @param {Point} at on the artboard @param {number} reach how near a stroke counts, in
- *   artboard units (besides half the stroke's width) @param {(part: DocObject) => boolean} [include] which parts count
+ *   artboard units (besides half the stroke's width) @param {(part: DocObject) => boolean} [include] which parts count:
+ *   by default the drawn ones (the editor also counts the hidden variants it shows)
  * @returns {{ id: string, kind: PartKind }[]}
  */
-export function partsAt(doc, at, reach, include = () => true) {
+export function partsAt(doc, at, reach, include = (part) => isDrawn(doc, part)) {
   /** @type {{ id: string, kind: PartKind }[]} */
   const found = [];
   for (const { part, p, strokeNear } of partsFromTop(doc, at, reach, include)) {
@@ -89,10 +90,10 @@ export function partsAt(doc, at, reach, include = () => true) {
  * The stretches of strokes at a place of the artboard, topmost first, one per part (the nearest), hidden ones too so
  * they can be shown again (Hide Edge).
  * @param {Doc} doc resolved @param {Point} at on the artboard @param {number} reach as in partsAt
- * @param {(part: DocObject) => boolean} [include] which parts count
+ * @param {(part: DocObject) => boolean} [include] which parts count, as in partsAt
  * @returns {Stretch[]}
  */
-export function strokesAt(doc, at, reach, include = () => true) {
+export function strokesAt(doc, at, reach, include = (part) => isDrawn(doc, part)) {
   /** @type {Stretch[]} */
   const found = [];
   for (const { part, strokeNear } of partsFromTop(doc, at, reach, include)) {

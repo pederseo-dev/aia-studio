@@ -56,5 +56,5 @@ export function settleBatch(doc, ops, apply) {
       const p = pivotOf(after, o);
       return { op: 'set', target: o.id, props: { originX: round2(p.x), originY: round2(p.y) } };
     });
-  return [...compensated, ...fixes, ...mendSwitches(doc, after)];
+  return [...compensated, ...fixes, ...mendSwitches(doc, after, ops)];
 }

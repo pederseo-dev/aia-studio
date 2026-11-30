@@ -6,6 +6,7 @@ import { addImageOps } from '../core/images.js';
 import { newLayerPlace } from './layers.js';
 import { notify, run, state } from './state.js';
 import { area, toDoc } from './view.js';
+import { showNewVariant } from '../core/switches.js';
 
 /**
  * @typedef {import('../core/operations.js').Operation} Operation
@@ -66,6 +67,8 @@ export async function addImages(files, at) {
       ops.push(...plan.ops);
       ids.push(plan.id);
     }
+    // Inside a switch, the last one shows.
+    ops.push(...showNewVariant(state.document, parent, /** @type {string} */ (ids.at(-1))));
     await run(ops, { select: ids.at(-1), note: ids.length === 1 ? `Image layer ${ids[0]}` : `${ids.length} image layers` });
   } catch (e) {
     notify(e instanceof Error ? e.message : String(e));
