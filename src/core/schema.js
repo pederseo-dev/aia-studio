@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{
- *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child',
+ *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child' | 'bone',
  *   default: unknown, nullable?: boolean, min?: number, max?: number, values?: string[],
  *   description: string, help: string,
  * }} PropertySpec
@@ -90,6 +90,8 @@ export function valueError(spec, value) {
       return edgesError(value);
     case 'child':
       return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a layer inside it, like "mouth_o"';
+    case 'bone':
+      return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a bone of its bone layer, like "arm_l"';
     case 'choice':
       return typeof value === 'string' && (spec.values ?? []).includes(value) ? null : `must be one of: ${(spec.values ?? []).join(', ')}`;
     default:
@@ -138,9 +140,11 @@ function verticesError(value) {
   if (!Array.isArray(value)) return 'must be a list of vertices [{ x, y }]';
   for (const [i, vertex] of value.entries()) {
     if (!vertex || typeof vertex !== 'object') return `vertex ${i} must be { x, y }`;
-    const { x, y, in: before, out: after, name, ref, follow, way, ...rest } = vertex;
+    const { x, y, in: before, out: after, name, ref, follow, way, bone, ...rest } = vertex;
     const extra = Object.keys(rest);
-    if (extra.length) return `vertex ${i} has unknown fields: ${extra.join(', ')} (fields: x, y, in, out, name, ref, follow, way)`;
+    if (extra.length) return `vertex ${i} has unknown fields: ${extra.join(', ')} (fields: x, y, in, out, name, ref, follow, way, bone)`;
+    if (bone !== undefined && (typeof bone !== 'string' || !ID.test(bone))) return `vertex ${i}: "bone" must be the id of a bone, like "arm_l"`;
+    if (bone !== undefined && ref !== undefined) return `vertex ${i} shares "${ref}", so it follows the bone of that point: bind that one`;
     if (follow !== undefined && (typeof follow !== 'string' || !ID.test(follow))) return `vertex ${i}: "follow" must be the id of a part, like "jaw"`;
     if (way !== undefined && (way !== 'long' || follow === undefined)) return `vertex ${i}: "way" can only be "long", next to "follow"`;
     if (ref !== undefined) {

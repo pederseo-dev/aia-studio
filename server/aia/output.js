@@ -10,6 +10,8 @@ import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
+import { posedDoc } from '../../src/core/skeleton.js';
+import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
 import { AiaError, boxLine, ok } from './common.js';
@@ -67,7 +69,7 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--turn bone=deg,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -78,12 +80,17 @@ export function outputCommands(ctx) {
         'region around those objects, with what is around them.\n' +
         '--only eye_l,pupil_l draws only those parts or layers (and what is inside them), framed around them.\n' +
         '--labels names each element at its center, marks the named points (labeled) and the shared ones (rings).\n' +
+        '--turn arm_l=30,neck=-10 turns those bones by those degrees from the setup (clockwise), to see how what is\n' +
+        'bound to them follows; the document does not change.\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
         'comes back as an image. Measures in numbers: aia bounds.\n' +
         'Example: aia render face --crop eye_l --grid',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
-        const { document } = await store.get(id, ORIGIN);
+        const stored = (await store.get(id, ORIGIN)).document;
+        const turns = turnsFlag(stored, args.flags.turn);
+        // With --turn, everything below sees the drawing as the turned bones move it.
+        const document = posedDoc(stored, turns);
         const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
         const only = idList(document, args.flags.only, '--only');
         /** @type {Box} */
@@ -122,13 +129,14 @@ export function outputCommands(ctx) {
         const zoom = 1 / unit;
         const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
-        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : ''].filter(Boolean);
+        const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
+        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
         return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.`, image, name: `${id}.png` };
       },
     },
 
     bounds: {
-      usage: 'aia bounds <doc> [id…]',
+      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…]',
       summary: 'Where parts and layers are on the artboard: the box and center of each, in numbers',
       details:
         'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
@@ -136,10 +144,13 @@ export function outputCommands(ctx) {
         'every layer and part, inside each other; a part of a shape says which (fill or stroke). Hidden ones are\n' +
         'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
         'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
+        'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them.\n' +
         'Example: aia bounds face head eye_l eye_r',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
-        const { document } = await store.get(id, ORIGIN);
+        const stored = (await store.get(id, ORIGIN)).document;
+        const turns = turnsFlag(stored, args.flags.turn);
+        const document = posedDoc(stored, turns);
         const ids = args.positional.slice(1);
         for (const n of ids) if (!findObject(document, n)) throw new AiaError(`${id} has no object "${n}"`);
         const resolvedDoc = resolveDoc(document);
@@ -151,10 +162,12 @@ export function outputCommands(ctx) {
         };
         const lines = measure(document, ids.length ? ids : undefined).map((m) => {
           const object = /** @type {DocObject} */ (findObject(resolvedDoc, m.id));
-          const kind = object.type === 'path' ? kindOf(object) : object.type;
+          const indent = ids.length ? '' : '  '.repeat(depth(object));
+          if (object.type === 'bone') return `${indent}${boneText(stored, object, turns)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})`;
+          const kind = object.type === 'path' ? kindOf(object) : object.type === 'skeleton' ? 'bone' : object.type;
           const what =
             kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${isTransformed(object) ? ', transformed: its parts’ vertices are in its own coordinates' : ''})`;
-          return `${ids.length ? '' : '  '.repeat(depth(object))}${boxLine(m)}${what}`;
+          return `${indent}${boxLine(m)}${what}`;
         });
         const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;
         if (!lines.length) return ok(`${id} is empty (artboard ${artboard}).`);

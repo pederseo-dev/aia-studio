@@ -4,6 +4,13 @@
   "description": "Everything that shows in Layers. The order among siblings is the drawing order: the last one is drawn on top. A layer has a transform of its own (x, y, rotation, scaleX, scaleY around its origin) that moves, turns and scales everything inside it without changing the vertices; a group's transform applies to the layers in it.",
   "help": "Anything in the Layers panel.",
   "properties": {
+    "bone": {
+      "type": "bone",
+      "default": null,
+      "nullable": true,
+      "description": "Bind Layer: the bone of its bone layer it follows rigidly (it and everything in it), by how much the bone moves from the setup. null = it follows the bone of the layer it is in, or stays still when none on the way has one. Only a bone of the bone layer it is in.",
+      "help": "The bone it follows (Bind Layer). Empty = its parent layer's."
+    },
     "visible": {
       "type": "boolean",
       "default": true,

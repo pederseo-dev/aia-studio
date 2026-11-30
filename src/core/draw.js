@@ -8,19 +8,21 @@ import { childrenOf, findObject, subtree } from './document.js';
 import { holeOutlinesOf, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc, strokedOutlines } from './points.js';
 import { hiddenFlags, hidesEdges } from './edges.js';
-import { svgTransform } from './transform.js';
+import { isLayer, svgTransform } from './transform.js';
 import { variantsDrawn, variantsHolding } from './switches.js';
+import { posedDoc } from './skeleton.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing }} DrawOptions
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing, turns?: import('./skeleton.js').Turns }} DrawOptions
  *   assetUrl: the href of an asset file (null: it is not there, so nothing is drawn); by default "assets/<src>", next
  *   to the document. only: draw just these objects (with what is inside them, inside the layers that hold them,
  *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant ids }
- *   drawn instead of the one the switch shows (the editor shows the picked hidden variants)
+ *   drawn instead of the one the switch shows (the editor shows the picked hidden variants). turns: a test pose,
+ *   degrees some bones turn from the setup (what is bound to them follows; see skeleton.js)
  * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: import('./switches.js').Showing }} DrawContext
  * @typedef {import('./geometry.js').Box} Box
  */
@@ -151,7 +153,8 @@ function drawChildren(doc, parent, options) {
   for (const object of childrenOf(doc, parent)) {
     if (object.visible === false || (options.keep && !options.keep.has(object.id))) continue;
     if (variants && !variants.includes(object.id)) continue;
-    if (object.type === 'group' || object.type === 'vector' || object.type === 'image' || object.type === 'switch') {
+    if (object.type === 'bone') continue; // the editor shows bones; drawings do not
+    if (isLayer(object)) {
       const transform = svgTransform(doc, object);
       const children = object.type === 'image' ? drawImage(object, options) : drawChildren(doc, object.id, options);
       nodes.push({ tag: 'g', attrs: { 'data-id': object.id, ...(transform ? { transform } : {}) }, children });
@@ -182,8 +185,8 @@ function drawImage(layer, options) {
  * @param {DrawOptions} [options]
  * @returns {{ width: number, height: number, background: string | null, nodes: SvgNode[] }}
  */
-export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {} } = {}) {
-  doc = resolveDoc(doc);
+export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {}, turns } = {}) {
+  doc = resolveDoc(posedDoc(doc, turns));
   if (only) showing = { ...showing, ...variantsHolding(doc, only) };
   const background = doc.meta.background === undefined ? '#ffffff' : doc.meta.background;
   return {

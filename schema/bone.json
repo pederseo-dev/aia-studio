@@ -1,0 +1,33 @@
+{
+  "name": "bone",
+  "childTypes": ["bone"],
+  "description": "A bone of a skeleton. It goes inside a bone layer (a root bone) or inside another bone of the same bone layer, and holds only bones. Its joint is at x, y in its parent bone's frame (the joint at 0,0 and the bone along +x), or in the bone layer's coordinates for a root bone; it points along rotation, relative to its parent, and is length long. Bones are not drawn in renders or exports; the editor shows them. What is stored is the rest pose (the setup): layers, parts and points bound to a bone follow it only by how much it moves from there.",
+  "help": "A bone: lives in a bone layer or inside another bone; drawing binds to it with \"bone\".",
+  "properties": {
+    "x": {
+      "type": "number",
+      "default": 0,
+      "description": "X of the joint: in the parent bone's frame (along it from its joint; length = at its tip), or in the bone layer's coordinates for a root bone.",
+      "help": "X of the joint, in its parent bone's frame (or the bone layer's)."
+    },
+    "y": {
+      "type": "number",
+      "default": 0,
+      "description": "Y of the joint: in the parent bone's frame (across it, positive to its right as it points), or in the bone layer's coordinates for a root bone (down).",
+      "help": "Y of the joint, in its parent bone's frame (or the bone layer's)."
+    },
+    "rotation": {
+      "type": "number",
+      "default": 0,
+      "description": "Where the bone points, in degrees relative to its parent bone (or to the bone layer for a root bone): 0 = to the right, 90 = down (clockwise).",
+      "help": "Where it points, in degrees, relative to its parent (0 = right, 90 = down)."
+    },
+    "length": {
+      "type": "number",
+      "default": 100,
+      "min": 0,
+      "description": "Length in px, from the joint to the tip: to show it and to find the nearest bone when binding points.",
+      "help": "Length in px, from the joint to the tip."
+    }
+  }
+}

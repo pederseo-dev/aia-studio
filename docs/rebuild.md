@@ -324,12 +324,76 @@ variant.
 - **Waits for open topic 2:** choosing the variant from a pose, a clip or a parameter (visemes), as v1 did. For now
   `active` is the setup's.
 
+### 13. Bones and binding (2026-11-30)
+
+Settles the bones part of open topic 2, agreed with the user from how v1 did it (`main`: `schema/skeleton.json`,
+`bone.json`, `src/core/skeleton.js`, `bindPoints.js`, `editor/bones.js`). Poses, clips, params and drivers stay open
+(part 6): v1's poses served Puppet's params, which do not come yet.
+- **The bone layer, as Moho's and v1's** (`type: "skeleton"`, «Bone layer» in the UI): a layer that holds a skeleton
+  and the drawing it moves (vector, image, group and switch layers, in drawing order). Moving, turning or scaling it
+  carries both. Its drawing binds only to its own bones; a bone layer can go inside another one.
+- **Bones** (`type: "bone"`) go inside a bone layer (the root bones) or inside another bone of the same layer, and
+  hold only bones. Each has its joint `x`, `y` (in its parent bone's frame, or the layer's for a root bone), a
+  `rotation` (0 = to the right, clockwise, relative to its parent) and a `length` (to draw it and to chain the next
+  bone at its tip). Scale, angle limits and `independentAngle` come with the poses, where they matter.
+- **Two ways to bind, as Moho's and v1's:**
+  - **Bind Layer:** a layer or a part inside the bone layer gets `bone`, and follows that bone rigidly (pieces: a
+    hand, a head). Without its own, it follows the one of the layer it is in; with none on the way, it stays still.
+  - **Bind Points:** a vertex gets `bone`, and follows that bone (elbows, necks that bend). One bone per point. A
+    shared point follows the bone of its owner, and its handles move with it.
+- **The setup is the rest pose.** What is bound follows a bone by its *delta*: the matrix that takes the bone from
+  where it is in the setup to where it is now. In the setup the delta is the identity, so binding moves nothing.
+- **Trying it before animation: a test pose that is not saved.** The editor's Manipulate Bones turns bones in the
+  view only; the AI renders with bones turned (`aia render … --turn arm_l=30,…`). The document does not change. Part
+  6 turns this into poses.
+- **One rule in the core** (`src/core/skeleton.js`): where each bone is (setup and test pose), each one's delta and
+  the drawing with it applied, asked by drawing, measuring, picking, the editor, `aia` and the runtime alike.
+- **Mended by the store for every origin:** deleting a bone binds what followed it to its parent bone (or to none);
+  moving a layer, a part or a point's owner out of the bone layer unbinds it.
+
+**Part 5, in steps:**
+1. **Core and AI:** the schema (`skeleton`, `bone`, `bone` on layers, parts and vertices), the skeleton's math, Bind
+   Layer and Bind Points as operations, the store's mending, drawing with a test pose, `aia` commands to make bones,
+   bind and render with `--turn`, and the runtime. Tests.
+2. **Editor, bones:** Bone layer in Layers, bones drawn on the canvas, Add Bone, selecting and transforming bones in
+   the setup, the Inspector.
+3. **Editor, binding:** Bind Layer, Bind Points (the selected points, or each to its nearest bone), Manipulate Bones
+   in the test view.
+4. **Closing:** the guide (`aia guide bones`, rig order), an AI test and an audit.
+
+**Step 1, core and AI (2026-11-30):**
+- **Schema:** `schema/skeleton.json` (extends layer; holds layers and bones; group, switch, meta and itself hold
+  it), `schema/bone.json` (x, y, rotation, length), a `bone` property type, `bone` on every layer (`layer.json`) and
+  part (`part.json`), and `bone` on a vertex of its own (not on one that shares a point).
+- **Core** (`src/core/skeleton.js`):
+  - `boneFrames` gives where each bone is, in the setup or with `turns`.
+  - `posedDoc(doc, turns)` gives the drawing as the turned bones move it. Points move in their layer; a bound layer
+    gets a `BONE_DELTA` that `layerMatrix` applies before its own transform. A shared point's handles turn with its
+    owner's bone. Without turns it is the same document.
+  - `bonesError` is checked with the points and the switches.
+  - A rename of a bone follows to what is bound to it (`renameBoneRefs`).
+  - `mendBones` in `settleBatch` handles a deleted bone (what followed it follows the bone's parent) and something
+    moved out (it is unbound).
+  - `boneFromTo` and `nearestBone` serve `aia`. `holdsLayers` (transform.js) is the one list of layers that hold
+    layers.
+  - Drawing skips bones and takes `turns`. `measure` boxes a bone from its joint to its tip.
+- **AI:**
+  - `aia bone <doc> <bone layer> <id> --to x,y [--from x,y] [--parent bone] [--in …]` makes the bone layer if
+    there is none, and a child bone starts at its parent's tip.
+  - `aia bind <doc> <layer|part|point>… --bone b | --near | --none`.
+  - `render` and `bounds` take `--turn bone=deg,…`; `bounds` lists bones with their joint and tip.
+  - `--in` of `rect`, `ellipse` and `image` takes a bone layer. `guide start` lists the bone layer;
+    `aia guide skeleton` and `bone` come from the schema.
+- **Runtime:** a `skeleton` fixture: the drawing as in the setup, no bones.
+- **Tests:** `tests/skeleton.test.js`. The editor only opens such a document for now (bones show as rows in Layers);
+  step 2 gives them their place.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
    Animate scenes for video as a secondary use? Or both at the same level?
-2. **Document model:** bones and binding, pose vs clip (one asset?), params and drivers. (Drawing: decided, decision
-   10.)
+2. **Document model:** pose vs clip (one asset?), params and drivers. (Drawing: decided, decision 10; bones and
+   binding: decision 13.)
 3. **The command language itself:** which commands, their syntax, what replaces the sugars inside `set`. A first cut
    is decision 9; the high-level commands are still open.
 4. **Guide and craft recipes:** guide split by topic (`aia guide <topic>`), and the craft recipes (drawing from a

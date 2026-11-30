@@ -13,8 +13,11 @@ const TOPICS = {
     text: `A document is a flat list of objects, each with a stable id that is also its name ("head", "left_eye") and the
 id of its parent (null at the root). The list is in tree order; siblings draw in order, the last one on top.
 
-Layers (at the root, or inside a group or a switch):
+Layers (at the root, or inside a group, a switch or a bone layer):
   group    holds other layers
+  skeleton a bone layer: holds bones and the drawing they move. aia bone <doc> <bone layer> <bone> --from x,y
+           --to x,y makes one; aia bind <doc> <layer|part|point> --bone <bone> binds drawing to it (or --near:
+           each point to its nearest bone); aia render <doc> --turn <bone>=30 tries it (aia guide skeleton, bone)
   switch   holds layers and shows one of them at a time (its variants: mouths, eyes, hands): aia switch <doc> <switch>
            lists them, aia switch <doc> <switch> <layer> shows another (aia guide switch)
   vector   holds parts: the drawing

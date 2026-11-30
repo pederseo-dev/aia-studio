@@ -81,6 +81,12 @@ const FIXTURES = {
     { op: 'create', type: 'vector', id: 'mouth_o', parent: 'mouth' },
     { op: 'create', type: 'path', id: 'o', parent: 'mouth_o', props: { vertices: ellipseVertices({ x: 0, y: 0, width: 20, height: 20 }) } },
   ],
+  skeleton: [
+    { op: 'create', type: 'skeleton', id: 'body', props: { x: 10 } },
+    { op: 'create', type: 'bone', id: 'arm', parent: 'body', props: { x: 0, y: 50, length: 80 } },
+    { op: 'create', type: 'vector', id: 'hand', parent: 'body', props: { bone: 'arm' } },
+    { op: 'create', type: 'path', id: 'palm', parent: 'hand', props: { vertices: [{ x: 80, y: 40, bone: 'arm' }, { x: 100, y: 40 }, { x: 100, y: 60 }] } },
+  ],
   image: [
     { op: 'create', type: 'group', id: 'refs', props: { x: 10, rotation: 5 } },
     { op: 'create', type: 'image', id: 'photo', parent: 'refs', props: { src: 'photo.png', width: 200, height: 150, x: 20, y: 30, opacity: 0.5, scaleX: 2, originX: 100, originY: 75 } },
@@ -119,6 +125,14 @@ test('the runtime draws only the layer a switch shows', () => {
   createPlayer(/** @type {any} */ (svg), fixture('switch'));
   const [, mouth] = svg.children;
   assert.deepEqual(mouth.children.map((c) => c.attributes.get('data-id')), ['mouth_o']);
+});
+
+test('the runtime draws a bone layer’s drawing as the setup has it, and no bones', () => {
+  const svg = new FakePage().createElementNS('', 'svg');
+  createPlayer(/** @type {any} */ (svg), fixture('skeleton'));
+  const [, body] = svg.children;
+  assert.deepEqual(body.children.map((c) => c.attributes.get('data-id')), ['hand']);
+  assert.equal(body.children[0].attributes.get('transform'), undefined, 'binding moves nothing in the setup');
 });
 
 test('the runtime finds an image layer’s picture in its assets, or beside the page', () => {

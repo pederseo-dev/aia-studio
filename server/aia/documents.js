@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { childrenOf, findObject, subtree } from '../../src/core/document.js';
+import { holdsLayers } from '../../src/core/transform.js';
 import { addImageOps, replaceImageOps } from '../../src/core/images.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { variantOf } from '../../src/core/switches.js';
@@ -245,7 +246,7 @@ export function documentsCommands(ctx) {
           else {
             const parent = typeof args.flags.in === 'string' ? args.flags.in : null;
             const holder = parent === null ? undefined : findObject(document, parent);
-            if (parent !== null && holder?.type !== 'group' && holder?.type !== 'switch') throw new AiaError(`${id} has no group or switch layer "${parent}"`);
+            if (parent !== null && !holdsLayers(holder)) throw new AiaError(`${id} has no group, switch or bone layer "${parent}"`);
             plan = addImageOps(document, {
               src,
               naturalWidth,

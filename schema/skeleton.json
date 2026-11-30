@@ -1,0 +1,7 @@
+{
+  "name": "skeleton",
+  "extends": "layer",
+  "childTypes": ["vector", "image", "group", "switch", "skeleton", "bone"],
+  "description": "Bone layer, as Moho's: holds a skeleton (its root bones, each holding its child bones) and the drawing those bones move (vector, image, group, switch and bone layers, in drawing order). Moving, turning or scaling it carries both. The drawing stays still until it is bound: a layer or a part with \"bone\" follows that bone rigidly (Bind Layer), a vertex with \"bone\" follows that bone (Bind Points). Its drawing binds only to its own bones. The bones as they are stored are the rest pose (the setup): binding moves nothing until a bone turns.",
+  "help": "Bone layer, as in Moho: holds the bones and the drawing they move."
+}

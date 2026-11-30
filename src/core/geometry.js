@@ -7,9 +7,10 @@
 /**
  * @typedef {[number, number, number, number, number, number]} Matrix
  * @typedef {{ x: number, y: number }} Point
- * @typedef {{ x: number, y: number, in?: Point, out?: Point, name?: string, ref?: string, follow?: string, way?: string }} Vertex
+ * @typedef {{ x: number, y: number, in?: Point, out?: Point, name?: string, ref?: string, follow?: string, way?: string, bone?: string }} Vertex
  *   name: a named point ("chin"); ref: a point shared with another part ("jaw.chin"); follow: the stretch to the next
- *   vertex follows that part's outline (way "long": the long way round); see points.js
+ *   vertex follows that part's outline (way "long": the long way round); see points.js. bone: the bone the point
+ *   follows (Bind Points; see skeleton.js)
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {{ x: number, y: number, width: number, height: number }} Box
  */
@@ -61,8 +62,8 @@ export const applyVector = (m, v) => ({ x: m[0] * v.x + m[2] * v.y, y: m[1] * v.
 /** The name or the shared point of a vertex (what survives a transform, and what two welded vertices keep). @param {Vertex} v */
 const pointOnly = (v) => (v.ref ? { ref: v.ref } : v.name ? { name: v.name } : {});
 
-/** What a vertex keeps through a transform besides its place: its name or shared point, and what it follows. @param {Vertex} v */
-const extrasOf = (v) => ({ ...pointOnly(v), ...(v.follow ? { follow: v.follow } : {}), ...(v.way ? { way: v.way } : {}) });
+/** What a vertex keeps through a transform besides its place: its name or shared point, what it follows, its bone. @param {Vertex} v */
+const extrasOf = (v) => ({ ...pointOnly(v), ...(v.follow ? { follow: v.follow } : {}), ...(v.way ? { way: v.way } : {}), ...(v.bone ? { bone: v.bone } : {}) });
 
 /**
  * Where a part's outline really goes, when some of its stretches follow another part (set by resolveDoc in

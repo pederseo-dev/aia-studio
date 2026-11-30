@@ -19,8 +19,20 @@ import { apply, applyVector, around, bounds, IDENTITY, multiply, originOf, rotat
  * @typedef {{ x: number, y: number, rotation: number, scaleX: number, scaleY: number }} LayerTransform
  */
 
-/** Whether an object is a layer (anything in Layers), not a part. @param {DocObject | undefined} o */
-export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group' || o?.type === 'switch';
+/** Whether an object is a layer (anything in Layers), not a part or a bone. @param {DocObject | undefined} o */
+export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group' || o?.type === 'switch' || o?.type === 'skeleton';
+
+/** Whether a layer holds other layers: a group, a switch or a bone layer. @param {DocObject | undefined} o */
+export const holdsLayers = (o) => o?.type === 'group' || o?.type === 'switch' || o?.type === 'skeleton';
+
+/**
+ * How a layer bound to a bone moves when the bone turns: a matrix in its parent's coordinates, before its own
+ * transform (set by posedDoc in skeleton.js on a posed copy; never saved).
+ */
+export const BONE_DELTA = Symbol('boneDelta');
+
+/** @param {DocObject} layer @returns {Matrix | undefined} */
+const boneDeltaOf = (layer) => /** @type {any} */ (layer)[BONE_DELTA];
 
 /** A layer's transform, with the defaults filled in. @param {DocObject} layer @returns {LayerTransform} */
 export function transformOf(layer) {
@@ -104,12 +116,14 @@ export function pivotOf(doc, layer) {
  * @returns {Matrix}
  */
 export function layerMatrix(doc, layer, t) {
+  const delta = boneDeltaOf(layer);
   if (!t) {
-    if (!isTransformed(layer)) return IDENTITY;
+    if (!isTransformed(layer)) return delta ?? IDENTITY;
     t = transformOf(layer);
   }
   const p = pivotOf(doc, layer);
-  return multiply(translate(t.x, t.y), around(p, multiply(rotate(t.rotation), scale(t.scaleX, t.scaleY))));
+  const own = multiply(translate(t.x, t.y), around(p, multiply(rotate(t.rotation), scale(t.scaleX, t.scaleY))));
+  return delta ? multiply(delta, own) : own;
 }
 
 /**
@@ -186,7 +200,7 @@ export function moveLayerOrigin(doc, layer, to) {
 
 /** The SVG transform attribute of a layer, or '' when it has none. @param {Doc} doc @param {DocObject} layer */
 export function svgTransform(doc, layer) {
-  if (!isTransformed(layer)) return '';
+  if (!isTransformed(layer) && !boneDeltaOf(layer)) return '';
   const m = layerMatrix(doc, layer);
   /** @param {number} n */
   const r = (n) => Math.round(n * 10000) / 10000;

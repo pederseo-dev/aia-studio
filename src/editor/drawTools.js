@@ -15,7 +15,7 @@ import { ellipseVertices, rectVertices, round2, roundVertex, shapePoint, transfo
 import { askName } from './namePrompt.js';
 import { activeVector, autoWeld, drawStyle, isHidden, isLocked, notify, penOptions, run, state } from './state.js';
 import { fromLayer, layerScreen, paintLayerPoints, shareTargets, showWeldHint, toLayer, weldPlace, weldTargetNear } from './pointEdit.js';
-import { invert, worldOf } from '../core/transform.js';
+import { holdsLayers, invert, worldOf } from '../core/transform.js';
 import { showNewVariant } from '../core/switches.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
 import { drag, element, screen, svg, toDoc } from './view.js';
@@ -47,7 +47,7 @@ export function targetLayer() {
   const selected = state.selected ? findObject(doc, state.selected) : undefined;
   /** @type {Operation} */
   const create = { op: 'create', type: 'vector', id };
-  if (selected?.type === 'group' || selected?.type === 'switch') create.parent = selected.id;
+  if (holdsLayers(selected)) create.parent = selected.id;
   else if (selected) {
     create.parent = selected.parent;
     create.index = childrenOf(doc, selected.parent).indexOf(selected) + 1;

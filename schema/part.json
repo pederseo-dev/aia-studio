@@ -4,6 +4,13 @@
   "description": "A part of a vector layer: one path with its own fill and stroke. Its coordinates are the layer's. Parts draw in their order in the layer: the last one on top.",
   "help": "A shape of a vector layer, with its fill and stroke.",
   "properties": {
+    "bone": {
+      "type": "bone",
+      "default": null,
+      "nullable": true,
+      "description": "Bind Layer for one part: the bone of its bone layer the whole part follows rigidly. Its points with a \"bone\" of their own follow that one instead. null = it follows its layer's bone, or stays still. Only a bone of the bone layer it is in.",
+      "help": "The bone the whole part follows. Empty = its layer's."
+    },
     "visible": {
       "type": "boolean",
       "default": true,

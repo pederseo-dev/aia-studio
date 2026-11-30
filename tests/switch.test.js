@@ -171,7 +171,7 @@ test('aia draws a new layer inside a switch with --in, says which one it shows, 
   const drawn = await aia.run('ellipse face mouth_e e --box 0,0,10,10 --in mouth');
   assert.match(drawn.text, /Drew the ellipse e in mouth_e \(a new layer in mouth\)/);
   assert.match(drawn.text, /mouth shows mouth_a, not mouth_e: aia switch face mouth mouth_e to show it/);
-  assert.match((await aia.run('rect face mouth_a r --box 0,0,5,5 --in mouth_o')).text, /--in names a group or switch layer/);
+  assert.match((await aia.run('rect face mouth_a r --box 0,0,5,5 --in mouth_o')).text, /--in names a group, switch or bone layer/);
   assert.equal((await aia.run('switch face mouth')).text, 'mouth: inside it, from the back: mouth_a (shows: the first, none is named), mouth_o, mouth_e.');
   await aia.run('switch face mouth mouth_o');
   assert.match((await aia.run('switch face mouth --first')).text, /^mouth shows its first layer; inside it, from the back: mouth_a \(shows: the first/);

@@ -5,7 +5,7 @@
 //   { op: 'set',    target: 'head' | 'meta', props: { locked: true } }   ← the default value removes the property
 //   { op: 'delete', target: 'head' }                                     ← with everything inside it
 //   { op: 'move',   target: 'head', parent: 'body' | null, index?: 0 }   ← index among the new siblings; none = on top
-//   { op: 'rename', target: 'head', id: 'face' }   ← references and a switch's active follow; shapes named after it
+//   { op: 'rename', target: 'head', id: 'face' }   ← references, a switch's active and bindings follow; shapes named after it
 //                                                     (head_fill) too, unless alone: true (how undo renames them back, one by one)
 
 import { ID, childrenOf, findObject, subtree, treeOrder } from './document.js';
@@ -13,6 +13,7 @@ import { valueError } from './schema.js';
 import { followedLines, pointsError, renamePointRefs } from './points.js';
 import { shapePartName, shapePartOf } from './shapes.js';
 import { switchError } from './switches.js';
+import { bonesError, renameBoneRefs } from './skeleton.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -34,7 +35,7 @@ export class OperationError extends Error {
  * @param {Schema} schema
  * @param {Doc} doc not changed
  * @param {Operation[]} ops
- * @param {{ checkPoints?: boolean }} [options] checkPoints: false leaves shared points, point groups and switches
+ * @param {{ checkPoints?: boolean }} [options] checkPoints: false leaves shared points, point groups, switches and bindings
  *   unchecked (the store looks at a batch's result before mending it; see settleBatch in settle.js)
  * @returns {{ document: Doc, inverse: Operation[] }}
  */
@@ -58,6 +59,8 @@ export function applyOps(schema, doc, ops, { checkPoints = true } = {}) {
   if (pointProblem) throw new OperationError(`The batch would leave a broken point: ${pointProblem}`, ops.length - 1);
   const switchProblem = checkPoints && switchError(document);
   if (switchProblem) throw new OperationError(`The batch would leave a broken switch: ${switchProblem}`, ops.length - 1);
+  const boneProblem = checkPoints && bonesError(document);
+  if (boneProblem) throw new OperationError(`The batch would leave a broken binding: ${boneProblem}`, ops.length - 1);
   return { document, inverse };
 }
 
@@ -122,6 +125,8 @@ const HANDLERS = {
     // The switch that shows it keeps showing it.
     const holder = object.parent ? findObject(doc, object.parent) : undefined;
     if (holder?.type === 'switch' && holder.active === target) holder.active = id;
+    // What is bound to it stays bound to it.
+    if (object.type === 'bone') renameBoneRefs(doc, target, id);
     renamePointRefs(doc, target, id);
     /** @type {Operation[]} */
     const back = [{ op: 'rename', target: id, id: target, alone: true }];
@@ -172,7 +177,7 @@ function checkNewId(doc, id) {
 }
 
 /** What an object is, for a message: "a vector layer", "a part". @param {DocObject} o */
-const takenBy = (o) => (o.type === 'path' ? 'a part' : `a${o.type === 'image' ? 'n' : ''} ${o.type} layer`);
+const takenBy = (o) => (o.type === 'path' ? 'a part' : o.type === 'bone' ? 'a bone' : o.type === 'skeleton' ? 'a bone layer' : `a${o.type === 'image' ? 'n' : ''} ${o.type} layer`);
 
 /** @param {Schema} schema @param {Doc} doc @param {string} type @param {string | null} parent */
 function checkParent(schema, doc, type, parent) {

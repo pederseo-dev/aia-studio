@@ -4,6 +4,7 @@
 // canvas anyway, to edit it).
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
+import { holdsLayers } from '../core/transform.js';
 import { orderOps } from '../core/order.js';
 import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js';
 import { icon } from './icons.js';
@@ -35,7 +36,7 @@ export function newLayerPlace() {
   if (!doc || !selected) return { parent: null };
   if (isPart(selected.type)) selected = findObject(doc, /** @type {string} */ (selected.parent));
   if (!selected) return { parent: null };
-  if (selected.type === 'group' || selected.type === 'switch') {
+  if (holdsLayers(selected)) {
     folded.delete(selected.id);
     return { parent: selected.id };
   }

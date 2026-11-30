@@ -4,12 +4,15 @@
 // - a layer's origin does not wander: a transformed layer without an origin gets one where its pivot is, so adding
 //   content later does not move it; and moving the origin of a transformed layer makes up with its x, y, so the
 //   layer stays where it is (unless the batch sets x or y itself);
-// - a switch left showing a layer the batch took away (deleted, or moved out) shows its first one again.
+// - a switch left showing a layer the batch took away (deleted, or moved out) shows its first one again;
+// - what was bound to a bone the batch deleted is bound to its parent bone (or to none), and what it moved out of
+//   its bone layer is unbound.
 
 import { findObject } from './document.js';
 import { originOf, round2 } from './geometry.js';
 import { settleOps } from './points.js';
 import { mendSwitches } from './switches.js';
+import { mendBones } from './skeleton.js';
 import { contentBounds, isLayer, isTransformed, moveLayerOrigin, pivotOf } from './transform.js';
 
 /**
@@ -56,5 +59,5 @@ export function settleBatch(doc, ops, apply) {
       const p = pivotOf(after, o);
       return { op: 'set', target: o.id, props: { originX: round2(p.x), originY: round2(p.y) } };
     });
-  return [...compensated, ...fixes, ...mendSwitches(doc, after, ops)];
+  return [...compensated, ...fixes, ...mendSwitches(doc, after, ops), ...mendBones(doc, after)];
 }

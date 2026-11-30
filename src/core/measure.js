@@ -3,10 +3,11 @@
 // its center. What the AI reads is always in artboard coordinates, whatever layers are moved, turned or scaled.
 
 import { findObject, childrenOf } from './document.js';
-import { apply, controlsOf, outlineOf, stretchesIn } from './geometry.js';
+import { apply, controlsOf, IDENTITY, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc } from './points.js';
 import { isLayer, worldOf } from './transform.js';
 import { isDrawn, switchHiding, variantOf } from './switches.js';
+import { boneOnArtboard } from './skeleton.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -93,6 +94,11 @@ export function artboardBox(doc, object) {
     const w = Number(object.width ?? 100);
     const h = Number(object.height ?? 100);
     return outlineBox([{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }], true, worldOf(doc, object.id));
+  }
+  // A bone is where it goes, from its joint to its tip.
+  if (object.type === 'bone') {
+    const at = boneOnArtboard(doc, object);
+    return at ? outlineBox([at.joint, at.tip], false, IDENTITY) : null;
   }
   // A switch is where the variant it shows is.
   if (object.type === 'switch') {

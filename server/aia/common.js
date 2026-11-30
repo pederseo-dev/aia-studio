@@ -3,7 +3,7 @@
 
 import { findObject } from '../../src/core/document.js';
 import { around, bounds, IDENTITY, multiply, rotate, roundVertex, scale, shapePoint, transformPart, translate, verticesOf } from '../../src/core/geometry.js';
-import { worldOf } from '../../src/core/transform.js';
+import { holdsLayers, worldOf } from '../../src/core/transform.js';
 import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
 import { measure } from '../../src/core/measure.js';
@@ -23,7 +23,7 @@ export class AiaError extends Error {}
 /** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
 const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value
@@ -340,13 +340,13 @@ export function createContext({ store, schema }) {
     const doc = (await store.get(id, ORIGIN)).document;
     const holder = findObject(doc, layer);
     if (holder && holder.type !== 'vector') {
-      const inside = holder.type === 'group' || holder.type === 'switch' ? `; to draw in a new layer inside it: aia ${kind === 'rectangle' ? 'rect' : kind} ${id} <new layer> ${partId} --in ${layer} …` : '';
+      const inside = holdsLayers(holder) ? `; to draw in a new layer inside it: aia ${kind === 'rectangle' ? 'rect' : kind} ${id} <new layer> ${partId} --in ${layer} …` : '';
       throw new AiaError(`${layer} is a ${holder.type} layer: shapes go into a vector layer${inside}`);
     }
     const into = args.flags.in;
     if (into !== undefined) {
       const box = typeof into === 'string' ? findObject(doc, into) : undefined;
-      if (box?.type !== 'group' && box?.type !== 'switch') throw new AiaError(`--in names a group or switch layer, and ${id} has none called "${into}"`);
+      if (!holdsLayers(box)) throw new AiaError(`--in names a group, switch or bone layer, and ${id} has none called "${into}"`);
       if (holder && holder.parent !== into) throw new AiaError(`${layer} already is a layer, in ${holder.parent ?? 'the root'}: --in only says where a new layer goes`);
     }
     // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
