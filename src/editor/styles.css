@@ -411,11 +411,13 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas .layer-point { fill: #fff; stroke: var(--accent); stroke-width: 1; opacity: 0.8; }
 #canvas .layer-point.shared { stroke-width: 2; }
 #canvas .weld-hint.continue { fill: color-mix(in srgb, var(--accent) 20%, transparent); stroke: var(--accent); }
-/* Bones on the canvas (boneTools.js), as Moho draws them, each in its color (--c); the picked ones outlined. */
+/* Bones on the canvas (boneTools.js), as Moho draws them, each in its color (--c); the picked ones outlined in a
+   dark ink that shows on the white artboard and on the gray around it. */
 #canvas .overlay .bone .bone-body { fill: color-mix(in srgb, var(--c) 45%, transparent); stroke: var(--c); stroke-width: 1.2; }
 #canvas .overlay .bone .bone-joint { fill: #fff; stroke: var(--c); stroke-width: 1.2; }
-#canvas .overlay .bone.picked .bone-body { fill: color-mix(in srgb, var(--c) 75%, transparent); stroke: #fff; stroke-width: 2; }
-#canvas .overlay .bone.bound .bone-body { stroke: #fff; stroke-width: 2; }
+#canvas .overlay .bone.picked .bone-body { fill: var(--c); stroke: #1d1b2a; stroke-width: 2.4; }
+#canvas .overlay .bone.picked .bone-joint { fill: #1d1b2a; stroke: #fff; }
+#canvas .overlay .bone.bound .bone-body { stroke: #1d1b2a; stroke-width: 1.8; stroke-dasharray: 3 2; }
 #canvas .overlay .bone.parent .bone-body, #canvas .overlay .bone.child .bone-body { stroke-dasharray: 4 2; stroke-width: 1.6; }
 #canvas .overlay .bone.faint { opacity: 0.4; }
 #canvas .overlay .bone-layer-pick { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
@@ -428,7 +430,5 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas .overlay .bone-point.picked { stroke: var(--accent); stroke-width: 2.5; }
 #canvas .overlay .marquee { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
 #canvas[data-tool="addBone"], #canvas[data-tool="bindPoints"] { cursor: crosshair; }
-#canvas[data-tool="manipulate"][data-over="bone"] { cursor: grab; }
-#canvas[data-tool="manipulate"][data-over="handle"] { cursor: move; }
 /* A bone tool's hint in the options bar: one line, cut with … (the whole text is its tooltip). */
 .bar-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; max-width: 360px; }

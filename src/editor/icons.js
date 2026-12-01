@@ -24,7 +24,8 @@ export const ICONS = {
   // Classic diagonal bone (two knobs at each end), as v1's, so it is not confused with a brush.
   bone: stroke(`<path transform="rotate(-45 12 12)" d="${BONE}"/>`),
   // Folder with a bone: the bone layer.
-  skeleton: stroke('<path d="M3.5 7.5V18a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1h-8l-2-3h-5a1 1 0 0 0-1 1z"/><path d="M9 15.5l6-3"/><circle cx="8.2" cy="15.9" r="1.1"/><circle cx="15.8" cy="12.1" r="1.1"/>'),
+  // A skeleton: skull, spine with ribs, arms and legs.
+  skeleton: stroke('<circle cx="12" cy="4.6" r="2.3"/><path d="M12 7v8.5"/><path d="M9 9.6h6M9.6 12.2h4.8"/><path d="m9 9.6-3.2 4.2M15 9.6l3.2 4.2"/><path d="m12 15.5-3.3 5.5M12 15.5l3.3 5.5"/>'),
   // The bone tools: the same small bone at the top left and, at the bottom right, the mark of what each one does
   // (+ add, a turn manipulate, a branch reparent, layers bind layer, points bind points).
   addBone: stroke(`${SMALL_BONE}<path d="M17.5 14v7M14 17.5h7"/>`),

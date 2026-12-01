@@ -26,7 +26,7 @@ import { invert, isLayer, worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
 import { isHidden, isLocked, notify, onChange, run, select, selectMany, state, testPose } from './state.js';
-import { drag, element, screen, svg, toDoc } from './view.js';
+import { drag, element, screen, toDoc } from './view.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -152,7 +152,7 @@ function addDown(event, at) {
       let world;
       if (!layer) {
         const place = newLayerPlace();
-        const id = idFromName('bones_1', taken);
+        const id = idFromName('skeleton_1', taken);
         layer = { id, type: 'skeleton', parent: place.parent };
         ops.push({ op: 'create', type: 'skeleton', id, ...(place.parent ? { parent: place.parent } : {}), ...(place.index !== undefined ? { index: place.index } : {}) });
         world = worldOf(doc, place.parent);
@@ -715,10 +715,6 @@ export function setupBoneTools() {
   onToolDown('bindLayer', (event) => bindLayerDown(event, toDoc(event)));
   onToolDown('bindPoints', (event) => bindPointsDown(event, toDoc(event)));
   addPainter((overlay, doc) => paint(overlay, doc));
-  svg.addEventListener('pointermove', (event) => {
-    if (state.tool !== 'manipulate' || event.buttons || !state.document) return;
-    svg.dataset.over = handleAt(state.document, toDoc(event)) ? 'handle' : boneAt(state.document, toDoc(event)) ? 'bone' : '';
-  });
   onChange(() => {
     const doc = state.document;
     if (!doc) return;

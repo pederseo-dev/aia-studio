@@ -48,7 +48,7 @@ export function newLayerPlace() {
 /** @param {'vector' | 'group' | 'switch' | 'skeleton'} type */
 export function addLayer(type) {
   if (!state.document) return;
-  const id = idFromName(`${{ vector: 'layer', skeleton: 'bones' }[type] ?? type}_1`, taken);
+  const id = idFromName(`${{ vector: 'layer', skeleton: 'skeleton' }[type] ?? type}_1`, taken);
   const { parent, index } = newLayerPlace();
   /** @type {Operation} */
   const create = { op: 'create', type, id };
