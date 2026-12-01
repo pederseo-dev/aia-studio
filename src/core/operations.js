@@ -177,7 +177,7 @@ function checkNewId(doc, id) {
 }
 
 /** What an object is, for a message: "a vector layer", "a part". @param {DocObject} o */
-const takenBy = (o) => (o.type === 'path' ? 'a part' : o.type === 'bone' ? 'a bone' : o.type === 'skeleton' ? 'a bone layer' : `a${o.type === 'image' ? 'n' : ''} ${o.type} layer`);
+export const takenBy = (o) => (o.type === 'path' ? 'a part' : o.type === 'bone' ? 'a bone' : o.type === 'skeleton' ? 'a bone layer' : `a${o.type === 'image' ? 'n' : ''} ${o.type} layer`);
 
 /** @param {Schema} schema @param {Doc} doc @param {string} type @param {string | null} parent */
 function checkParent(schema, doc, type, parent) {

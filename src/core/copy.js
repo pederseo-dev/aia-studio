@@ -6,7 +6,7 @@
 
 import { childrenOf, findObject, idFromName, subtree } from './document.js';
 import { IDENTITY, holeOutlinesOf, holesOf, outlineOf, transformPart } from './geometry.js';
-import { hiddenEdgesOf, nextPointName, strokedOutlines } from './points.js';
+import { hiddenEdgesOf, nextPointName, pointOf, strokedOutlines } from './points.js';
 import { hiddenFlags } from './edges.js';
 
 /**
@@ -19,6 +19,15 @@ import { hiddenFlags } from './edges.js';
 
 /** A vertex of a copy: where it is, as a point of its own. @param {Vertex} v @returns {Vertex} */
 const own = ({ ref: _ref, follow: _follow, way: _way, ...v }) => v;
+
+/**
+ * A vertex of a copy as a point of its own that keeps following the bone it followed: a shared one, its point's.
+ * @param {Doc} doc @returns {(v: Vertex) => Vertex}
+ */
+const ownWithBone = (doc) => (v) => {
+  const bone = v.bone ?? (v.ref ? pointOf(doc, v.ref)?.vertex.bone : undefined);
+  return { ...own(v), ...(bone ? { bone } : {}) };
+};
 
 /**
  * The hidden edges of a copy: the same stretches of its own outline (its points at their ends named if they have no
@@ -66,13 +75,13 @@ export function copyOps(doc, parts, m, layer, names = []) {
     const matrix = typeof m === 'function' ? m(part) : m;
     Object.assign(props, matrix === IDENTITY ? {} : transformPart(drawn, matrix));
     // A copy does not share the original's points: its shared vertices stay where they are, as its own.
-    if (Array.isArray(props.vertices)) props.vertices = props.vertices.map(own);
+    if (Array.isArray(props.vertices)) props.vertices = props.vertices.map(ownWithBone(doc));
     // Names the core gave after the original (wing_l_3) take the copy's name (wing_r_3); names given by hand stay.
     const given = new RegExp(`^${part.id}_(\\d+)$`);
     if (Array.isArray(props.vertices)) {
       props.vertices = props.vertices.map((/** @type {Vertex} */ v) => (v.name && given.test(v.name) ? { ...v, name: v.name.replace(given, `${id}_$1`) } : v));
     }
-    if (Array.isArray(props.holes)) props.holes = props.holes.map((/** @type {Vertex[]} */ hole) => hole.map(own));
+    if (Array.isArray(props.holes)) props.holes = props.holes.map((/** @type {Vertex[]} */ hole) => hole.map(ownWithBone(doc)));
     if (hiddenEdgesOf(part).length) Object.assign(props, copiedEdges(part, id, /** @type {Vertex[]} */ (props.vertices)));
     ops.push({ op: 'create', type, id, parent: layer ?? parent, props });
   }
@@ -101,16 +110,28 @@ export function copyLayerOps(doc, layer, name) {
     if (!copy || point === undefined) return ref;
     return `${copy}.${point.replace(new RegExp(`^${part}_(\\d+)$`), `${copy}_$1`)}`;
   };
+  /** A vertex bound to a bone that is copied too, bound to its copy. @param {Vertex} v @returns {Vertex} */
+  const reboundVertex = (v) => (v.bone && ids.has(v.bone) ? { ...v, bone: /** @type {string} */ (ids.get(v.bone)) } : v);
+  /** A copied part's create, its bindings to the copied bones. @param {Operation} op @returns {Operation} */
+  const rebound = (op) => {
+    const props = { ...op.props };
+    if (typeof props.bone === 'string') props.bone = ids.get(props.bone) ?? props.bone;
+    if (Array.isArray(props.vertices)) props.vertices = props.vertices.map(reboundVertex);
+    if (Array.isArray(props.holes)) props.holes = props.holes.map((/** @type {Vertex[]} */ hole) => hole.map(reboundVertex));
+    return { ...op, props };
+  };
   /** @type {Operation[]} */
   const ops = [];
   for (const o of all) {
     const id = /** @type {string} */ (ids.get(o.id));
     const parent = o === layer ? o.parent : ids.get(/** @type {string} */ (o.parent));
     if (o.type === 'path') {
-      ops.push(...copyOps(doc, [o], IDENTITY, parent ?? undefined, [id]).ops);
+      ops.push(...copyOps(doc, [o], IDENTITY, parent ?? undefined, [id]).ops.map(rebound));
       continue;
     }
     const { id: _id, type, parent: _parent, ...props } = structuredClone(o);
+    // Bound to a bone that is copied too: to its copy.
+    if (typeof props.bone === 'string') props.bone = ids.get(props.bone) ?? props.bone;
     if (type === 'switch' && typeof props.active === 'string') props.active = ids.get(props.active) ?? null;
     if (props.pointGroups && typeof props.pointGroups === 'object') {
       props.pointGroups = Object.fromEntries(

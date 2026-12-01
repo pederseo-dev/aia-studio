@@ -8,6 +8,7 @@ import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
 import { measure } from '../../src/core/measure.js';
 import { variantOf } from '../../src/core/switches.js';
+import { takenBy } from '../../src/core/operations.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
@@ -23,7 +24,7 @@ export class AiaError extends Error {}
 /** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
 const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value
@@ -352,7 +353,7 @@ export function createContext({ store, schema }) {
     // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
     if (partId === layer) throw new AiaError(`the part cannot be called ${layer} like its layer (layers and parts share one set of ids): name it, for example, ${partId}_shape`);
     const taken = findObject(doc, partId);
-    if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
+    if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name`);
     const names = typeof args.flags.names === 'string' ? args.flags.names.split(',').map((n) => n.trim()) : [];
     if (names.length > vertices.length) throw new AiaError(`--names has ${names.length} names for ${vertices.length} points`);
     const shaped = vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));

@@ -464,7 +464,9 @@ export function settleOps(doc, ops, apply) {
       const meant = verticesOf(there ?? o)[i];
       const at = meant && Number.isFinite(meant.x) && Number.isFinite(meant.y) ? meant : pointOf(resolved, v.ref)?.vertex;
       unshared.add(`${o.id}:${i}`);
-      return ownVertex({ ...v, x: Number(at?.x ?? 0), y: Number(at?.y ?? 0) });
+      // It keeps following the bone its point followed (Bind Points).
+      const bone = pointOf(resolved, v.ref)?.vertex.bone;
+      return ownVertex({ ...v, x: Number(at?.x ?? 0), y: Number(at?.y ?? 0), ...(bone ? { bone } : {}) });
     });
     fix(o, { vertices });
   }

@@ -10,7 +10,7 @@ import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
-import { posedDoc } from '../../src/core/skeleton.js';
+import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
@@ -69,7 +69,7 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--turn bone=deg,…] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -80,6 +80,7 @@ export function outputCommands(ctx) {
         'region around those objects, with what is around them.\n' +
         '--only eye_l,pupil_l draws only those parts or layers (and what is inside them), framed around them.\n' +
         '--labels names each element at its center, marks the named points (labeled) and the shared ones (rings).\n' +
+        '--bones draws the bones over the drawing, as the editor shows them, each with its name and color.\n' +
         '--turn arm_l=30,neck=-10 turns those bones by those degrees from the setup (clockwise), to see how what is\n' +
         'bound to them follows; the document does not change.\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
@@ -115,6 +116,7 @@ export function outputCommands(ctx) {
         const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null, only, region });
         const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
         const labels = args.flags.labels === true ? labelMarks(document, unit, only) : '';
+        const bones = args.flags.bones === true ? boneMarks(document, unit) : '';
         const margin = step ? RULER * unit : 0;
         const view = { x: region.x - margin, y: region.y - margin, width: region.width + margin, height: region.height + margin };
         const outWidth = Math.round(width + (step ? RULER : 0));
@@ -124,8 +126,8 @@ export function outputCommands(ctx) {
           `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${view.x} ${view.y} ${view.width} ${view.height}">` +
           (step ? `<rect x="${view.x}" y="${view.y}" width="${view.width}" height="${view.height}" fill="#ececf0"/>` : '') +
           (step && !whole ? `<rect x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}" fill="#ffffff"/>` : '') +
-          `${inner}${grid}${labels}</svg>`;
-        const image = svgToPng(svg, outWidth, { text: !!labels || !!step });
+          `${inner}${grid}${bones}${labels}</svg>`;
+        const image = svgToPng(svg, outWidth, { text: !!labels || !!step || !!bones });
         const zoom = 1 / unit;
         const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
@@ -163,7 +165,7 @@ export function outputCommands(ctx) {
         const lines = measure(document, ids.length ? ids : undefined).map((m) => {
           const object = /** @type {DocObject} */ (findObject(resolvedDoc, m.id));
           const indent = ids.length ? '' : '  '.repeat(depth(object));
-          if (object.type === 'bone') return `${indent}${boneText(stored, object, turns)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})`;
+          if (object.type === 'bone') return `${indent}${boneText(document, object)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})`;
           const kind = object.type === 'path' ? kindOf(object) : object.type === 'skeleton' ? 'bone' : object.type;
           const what =
             kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${isTransformed(object) ? ', transformed: its parts’ vertices are in its own coordinates' : ''})`;
@@ -177,6 +179,35 @@ export function outputCommands(ctx) {
   };
 }
 
+
+/**
+ * The bones over the drawing (aia render --bones), as the editor draws them: a thin diamond from a round joint, each in
+ * its color (boneColor), with its name.
+ * @param {Doc} doc posed @param {number} unit artboard units per image px
+ */
+function boneMarks(doc, unit) {
+  /** @type {string[]} */
+  const marks = [];
+  /** @param {string} text */
+  const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  for (const layer of doc.objects) {
+    if (layer.type !== 'skeleton' || !isDrawn(doc, layer)) continue;
+    for (const { bone, joint, tip } of bonesOnArtboard(doc, layer)) {
+      const color = boneColor(doc, bone.id);
+      const dx = tip.x - joint.x;
+      const dy = tip.y - joint.y;
+      const long = Math.hypot(dx, dy) || 1;
+      const wide = Math.min(5 * unit, long * 0.2);
+      const at = Math.min(long * 0.2, 16 * unit);
+      /** @param {number} s */
+      const side = (s) => `${joint.x + (dx / long) * at - (dy / long) * wide * s},${joint.y + (dy / long) * at + (dx / long) * wide * s}`;
+      marks.push(`<polygon points="${joint.x},${joint.y} ${side(1)} ${tip.x},${tip.y} ${side(-1)}" fill="${color}" fill-opacity="0.45" stroke="${color}" stroke-width="${1.2 * unit}"/>`);
+      marks.push(`<circle cx="${joint.x}" cy="${joint.y}" r="${3 * unit}" fill="#ffffff" stroke="${color}" stroke-width="${1.2 * unit}"/>`);
+      marks.push(`<text x="${(joint.x + tip.x) / 2}" y="${(joint.y + tip.y) / 2 - 7 * unit}" font-family="Arial" font-size="${11 * unit}" fill="${color}" stroke="#ffffff" stroke-width="${3 * unit}" paint-order="stroke" text-anchor="middle">${escape(bone.id)}</text>`);
+    }
+  }
+  return marks.join('');
+}
 
 /** Pixels of the margin where the grid's numbers go. */
 const RULER = 34;

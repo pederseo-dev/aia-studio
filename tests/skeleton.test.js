@@ -14,7 +14,10 @@ import { applyOps } from '../src/core/operations.js';
 import { toSvg } from '../src/core/draw.js';
 import { measure } from '../src/core/measure.js';
 import { resolveDoc } from '../src/core/points.js';
-import { bindPointsOps, boneFromTo, boneOnArtboard, nearestBone, posedDoc } from '../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFromTo, boneOfPoint, boneOnArtboard, nearestBone, ownPointsOf, posedDoc, reparentOps } from '../src/core/skeleton.js';
+import { copyLayerOps } from '../src/core/copy.js';
+import { unweld, weld } from '../src/core/weld.js';
+import { holdsLayers, isLayer } from '../src/core/transform.js';
 import { worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
 
@@ -47,7 +50,8 @@ const near = (p) => ({ x: Math.round(p.x * 100) / 100 || 0, y: Math.round(p.y * 
 test('bones chain from their parent, in the bone layer’s coordinates', () => {
   const doc = arm();
   assert.deepEqual(boneOnArtboard(doc, find(doc, 'lower')), { joint: { x: 200, y: 100 }, tip: { x: 300, y: 100 } });
-  const turned = /** @type {any} */ (boneOnArtboard(doc, find(doc, 'lower'), { upper: 90 }));
+  const posedArm = posedDoc(doc, { upper: 90 });
+  const turned = /** @type {any} */ (boneOnArtboard(posedArm, find(posedArm, 'lower')));
   assert.deepEqual([near(turned.joint), near(turned.tip)], [{ x: 100, y: 200 }, { x: 100, y: 300 }]);
   // From where the joint and the tip go, back to x, y, rotation and length.
   assert.deepEqual(boneFromTo(doc, find(doc, 'body'), 'upper', { x: 100, y: 100 }, { x: 100, y: 150 }), { x: 100, y: 0, rotation: 90, length: 50 });
@@ -100,9 +104,84 @@ test('Bind Points binds the point a shared vertex shares, each to a bone or to i
   assert.equal(find(shared, 'sleeve').vertices[1].bone, 'lower', 'the owner’s vertex gets it');
   assert.deepEqual(find(shared, 'cuff').vertices[0], { ref: 'sleeve.elbow' }, 'the sharing vertex stays as it was stored');
   const near = bindPointsOps(resolveDoc(doc), [{ part: 'cuff', index: 1 }], { near: true });
-  assert.deepEqual([...(near.bones.get('cuff') ?? [])], ['lower']);
+  assert.deepEqual(near.chosen.map((c) => c.bone), ['lower']);
   const none = applyOps(schema, doc, bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: null }).ops).document;
   assert.equal(find(none, 'sleeve').vertices[0].bone, undefined);
+});
+
+test('isLayer and holdsLayers match the schema: the types that extend layer, and those that hold them', () => {
+  const layers = [...schema.values()].filter((t) => !t.abstract && t.properties.locked).map((t) => t.name);
+  for (const t of schema.values()) {
+    if (t.abstract || t.name === 'meta') continue;
+    assert.equal(isLayer({ id: 'x', type: t.name, parent: null }), layers.includes(t.name), t.name);
+    assert.equal(holdsLayers({ id: 'x', type: t.name, parent: null }), t.childTypes.some((c) => layers.includes(c)), t.name);
+  }
+  assert.equal(schema.get('bone')?.properties.length.default, 100, 'lengthOf takes the same default');
+});
+
+test('nested bone layers: the inner one’s bones go where the outer bone takes them; a posed layer keeps its pivot', () => {
+  const doc = arm([
+    { op: 'create', type: 'skeleton', id: 'inner', parent: 'body', props: { bone: 'lower' } },
+    { op: 'create', type: 'bone', id: 'finger', parent: 'inner', props: { x: 200, y: 100, length: 20 } },
+  ]);
+  const posed = posedDoc(doc, { lower: 90 });
+  const at = /** @type {any} */ (boneOnArtboard(posed, find(posed, 'finger')));
+  assert.deepEqual([near(at.joint), near(at.tip)], [{ x: 200, y: 200 }, { x: 200, y: 220 }]);
+  assert.equal(find(posed, 'lower').rotation, 90, 'the posed document has the bone turned');
+  // A transformed layer without an origin turns around the pivot it has in the setup.
+  const loose = { ...arm(), objects: arm().objects.map((/** @type {any} */ o) => (o.id === 'arm' ? { ...o, rotation: 30 } : o)) };
+  const still = apply(worldOf(posedDoc(loose, { lower: 45 }), 'arm'), { x: 0, y: 100 });
+  assert.deepEqual(near(still), near(apply(worldOf(loose, 'arm'), { x: 0, y: 100 })), 'an unbound point of it stays');
+});
+
+test('Reparent Bone keeps the bone where it is; a bone cannot hang from itself or from outside its bone layer', () => {
+  const doc = arm();
+  const root = applyOps(schema, doc, reparentOps(doc, 'lower', 'body')).document;
+  assert.equal(find(root, 'lower').parent, 'body');
+  assert.deepEqual(boneOnArtboard(root, find(root, 'lower')), boneOnArtboard(doc, find(doc, 'lower')));
+  const back = applyOps(schema, root, reparentOps(root, 'lower', 'upper')).document;
+  assert.deepEqual({ x: find(back, 'lower').x, y: find(back, 'lower').y ?? 0, r: find(back, 'lower').rotation ?? 0 }, { x: 100, y: 0, r: 0 });
+  assert.throws(() => reparentOps(doc, 'upper', 'lower'), /a bone cannot hang from itself or one of its children/);
+  assert.throws(() => reparentOps(doc, 'upper', 'arm'), /arm is not a bone of body/);
+});
+
+test('bind by proximity binds whole the pieces with nothing bound inside, and goes down into the others', () => {
+  const doc = arm([
+    { op: 'create', type: 'vector', id: 'shirt', parent: 'body' },
+    { op: 'create', type: 'path', id: 'cloth', parent: 'shirt', props: { vertices: [{ x: 10, y: 90 }, { x: 60, y: 90 }, { x: 60, y: 110 }] } },
+    { op: 'create', type: 'path', id: 'button', parent: 'arm', props: { vertices: [{ x: 230, y: 95 }, { x: 240, y: 95 }, { x: 240, y: 105 }] } },
+  ]);
+  const { chosen } = bindByProximityOps(resolveDoc(doc), find(doc, 'body'));
+  assert.deepEqual(chosen, [{ id: 'button', bone: 'lower' }, { id: 'shirt', bone: 'upper' }], 'arm has bound points: its unbound part goes alone; hand is bound already');
+});
+
+test('Bind Points reaches holes; a shared point follows its owner’s bone; welding and unwelding keep the bone', () => {
+  const ring = arm([
+    { op: 'create', type: 'path', id: 'ring', parent: 'arm', props: { vertices: [{ x: 150, y: 80 }, { x: 250, y: 80 }, { x: 250, y: 120 }, { x: 150, y: 120 }], holes: [[{ x: 190, y: 95 }, { x: 210, y: 95 }, { x: 210, y: 105 }]] } },
+  ]);
+  const own = ownPointsOf(ring, find(ring, 'ring'));
+  assert.equal(own.filter((p) => p.hole === 0).length, 3);
+  const bound = applyOps(schema, ring, bindPointsOps(resolveDoc(ring), own, { near: true }).ops).document;
+  assert.deepEqual(find(bound, 'ring').holes[0].map((/** @type {any} */ v) => v.bone), ['lower', 'lower', 'lower']);
+  // A shared point follows its owner's bone, whatever part asks.
+  const shared = arm([{ op: 'create', type: 'path', id: 'cuff', parent: 'arm', props: { closed: false, fill: null, vertices: [{ ref: 'sleeve.elbow' }, { x: 190, y: 104 }] } }]);
+  assert.equal(boneOfPoint(shared, find(shared, 'cuff'), find(shared, 'cuff').vertices[0]), 'upper');
+  // Unwelding it keeps the bone; joining two lines end to end keeps the bone of the point that stays.
+  const loose = applyOps(schema, shared, unweld(resolveDoc(shared), [{ part: 'cuff', index: 0 }])).document;
+  assert.equal(find(loose, 'cuff').vertices[0].bone, 'upper');
+  const two = arm([{ op: 'create', type: 'path', id: 'tail', parent: 'arm', props: { closed: false, fill: null, vertices: [{ x: 200, y: 100, bone: 'lower' }, { x: 260, y: 100 }] } }]);
+  const joined = weld(resolveDoc(two), { part: 'tail', index: 0 }, { part: 'sleeve', index: 2 }, { merge: true });
+  const after = applyOps(schema, two, joined.ops).document;
+  const keeper = find(after, joined.keep);
+  assert.ok(keeper.vertices.some((/** @type {any} */ v) => v.x === 200 && v.bone === 'lower'), 'the joined point still follows lower');
+});
+
+test('a copied bone layer binds its copies to the copied bones', () => {
+  const doc = arm();
+  const { ops, ids } = copyLayerOps(resolveDoc(doc), find(doc, 'body'));
+  const copied = applyOps(schema, doc, ops).document;
+  assert.equal(find(copied, /** @type {string} */ (ids.get('hand'))).bone, ids.get('lower'));
+  assert.deepEqual(find(copied, /** @type {string} */ (ids.get('sleeve'))).vertices.map((/** @type {any} */ v) => v.bone), ['upper_2', 'upper_2', 'lower_2']);
 });
 
 /** @type {string} */
@@ -130,6 +209,10 @@ test('deleting a bone binds what followed it to its parent bone; moving out of t
   assert.equal(find(back.document, 'hand').bone, 'lower');
   const out = await store.apply(id, [{ op: 'move', target: 'hand', parent: null }], { origin: 'user' });
   assert.equal(find(out.document, 'hand').bone, undefined);
+  // Renaming a bone and deleting it in the same batch mends as deleting it does.
+  const renamed = await store.apply(id, [{ op: 'rename', target: 'lower', id: 'fore' }, { op: 'delete', target: 'fore' }], { origin: 'ai' });
+  assert.equal(find(renamed.document, 'sleeve').vertices[2].bone, 'upper');
+  await store.undo(id, 'ai');
   // A bone that never was is refused, not mended.
   await assert.rejects(store.apply(id, [{ op: 'set', target: 'arm', props: { bone: 'shin' } }], { origin: 'ai' }), /not a bone of body/);
 });
@@ -143,7 +226,7 @@ test('aia bone makes bones (and the bone layer), aia bind binds, and render and 
   assert.match((await aia.run('bone puppet body same --from 5,5 --to 5,5')).text, /a bone needs a length/);
   await aia.run('rect puppet arm sleeve --box 200,190,100,20 --in body');
   await aia.run('rect puppet hand palm --box 290,290,20,20 --in body');
-  assert.match((await aia.run('bind puppet sleeve --near')).text, /^Bound each point to its nearest bone: sleeve: upper/);
+  assert.match((await aia.run('bind puppet sleeve --near')).text, /^Bound by proximity: sleeve: upper ← sleeve.0/);
   assert.match((await aia.run('bind puppet hand --bone lower')).text, /^Bound to lower: hand\. Try it: aia render puppet --turn lower=30/);
   assert.match((await aia.run('bind puppet upper --bone lower')).text, /upper is a bone/);
   assert.match((await aia.run('bind puppet hand')).text, /Say one of: --bone <bone>, --near or --none/);
@@ -157,4 +240,24 @@ test('aia bone makes bones (and the bone layer), aia bind binds, and render and 
   assert.match((await aia.run('render puppet --turn elbow=10')).text, /there is no bone "elbow"/);
   assert.match((await aia.run('bind puppet hand --none')).text, /^Unbound: hand\.$/);
   assert.match((await aia.run('guide start')).text, /skeleton a bone layer/);
+});
+
+test('aia bone makes an empty bone layer, moves and reparents a bone; bind --none unbinds points too; render --bones', async () => {
+  await aia.run('new puppet');
+  assert.match((await aia.run('bone puppet body')).text, /^Made the bone layer body\. Draw into it with --in body/);
+  assert.match((await aia.run('rect puppet arm sleeve --box 200,190,200,20 --in body')).text, /a new layer in body/);
+  await aia.run('bone puppet body upper --from 200,200 --to 300,200');
+  await aia.run('bone puppet body lower --parent upper --to 400,200');
+  assert.match((await aia.run('bone puppet body lower --to 300,300')).text, /^lower moved: joint 300,200 → tip 300,300 on the artboard\. It changes the setup/);
+  assert.match((await aia.run('bone puppet body lower --root')).text, /^lower is a root bone: joint 300,200 → tip 300,300/);
+  assert.match((await aia.run('bone puppet body lower --parent upper')).text, /^lower hangs from upper: joint 300,200/);
+  assert.match((await aia.run('bone puppet body upper --parent lower')).text, /cannot hang from itself or one of its children/);
+  assert.match((await aia.run('bone puppet body upper')).text, /already a bone: to change it, say --from/);
+  assert.match((await aia.run('bone puppet arm sleeve2 --to 1,1')).text, /arm is a vector layer, not a bone layer/);
+  await aia.run('bind puppet sleeve --near');
+  assert.match((await aia.run('bind puppet arm --none')).text, /^Unbound: arm \(and 4 points of their own\)\.$/);
+  assert.match((await aia.run('bind puppet body --near')).text, /^Bound by proximity: arm → upper/);
+  assert.ok((await aia.run('render puppet --bones --turn lower=30')).ok);
+  assert.match((await aia.run('bounds puppet upper --turn upper=90')).text, /upper: joint 200,200 → tip 200,300/);
+  assert.match((await aia.run('guide bones')).text, /Rig in this order/);
 });

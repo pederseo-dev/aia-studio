@@ -1,10 +1,13 @@
-// `aia` commands for bones and binding (decision 13 in docs/rebuild.md): make bones in a bone layer, and bind layers,
-// parts and points to them. Trying a binding (a test pose) is `render --turn` and `bounds --turn` (output.js).
+// `aia` commands for bones and binding (decision 13 in docs/rebuild.md), the editor's bone tools by command: make a
+// bone layer and bones (Add Bone), move and reparent them (Manipulate Bones, Reparent Bone), and bind layers, parts and
+// points to them (Bind Layer, Bind Points). Trying a binding (a test pose) is `render --turn` and `bounds --turn`, and
+// `render --bones` draws the bones (output.js).
 
-import { findObject } from '../../src/core/document.js';
-import { apply, verticesOf } from '../../src/core/geometry.js';
+import { findObject, subtree } from '../../src/core/document.js';
+import { apply, holesOf, verticesOf } from '../../src/core/geometry.js';
+import { takenBy } from '../../src/core/operations.js';
 import { pointsNamed } from '../../src/core/points.js';
-import { bindPointsOps, boneFromTo, boneFrames, boneLayerOf, boneOnArtboard, bonesOf } from '../../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps } from '../../src/core/skeleton.js';
 import { holdsLayers, isLayer } from '../../src/core/transform.js';
 import { AiaError, ok } from './common.js';
 
@@ -12,67 +15,129 @@ import { AiaError, ok } from './common.js';
  * @typedef {import('../../src/core/document.js').Doc} Doc
  * @typedef {import('../../src/core/document.js').DocObject} DocObject
  * @typedef {import('../../src/core/operations.js').Operation} Operation
+ * @typedef {import('../../src/core/geometry.js').Matrix} Matrix
  */
 
 /** @param {number} n */
 const round = (n) => Math.round(n * 10) / 10 || 0;
 
 /**
- * A bone on the artboard, for an answer: "upper: joint 100,100 → tip 200,100".
- * @param {Doc} doc @param {DocObject} bone @param {import('../../src/core/skeleton.js').Turns} [turns]
+ * A bone on the artboard, for an answer: "upper: joint 100,100 → tip 200,100" (take a posed document to have it posed).
+ * @param {Doc} doc @param {DocObject} bone
  */
-export function boneText(doc, bone, turns) {
-  const at = boneOnArtboard(doc, bone, turns);
+export function boneText(doc, bone) {
+  const at = boneOnArtboard(doc, bone);
   if (!at) return `${bone.id}: not in a bone layer`;
   return `${bone.id}: joint ${round(at.joint.x)},${round(at.joint.y)} → tip ${round(at.tip.x)},${round(at.tip.y)}`;
 }
 
+/** The bones of a bone layer, for a message. @param {Doc} doc @param {DocObject | undefined} layer */
+const bonesList = (doc, layer) => (layer?.type === 'skeleton' ? bonesOf(doc, layer).map((b) => b.id).join(', ') : '') || 'none yet';
+
 /** @param {ReturnType<typeof import('./common.js').createContext>} ctx */
 export function bonesCommands(ctx) {
   const { store, ORIGIN, need, pair, resolved } = ctx;
+
+  /**
+   * `aia bone` on a bone that is there: Reparent Bone (--parent, --root) without it moving, then Manipulate Bones in
+   * the setup (--from moves the joint, keeping its direction and length; --to moves the tip).
+   * @param {import('./common.js').Args} args @param {string} id @param {Doc} doc @param {DocObject} layer @param {DocObject} bone
+   */
+  const changeBone = async (args, id, doc, layer, bone) => {
+    if (args.flags.in !== undefined) throw new AiaError(`${bone.id} already is a bone: --in only says where a new bone layer goes`);
+    if (args.flags.parent !== undefined && args.flags.root !== undefined) throw new AiaError('Say --parent <bone> or --root, not both');
+    /** @type {Operation[]} */
+    const ops = [];
+    let parent = bone.parent && findObject(doc, bone.parent)?.type === 'bone' ? bone.parent : null;
+    const hangTo = args.flags.root ? layer.id : typeof args.flags.parent === 'string' ? args.flags.parent : undefined;
+    if (args.flags.parent === true) throw new AiaError('--parent names a bone');
+    if (hangTo !== undefined) {
+      try {
+        ops.push(...reparentOps(doc, bone.id, hangTo));
+      } catch (e) {
+        throw new AiaError(`${e.message} (bones of ${layer.id}: ${bonesList(doc, layer)})`);
+      }
+      parent = hangTo === layer.id ? null : hangTo;
+    }
+    const from = pair(args, 'from');
+    const to = pair(args, 'to');
+    if (from || to) {
+      const frame = /** @type {Matrix} */ (boneFrames(doc, layer).get(bone.id));
+      const joint = apply(frame, { x: 0, y: 0 });
+      const tip = apply(frame, { x: lengthOf(bone), y: 0 });
+      const newJoint = from ?? joint;
+      const newTip = to ?? { x: newJoint.x + tip.x - joint.x, y: newJoint.y + tip.y - joint.y };
+      try {
+        ops.push({ op: 'set', target: bone.id, props: boneFromTo(doc, layer, parent, newJoint, newTip) });
+      } catch (e) {
+        throw new AiaError(e.message);
+      }
+    }
+    if (!ops.length) {
+      if (hangTo !== undefined) return ok(`${bone.id} already hangs from ${hangTo}. ${boneText(doc, bone)}.`);
+      throw new AiaError(`${bone.id} is already a bone: to change it, say --from x,y (its joint), --to x,y (its tip), --parent <bone> or --root`);
+    }
+    const what = [hangTo !== undefined ? (parent ? `hangs from ${parent}` : 'is a root bone') : '', from || to ? 'moved' : ''].filter(Boolean).join(' and ');
+    const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `${bone.id} ${what}` });
+    return ok(`${bone.id} ${what}: ${boneText(after, /** @type {DocObject} */ (findObject(after, bone.id))).slice(bone.id.length + 2)} on the artboard. It changes the setup: what is bound to it does not move.`);
+  };
+
   return {
     bone: {
-      usage: 'aia bone <doc> <bone layer> <id> --to x,y [--from x,y] [--parent <bone>] [--in group|switch|bone layer]',
-      summary: 'Makes a bone in a bone layer (made if there is none), from its joint to its tip',
+      usage: 'aia bone <doc> <bone layer> [<bone> [--to x,y] [--from x,y] [--parent <bone> | --root] [--in group|switch|bone layer]]',
+      summary: 'Makes a bone layer, or a bone in it (from its joint to its tip); moves or reparents a bone that is there',
       details:
-        'A bone layer (Moho’s) holds the bones and the drawing they move; aia bind binds the drawing to them. --from is\n' +
-        'the joint, --to the tip, in the bone layer’s coordinates (the artboard’s, unless the bone layer is moved). A\n' +
-        'bone inside another (--parent) starts at its parent’s tip unless --from says where. A new bone layer goes on\n' +
-        'top of the root (--in: of a group, a switch or another bone layer). Bones are not drawn in renders; aia bounds\n' +
-        'lists them, and render --turn bone=degrees tries the binding without changing anything.\n' +
+        'A bone layer (Moho’s) holds the bones and the drawing they move; aia bind binds the drawing to them.\n' +
+        'With the bone layer alone, it makes it (on top of the root; --in: of a group, a switch or another bone layer),\n' +
+        'so the drawing can go in it with --in before there are bones.\n' +
+        'A new bone: --from is the joint, --to the tip, in the bone layer’s coordinates (the artboard’s, unless the bone\n' +
+        'layer is moved). Inside another bone (--parent) it starts at its parent’s tip unless --from says where.\n' +
+        'A bone that is there (Manipulate Bones, Reparent Bone): --from moves its joint (keeping direction and length),\n' +
+        '--to its tip; --parent <bone> hangs it from another bone of its bone layer and --root makes it a root bone,\n' +
+        'without it moving. Its child bones go with it. That changes the setup: what is bound does not move.\n' +
         'Name a bone after its joint (shoulder_l, elbow_l): layers, parts and bones share one set of ids.\n' +
-        'Example: aia bone puppet body shoulder_l --from 300,200 --to 300,280; aia bone puppet body elbow_l\n' +
-        '--parent shoulder_l --to 300,350',
+        'Bones are not drawn in renders unless asked (render --bones); aia bounds lists them; render --turn tries.\n' +
+        'Example: aia bone puppet body; aia bone puppet body shoulder_l --from 300,200 --to 300,280;\n' +
+        'aia bone puppet body elbow_l --parent shoulder_l --to 300,350',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const layerId = need(args, 1, 'the bone layer');
-        const boneId = need(args, 2, 'the new bone’s id');
+        const boneId = args.positional[2];
         const doc = (await store.get(id, ORIGIN)).document;
         const layer = findObject(doc, layerId);
-        if (layer && layer.type !== 'skeleton') throw new AiaError(`${layerId} is a ${layer.type === 'path' ? 'part' : `${layer.type} layer`}, not a bone layer: name a bone layer, or a new one`);
-        const taken = findObject(doc, boneId);
-        if (taken) throw new AiaError(`"${boneId}" is already taken (layers, parts and bones share one set of ids): pick another name`);
+        if (layer && layer.type !== 'skeleton') throw new AiaError(`${layerId} is ${takenBy(layer)}, not a bone layer: name a bone layer, or a new one`);
         const into = args.flags.in;
         if (into !== undefined) {
           if (layer) throw new AiaError(`${layerId} already is a bone layer: --in only says where a new one goes`);
           if (typeof into !== 'string' || !holdsLayers(findObject(doc, into))) throw new AiaError(`--in names a group, switch or bone layer, and ${id} has none called "${into}"`);
         }
+        /** @type {Operation[]} */
+        const ops = [];
+        if (!layer) ops.push({ op: 'create', type: 'skeleton', id: layerId, ...(typeof into === 'string' ? { parent: into } : {}) });
+        if (boneId === undefined) {
+          if (layer) return ok(`${layerId} is a bone layer; its bones: ${bonesList(doc, layer)}.`);
+          await store.apply(id, ops, { origin: ORIGIN, note: `Bone layer ${layerId}` });
+          return ok(`Made the bone layer ${layerId}. Draw into it with --in ${layerId} (aia rect ${id} <layer> <part> --box … --in ${layerId}), then add bones: aia bone ${id} ${layerId} <bone> --from x,y --to x,y.`);
+        }
+        const existing = findObject(doc, boneId);
+        if (existing?.type === 'bone') {
+          if (!layer || boneLayerOf(doc, existing)?.id !== layerId) throw new AiaError(`${boneId} is a bone of ${boneLayerOf(doc, existing)?.id}, not of ${layerId}`);
+          return changeBone(args, id, doc, layer, existing);
+        }
+        if (existing) throw new AiaError(`"${boneId}" is already ${takenBy(existing)} (layers, parts and bones share one set of ids): pick another name`);
+        if (args.flags.root !== undefined) throw new AiaError('--root is for a bone that is there; a new bone without --parent is a root bone');
         const parentId = typeof args.flags.parent === 'string' ? args.flags.parent : null;
         if (args.flags.parent !== undefined && parentId === null) throw new AiaError('--parent names a bone');
         const parent = parentId ? findObject(doc, parentId) : undefined;
         if (parentId && (parent?.type !== 'bone' || !layer || boneLayerOf(doc, parent)?.id !== layerId)) {
-          const bones = layer?.type === 'skeleton' ? bonesOf(doc, layer).map((b) => b.id) : [];
-          throw new AiaError(`${parentId} is not a bone of ${layerId} (its bones: ${bones.join(', ') || 'none yet'})`);
+          throw new AiaError(`${parentId} is not a bone of ${layerId} (its bones: ${bonesList(doc, layer)})`);
         }
         const to = pair(args, 'to');
         if (!to) throw new AiaError('Say where its tip goes: --to x,y (in the bone layer’s coordinates)');
         let from = pair(args, 'from');
-        if (!from && parent && layer) from = apply(/** @type {any} */ (boneFrames(doc, layer).get(parent.id)), { x: Number(parent.length ?? 100), y: 0 });
+        if (!from && parent && layer) from = apply(/** @type {Matrix} */ (boneFrames(doc, layer).get(parent.id)), { x: lengthOf(parent), y: 0 });
         if (!from) throw new AiaError('Say where its joint is: --from x,y (a bone inside another, --parent, starts at its tip)');
-        /** @type {Operation[]} */
-        const ops = [];
         const boneLayer = layer ?? { id: layerId, type: 'skeleton', parent: typeof into === 'string' ? into : null };
-        if (!layer) ops.push({ op: 'create', type: 'skeleton', id: layerId, ...(typeof into === 'string' ? { parent: into } : {}) });
         let props;
         try {
           props = boneFromTo(layer ? doc : { ...doc, objects: [...doc.objects, boneLayer] }, boneLayer, parentId, from, to);
@@ -94,11 +159,15 @@ export function bonesCommands(ctx) {
         'Layers and parts (Bind Layer) follow the bone rigidly, everything in them too: a hand, a head. Points\n' +
         '(part.point, part.index, layer.group; Bind Points) each follow their bone, so a line bends where its points\n' +
         'follow different bones: an elbow, a neck. A line bends only at its points: give it points where it bends\n' +
-        '(aia add-point) before binding them. --near binds each point of the parts named (or of the parts of a\n' +
-        'layer named) to the bone nearest to it. --none unbinds: a layer or part then follows the layer it is in, a\n' +
-        'point its part. Only bones of the bone layer the drawing is in. Nothing moves until a bone turns: try it with\n' +
-        'aia render <doc> --turn <bone>=30.\n' +
-        'Example: aia bind puppet hand_l --bone elbow_l; aia bind puppet sleeve_l --near',
+        '(aia add-point) before binding them.\n' +
+        '--near on a bone layer binds each piece that follows no bone to the bone nearest the center of its box, as\n' +
+        'large pieces as it can (Moho’s and v1’s «Bind all by proximity»). --near on a part or a vector layer binds\n' +
+        'each of their points (holes too) to the bone nearest to it; a point where two bones meet goes to the parent.\n' +
+        'The answer says which bone each point got.\n' +
+        '--none unbinds: a layer or part then follows the layer it is in, and its points (and those of the parts in it)\n' +
+        'lose their own bone too; a point then follows its part. Only bones of the bone layer the drawing is in.\n' +
+        'Nothing moves until a bone turns: try it with aia render <doc> --turn <bone>=30 --bones.\n' +
+        'Example: aia bind puppet hand_l --bone elbow_l; aia bind puppet sleeve_l --near; aia bind puppet body --near',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const names = args.positional.slice(1);
@@ -107,38 +176,46 @@ export function bonesCommands(ctx) {
         if (unknown.length) throw new AiaError(`aia bind has no --${unknown[0]} (only --bone, --near, --none)`);
         const chosen = ['bone', 'near', 'none'].filter((f) => args.flags[f] !== undefined);
         if (chosen.length !== 1) throw new AiaError('Say one of: --bone <bone>, --near or --none');
-        const bone = args.flags.bone === undefined ? null : String(args.flags.bone);
         if (args.flags.bone === true) throw new AiaError('--bone names a bone');
+        const bone = args.flags.bone === undefined ? null : String(args.flags.bone);
         const doc = await resolved(id);
-        /** @type {{ part: string, index: number }[]} the points to bind */
+        /** @type {import('../../src/core/skeleton.js').PointAt[]} the points to bind */
         const points = [];
         /** @type {Operation[]} */
         const ops = [];
         /** @type {string[]} */
         const done = [];
-        /** @type {string[]} the parts --near binds */
-        const nearParts = [];
         for (const name of names) {
           const object = name.includes('.') ? undefined : findObject(doc, name);
           if (!name.includes('.') && !object) throw new AiaError(`${id} has no object "${name}"`);
-          if (object && object.type === 'bone') throw new AiaError(`${name} is a bone: bind drawing to it (aia bind ${id} <layer or part> --bone ${name})`);
+          if (object?.type === 'bone') throw new AiaError(`${name} is a bone: bind drawing to it (aia bind ${id} <layer or part> --bone ${name})`);
+          if (object?.type === 'skeleton' && args.flags.near) {
+            const pieces = bindByProximityOps(doc, object);
+            if (!bonesOf(doc, object).length) throw new AiaError(`${name} has no bones yet: aia bone ${id} ${name} <bone> --from x,y --to x,y`);
+            ops.push(...pieces.ops);
+            done.push(pieces.chosen.length ? pieces.chosen.map((c) => `${c.id} → ${c.bone}`).join(', ') : `nothing in ${name} was left unbound`);
+            continue;
+          }
           const boneLayer = object ? boneLayerOf(doc, object) : undefined;
           if (object && !boneLayer) throw new AiaError(`${name} is not inside a bone layer: move it into one first (aia ops, move), then bind it`);
-          if (args.flags.near) {
-            const parts = object ? (object.type === 'path' ? [object] : doc.objects.filter((o) => o.type === 'path' && o.parent === object.id)) : [];
-            if (!object) throw new AiaError('--near takes parts or vector layers, not points: aia bind <doc> <part> --near');
-            if (!parts.length) throw new AiaError(`${name} has no parts to bind point by point (--near binds the points of parts)`);
-            const layer = /** @type {DocObject} */ (boneLayer);
-            if (!bonesOf(doc, layer).length) throw new AiaError(`${layer.id} has no bones yet: aia bone ${id} ${layer.id} <id> --from x,y --to x,y`);
-            for (const part of parts) {
-              verticesOf(part).forEach((v, index) => v.ref || points.push({ part: part.id, index }));
-              nearParts.push(part.id);
-            }
+          if (object && args.flags.near) {
+            if (object.type !== 'path' && object.type !== 'vector') throw new AiaError(`--near binds the points of a part or a vector layer, or the pieces of a bone layer; ${name} is ${takenBy(object)}`);
+            const own = ownPointsOf(doc, object);
+            if (!own.length) throw new AiaError(`${name} has no points of its own to bind`);
+            if (!bonesOf(doc, /** @type {DocObject} */ (boneLayer)).length) throw new AiaError(`${boneLayer?.id} has no bones yet: aia bone ${id} ${boneLayer?.id} <bone> --from x,y --to x,y`);
+            points.push(...own);
             continue;
           }
           if (object) {
             if (!isLayer(object) && object.type !== 'path') throw new AiaError(`${name} cannot be bound`);
             ops.push({ op: 'set', target: name, props: { bone } });
+            // Unbinding a piece unbinds its points too, so nothing in it follows a bone of its own.
+            if (args.flags.none) {
+              for (const o of subtree(doc, name)) {
+                if (o.type !== 'path') continue;
+                points.push(...ownPointsOf(doc, o).filter((p) => (p.hole === undefined ? verticesOf(o)[p.index] : holesOf(o)[p.hole][p.index])?.bone));
+              }
+            }
             done.push(name);
             continue;
           }
@@ -151,13 +228,33 @@ export function bonesCommands(ctx) {
         }
         const bound = bindPointsOps(doc, points, args.flags.near ? { near: true } : { bone });
         ops.push(...bound.ops);
-        for (const part of nearParts) done.push(`${part}: ${[...(bound.bones.get(part) ?? [])].join(', ')}`);
-        const what = args.flags.none ? 'Unbound' : args.flags.near ? 'Bound each point to its nearest bone' : `Bound to ${bone}`;
+        if (args.flags.near && bound.chosen.length) done.push(pointsByBone(doc, bound.chosen));
+        if (!ops.length) return ok('Nothing to change.');
+        const what = args.flags.none ? 'Unbound' : args.flags.near ? 'Bound by proximity' : `Bound to ${bone}`;
         await store.apply(id, ops, { origin: ORIGIN, note: `${what}: ${names.join(', ')}` });
-        return ok(`${what}: ${done.join(args.flags.near ? '; ' : ', ')}.${args.flags.none ? '' : ` Try it: aia render ${id} --turn ${args.flags.near ? '<bone>' : bone}=30.`}`);
+        const points_ = args.flags.none && bound.chosen.length ? ` (and ${bound.chosen.length} point${bound.chosen.length === 1 ? '' : 's'} of their own)` : '';
+        return ok(`${what}: ${done.join('; ')}${points_}.${args.flags.none ? '' : ` Try it: aia render ${id} --turn ${bone ?? '<bone>'}=30 --bones.`}`);
       },
     },
   };
+}
+
+/**
+ * Which bone each point got, by part and bone: "sleeve: upper ← sleeve.0, sleeve.elbow; lower ← sleeve.2".
+ * @param {Doc} doc @param {{ point: import('../../src/core/skeleton.js').PointAt, bone: string | null }[]} chosen
+ */
+function pointsByBone(doc, chosen) {
+  /** @type {Map<string, Map<string, string[]>>} */
+  const byPart = new Map();
+  for (const { point, bone } of chosen) {
+    const part = findObject(doc, point.part);
+    const v = part ? (point.hole === undefined ? verticesOf(part)[point.index] : holesOf(part)[point.hole]?.[point.index]) : undefined;
+    const name = point.hole === undefined ? `${point.part}.${v?.name ?? point.index}` : `${point.part} hole ${point.hole} point ${point.index}`;
+    const bones = byPart.get(point.part) ?? new Map();
+    bones.set(String(bone), [...(bones.get(String(bone)) ?? []), name]);
+    byPart.set(point.part, bones);
+  }
+  return [...byPart].map(([part, bones]) => `${part}: ${[...bones].map(([b, ps]) => `${b} ← ${ps.join(', ')}`).join('; ')}`).join('; ');
 }
 
 /**

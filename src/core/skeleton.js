@@ -6,13 +6,13 @@
 // (Bind Points), follows that bone by its delta: the matrix that takes the bone from where it is in the setup to
 // where it is now. In the setup every delta is the identity, so binding moves nothing. Until poses exist (part 6),
 // "now" is a test pose that is not saved: some bones turned by some degrees (`turns`), as the editor's Manipulate
-// Bones and `aia render --turn` give it. One rule for every side: drawing, measuring, the editor, `aia` and the
-// runtime ask posedDoc.
+// Bones with Try and `aia render --turn` give it. posedDoc gives the document in that pose (the bones turned, the
+// drawing following them), and everything reads it: drawing, measuring, the editor, `aia` and the runtime.
 
-import { findObject, subtree } from './document.js';
-import { apply, applyVector, holesOf, IDENTITY, multiply, rotate, round2, translate, verticesOf } from './geometry.js';
+import { childrenOf, findObject, subtree } from './document.js';
+import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, rotate, round2, translate, verticesOf } from './geometry.js';
 import { pointOf, storedVertex } from './points.js';
-import { BONE_DELTA, invert, isLayer, layerMatrix, worldOf } from './transform.js';
+import { BONE_DELTA, contentBounds, invert, isLayer, isTransformed, layerMatrix, pivotOf, worldOf } from './transform.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -20,8 +20,23 @@ import { BONE_DELTA, invert, isLayer, layerMatrix, worldOf } from './transform.j
  * @typedef {import('./geometry.js').Matrix} Matrix
  * @typedef {import('./geometry.js').Point} Point
  * @typedef {import('./geometry.js').Vertex} Vertex
+ * @typedef {import('./operations.js').Operation} Operation
  * @typedef {Record<string, number>} Turns degrees some bones turn from the setup, by bone id (a test pose)
+ * @typedef {{ part: string, index: number, hole?: number }} PointAt a vertex of a part: of its outline, or of hole `hole`
  */
+
+// One color per bone (as Rive's, and v1's), to see which points and which drawing follow which: the editor paints
+// bones and the points bound to them with it, and render --bones too.
+const BONE_COLORS = ['#ff6b6b', '#ffa94d', '#e9d94a', '#69db7c', '#3bc9db', '#5c9dff', '#b197fc', '#f783ac'];
+
+/** A bone's color, by its place among the document's bones. @param {Doc} doc @param {string} id */
+export function boneColor(doc, id) {
+  const i = doc.objects.filter((o) => o.type === 'bone').findIndex((b) => b.id === id);
+  return i < 0 ? '#9a98a8' : BONE_COLORS[i % BONE_COLORS.length];
+}
+
+/** A bone's length, with the schema's default (bone.json). @param {DocObject} bone */
+export const lengthOf = (bone) => Number(bone.length ?? 100);
 
 /**
  * The bone layer an object is in (the nearest one around it, not itself), or undefined.
@@ -54,33 +69,58 @@ export function boneFrames(doc, layer, turns = {}) {
 }
 
 /**
- * A bone's joint and tip on the artboard, as the setup has them (or with a test pose).
- * @param {Doc} doc @param {DocObject} bone @param {Turns} [turns]
+ * Every bone of a bone layer on the artboard, in tree order, with its joint and tip (take a posed document to have
+ * them posed).
+ * @param {Doc} doc @param {DocObject} layer
+ * @returns {{ bone: DocObject, joint: Point, tip: Point }[]}
+ */
+export function bonesOnArtboard(doc, layer) {
+  const world = worldOf(doc, layer.id);
+  const frames = boneFrames(doc, layer);
+  return bonesOf(doc, layer).map((bone) => {
+    const m = multiply(world, /** @type {Matrix} */ (frames.get(bone.id)));
+    return { bone, joint: apply(m, { x: 0, y: 0 }), tip: apply(m, { x: lengthOf(bone), y: 0 }) };
+  });
+}
+
+/**
+ * A bone's joint and tip on the artboard (take a posed document to have them posed).
+ * @param {Doc} doc @param {DocObject} bone
  * @returns {{ joint: Point, tip: Point } | null}
  */
-export function boneOnArtboard(doc, bone, turns) {
+export function boneOnArtboard(doc, bone) {
   const layer = boneLayerOf(doc, bone);
-  const frame = layer ? boneFrames(doc, layer, turns).get(bone.id) : undefined;
-  if (!layer || !frame) return null;
-  const m = multiply(worldOf(doc, layer.id), frame);
-  return { joint: apply(m, { x: 0, y: 0 }), tip: apply(m, { x: Number(bone.length ?? 100), y: 0 }) };
+  const placed = layer ? bonesOnArtboard(doc, layer).find((b) => b.bone.id === bone.id) : undefined;
+  return placed ? { joint: placed.joint, tip: placed.tip } : null;
 }
 
 /** Whether a test pose turns any bone. @param {Turns | undefined} turns */
 const turnsAny = (turns) => !!turns && Object.values(turns).some((t) => t !== 0);
 
 /**
- * The document as the bones turned by `turns` move it (a copy; the same document when nothing turns): the vertices
- * bound to a turned bone move in their layer, and the layers bound to one get a delta their matrix applies
- * (BONE_DELTA in transform.js). Shared points follow their owner's bone, their handles turning with it. Take it
- * before resolveDoc.
+ * The document in a test pose (a copy; the same document when nothing turns): the turned bones with their rotation,
+ * the vertices bound to a bone that moved moved in their layer, and the layers bound to one with a delta their matrix
+ * applies (BONE_DELTA in transform.js). Shared points follow their owner's bone, their handles turning with it. A
+ * transformed layer without an origin keeps the pivot it has in the setup. Take it before resolveDoc.
  * @param {Doc} doc @param {Turns} [turns]
  * @returns {Doc}
  */
 export function posedDoc(doc, turns) {
   if (!turnsAny(turns)) return doc;
-  const posed = { ...doc, objects: doc.objects.map((o) => ({ ...o })) };
-  for (const layer of doc.objects) if (layer.type === 'skeleton') poseBoneLayer(doc, posed, layer, /** @type {Turns} */ (turns));
+  const t = /** @type {Turns} */ (turns);
+  const posed = {
+    ...doc,
+    objects: doc.objects.map((o) => {
+      if (o.type === 'bone' && t[o.id]) return { ...o, rotation: round2(Number(o.rotation ?? 0) + t[o.id]) };
+      // Its pivot would follow its posed content otherwise.
+      if (isLayer(o) && isTransformed(o) && !originOf(o)) {
+        const p = pivotOf(doc, o);
+        return { ...o, originX: p.x, originY: p.y };
+      }
+      return { ...o };
+    }),
+  };
+  for (const layer of doc.objects) if (layer.type === 'skeleton') poseBoneLayer(doc, posed, layer, t);
   return posed;
 }
 
@@ -122,21 +162,43 @@ function poseBoneLayer(doc, posed, layer, turns) {
       const delta = deltaOf(bone);
       return delta ? multiply(invert(inPose), multiply(delta, inSetup)) : null;
     };
-    const ofPart = mapOf(o.bone);
     /** @param {Vertex} v @returns {Vertex} */
     const moved = (v) => {
       if (v.ref) {
-        // Where it is comes from its owner (resolveDoc); its handles turn with the owner's bone.
+        // Where it is comes from its owner (resolveDoc); its handles turn with the owner's bone. The owner is in the
+        // same layer, whose own bone the layer's delta already applies.
         const owner = pointOf(doc, v.ref);
-        const m = owner ? (mapOf(owner.vertex.bone) ?? mapOf(owner.part.bone)) : null;
+        const m = owner ? mapOf(pointBone(owner.part, owner.vertex)) : null;
         return m ? turnHandles(v, m) : v;
       }
-      const m = mapOf(v.bone) ?? ofPart;
+      const m = mapOf(pointBone(o, v));
       return m ? { ...turnHandles(v, m), ...apply(m, v) } : v;
     };
     copy.vertices = verticesOf(o).map(moved);
     if (holesOf(o).length) copy.holes = holesOf(o).map((hole) => hole.map(moved));
   }
+}
+
+/** The bone a vertex of its own follows within its layer: its own, or its part's (Bind Layer of the part). @param {DocObject} part @param {Vertex} v */
+const pointBone = (part, v) => (typeof v.bone === 'string' ? v.bone : typeof part.bone === 'string' ? part.bone : null);
+
+/**
+ * The bone a point follows: its own, its part's, or the nearest layer's on the way to its bone layer; a shared point
+ * follows its owner's. null when it follows none.
+ * @param {Doc} doc @param {DocObject} part @param {Vertex} v
+ * @returns {string | null}
+ */
+export function boneOfPoint(doc, part, v) {
+  if (v.ref) {
+    const owner = pointOf(doc, v.ref);
+    return owner ? boneOfPoint(doc, owner.part, owner.vertex) : null;
+  }
+  const own = pointBone(part, v);
+  if (own) return own;
+  for (let o = part.parent ? findObject(doc, part.parent) : undefined; o && o.type !== 'skeleton'; o = o.parent ? findObject(doc, o.parent) : undefined) {
+    if (typeof o.bone === 'string') return o.bone;
+  }
+  return null;
 }
 
 /** A vertex with its handles through a matrix. @param {Vertex} v @param {Matrix} m @returns {Vertex} */
@@ -193,16 +255,22 @@ export function renameBoneRefs(doc, from, to) {
 
 /**
  * The `set`s that mend what a batch left bound to a bone it took away: bound to that bone's nearest parent bone that
- * is still in its bone layer, or to none; and what the batch moved out of the bone layer of its bone, to none. A
- * bone id that was never a bone is not mended (a typo is refused).
- * @param {Doc} before @param {Doc} after
- * @returns {import('./operations.js').Operation[]}
+ * is still in its bone layer, or to none; and what the batch moved out of the bone layer of its bone, to none. A bone
+ * the batch renamed counts by its old id. A bone id that was never a bone is not mended (a typo is refused).
+ * @param {Doc} before @param {Doc} after @param {Operation[]} ops the batch
+ * @returns {Operation[]}
  */
-export function mendBones(before, after) {
+export function mendBones(before, after, ops) {
+  /** @type {Map<string, string>} each id the batch renamed to, back to the id it had before the batch */
+  const renamedFrom = new Map();
+  for (const op of ops) {
+    if (op.op !== 'rename' || typeof op.id !== 'string' || typeof op.target !== 'string') continue;
+    renamedFrom.set(op.id, renamedFrom.get(op.target) ?? op.target);
+  }
   /** What a binding becomes: the same, another bone, or null. @param {DocObject} o @param {string} bone */
   const mended = (o, bone) => {
     if (!bindingError(after, o, bone, '')) return bone;
-    const old = findObject(before, bone);
+    const old = findObject(before, renamedFrom.get(bone) ?? bone);
     if (old?.type !== 'bone') return bone;
     const layer = boneLayerOf(after, o);
     if (!layer || findObject(after, bone)) return null;
@@ -220,8 +288,8 @@ export function mendBones(before, after) {
     const { bone: _bone, ...rest } = v;
     return bone ? { ...rest, bone } : rest;
   };
-  /** @type {import('./operations.js').Operation[]} */
-  const ops = [];
+  /** @type {Operation[]} */
+  const mends = [];
   for (const o of after.objects) {
     /** @type {Record<string, unknown>} */
     const props = {};
@@ -233,9 +301,9 @@ export function mendBones(before, after) {
     if (vertices.some((v, i) => v !== verticesOf(o)[i])) props.vertices = vertices;
     const holes = holesOf(o).map((hole) => hole.map((v) => vertex(o, v)));
     if (holes.some((hole, h) => hole.some((v, i) => v !== holesOf(o)[h][i]))) props.holes = holes;
-    if (Object.keys(props).length) ops.push({ op: 'set', target: o.id, props });
+    if (Object.keys(props).length) mends.push({ op: 'set', target: o.id, props });
   }
-  return ops;
+  return mends;
 }
 
 /**
@@ -254,8 +322,37 @@ export function boneFromTo(doc, layer, parent, from, to) {
 }
 
 /**
+ * Reparent Bone: the ops that hang a bone from another bone of its bone layer, or make it a root bone (`parent` the
+ * bone layer itself), without it moving: its x, y and rotation are recomputed in the new parent's frame. Its child
+ * bones go with it.
+ * @param {Doc} doc @param {string} boneId @param {string} parentId a bone, or the bone layer
+ * @returns {Operation[]} none when it already hangs there
+ */
+export function reparentOps(doc, boneId, parentId) {
+  const bone = findObject(doc, boneId);
+  if (bone?.type !== 'bone') throw new Error(`${boneId} is not a bone`);
+  const layer = /** @type {DocObject} */ (boneLayerOf(doc, bone));
+  const parent = findObject(doc, parentId);
+  const toRoot = parent?.id === layer.id;
+  if (!toRoot && (parent?.type !== 'bone' || boneLayerOf(doc, parent)?.id !== layer.id)) {
+    throw new Error(`${parentId} is not a bone of ${layer.id} (a bone hangs from a bone of its own bone layer, or from the bone layer itself as a root)`);
+  }
+  if (parentId === boneId || subtree(doc, boneId).some((o) => o.id === parentId)) throw new Error(`${parentId} hangs from ${boneId}: a bone cannot hang from itself or one of its children`);
+  if (bone.parent === parentId) return [];
+  const frames = boneFrames(doc, layer);
+  const place = /** @type {Matrix} */ (frames.get(boneId));
+  const local = toRoot ? place : multiply(invert(/** @type {Matrix} */ (frames.get(parentId))), place);
+  const rotation = (Math.atan2(local[1], local[0]) * 180) / Math.PI;
+  return [
+    { op: 'move', target: boneId, parent: parentId },
+    { op: 'set', target: boneId, props: { x: round2(local[4]), y: round2(local[5]), rotation: round2(rotation) } },
+  ];
+}
+
+/**
  * The bone of a bone layer nearest to a place (in the bone layer's coordinates): the one whose stretch from joint
- * to tip passes closest. undefined when it has no bones.
+ * to tip passes closest; at a joint, where two bones meet, the parent (the one listed first). undefined when it has
+ * no bones.
  * @param {Doc} doc @param {DocObject} layer @param {Point} p
  */
 export function nearestBone(doc, layer, p) {
@@ -263,11 +360,10 @@ export function nearestBone(doc, layer, p) {
   let best;
   let distance = Infinity;
   for (const bone of bonesOf(doc, layer)) {
-    const frame = /** @type {Matrix} */ (frames.get(bone.id));
-    const local = apply(invert(frame), p);
-    const along = Math.max(0, Math.min(Number(bone.length ?? 100), local.x));
+    const local = apply(invert(/** @type {Matrix} */ (frames.get(bone.id))), p);
+    const along = Math.max(0, Math.min(lengthOf(bone), local.x));
     const d = Math.hypot(local.x - along, local.y);
-    if (d < distance - 1e-9) {
+    if (d < distance - 1e-6) {
       distance = d;
       best = bone;
     }
@@ -275,75 +371,119 @@ export function nearestBone(doc, layer, p) {
   return best;
 }
 
+/** From a layer's coordinates to its bone layer's, in the setup. @param {Doc} doc @param {DocObject} layer @param {DocObject} boneLayer */
+const inBoneLayer = (doc, layer, boneLayer) => multiply(invert(worldOf(doc, boneLayer.id)), worldOf(doc, layer.id));
+
 /**
- * From a layer's coordinates to its bone layer's, in the setup.
- * @param {Doc} doc @param {DocObject} layer @param {DocObject} boneLayer
+ * The points of their own (not shared from another part) of a part, or of every part of a vector layer: its outlines'
+ * and its holes'. What Bind Points binds "all of".
+ * @param {Doc} doc @param {DocObject} object
+ * @returns {PointAt[]}
  */
-export const inBoneLayer = (doc, layer, boneLayer) => multiply(invert(worldOf(doc, boneLayer.id)), worldOf(doc, layer.id));
-
-/** The bone a point follows: its own, or its part's, or the nearest layer's on the way to its bone layer; or null. @param {Doc} doc @param {DocObject} part @param {Vertex} v */
-export function boneOfPoint(doc, part, v) {
-  if (v.ref) {
-    const owner = pointOf(doc, v.ref);
-    return owner && owner.part !== part ? boneOfPoint(doc, owner.part, owner.vertex) : null;
-  }
-  if (typeof v.bone === 'string') return v.bone;
-  for (let o = /** @type {DocObject | undefined} */ (part); o && o.type !== 'skeleton'; o = o.parent ? findObject(doc, o.parent) : undefined) {
-    if (typeof o.bone === 'string') return o.bone;
-  }
-  return null;
+export function ownPointsOf(doc, object) {
+  const parts = object.type === 'path' ? [object] : childrenOf(doc, object.id).filter((o) => o.type === 'path');
+  return parts.flatMap((part) => [
+    ...verticesOf(part).flatMap((v, index) => (v.ref ? [] : [{ part: part.id, index }])),
+    ...holesOf(part).flatMap((hole, h) => hole.flatMap((v, index) => (v.ref ? [] : [{ part: part.id, index, hole: h }]))),
+  ]);
 }
-
 
 /**
  * Bind Points: the `set`s that bind some points to a bone (`bone`), to none (null), or each to the bone of its bone
  * layer nearest to it (`near`). A vertex that shares a point binds the point it shares (its owner's vertex).
  * @param {Doc} doc resolved (shared vertices have x, y)
- * @param {{ part: string, index: number }[]} points
+ * @param {PointAt[]} points
  * @param {{ bone: string | null } | { near: true }} how
- * @returns {{ ops: import('./operations.js').Operation[], bones: Map<string, Set<string>> }} bones: the bones each part's points got
+ * @returns {{ ops: Operation[], chosen: { point: PointAt, bone: string | null }[] }} chosen: what each point got
  */
 export function bindPointsOps(doc, points, how) {
-  /** @type {Map<string, Map<number, string | null>>} */
-  const chosen = new Map();
-  /** @type {Map<string, Set<string>>} */
-  const bones = new Map();
-  for (let { part: partId, index } of points) {
-    let part = findObject(doc, partId);
-    const v = part ? verticesOf(part)[index] : undefined;
+  /** @type {Map<string, Map<string, string | null>>} by part, then "hole:index" ("-1:3" for the outline's vertex 3) */
+  const byPart = new Map();
+  /** @type {{ point: PointAt, bone: string | null }[]} */
+  const chosen = [];
+  for (const point of points) {
+    let part = findObject(doc, point.part);
+    const list = part ? (point.hole === undefined ? verticesOf(part) : (holesOf(part)[point.hole] ?? [])) : [];
+    const v = list[point.index];
     if (!part || !v) continue;
+    /** @type {PointAt} */
+    let at = point;
     if (v.ref) {
       const owner = pointOf(doc, v.ref);
       if (!owner) continue;
       part = owner.part;
-      index = owner.index;
+      at = { part: owner.part.id, index: owner.index };
     }
     let bone = 'bone' in how ? how.bone : null;
     if ('near' in how) {
       const layer = boneLayerOf(doc, part);
       const holder = part.parent ? findObject(doc, part.parent) : undefined;
       if (!layer || !holder) continue;
-      const at = apply(inBoneLayer(doc, holder, layer), verticesOf(part)[index]);
-      bone = nearestBone(doc, layer, at)?.id ?? null;
+      const vertex = at.hole === undefined ? verticesOf(part)[at.index] : holesOf(part)[at.hole][at.index];
+      bone = nearestBone(doc, layer, apply(inBoneLayer(doc, holder, layer), vertex))?.id ?? null;
       if (!bone) continue;
     }
-    const forPart = chosen.get(part.id) ?? new Map();
-    forPart.set(index, bone);
-    chosen.set(part.id, forPart);
-    if (bone) bones.set(part.id, (bones.get(part.id) ?? new Set()).add(bone));
+    const forPart = byPart.get(part.id) ?? new Map();
+    forPart.set(`${at.hole ?? -1}:${at.index}`, bone);
+    byPart.set(part.id, forPart);
+    chosen.push({ point: at, bone });
   }
-  /** @type {import('./operations.js').Operation[]} */
+  /** @type {Operation[]} */
   const ops = [];
-  for (const [partId, forPart] of chosen) {
+  for (const [partId, forPart] of byPart) {
     const part = /** @type {DocObject} */ (findObject(doc, partId));
-    const vertices = verticesOf(part).map((v, i) => {
+    /** @param {Vertex} v @param {number} i @param {number} hole */
+    const bound = (v, i, hole) => {
       const stored = storedVertex(v);
-      if (!forPart.has(i)) return stored;
+      const key = `${hole}:${i}`;
+      if (!forPart.has(key)) return stored;
       const { bone: _old, ...rest } = stored;
-      const bone = forPart.get(i);
+      const bone = forPart.get(key);
       return bone ? { ...rest, bone } : rest;
-    });
-    ops.push({ op: 'set', target: partId, props: { vertices } });
+    };
+    /** @type {Record<string, unknown>} */
+    const props = { vertices: verticesOf(part).map((v, i) => bound(v, i, -1)) };
+    if ([...forPart.keys()].some((k) => !k.startsWith('-1:'))) props.holes = holesOf(part).map((hole, h) => hole.map((v, i) => bound(v, i, h)));
+    ops.push({ op: 'set', target: partId, props });
   }
-  return { ops, bones };
+  return { ops, chosen };
+}
+
+/**
+ * «Bind all by proximity» (Bind Layer): each piece of a bone layer that follows no bone goes to the bone nearest the
+ * center of its box, with pieces as large as possible: a layer with nothing bound inside goes whole; one with
+ * something bound inside goes down to what is inside it (its layers, or a vector layer's parts). The box and not the
+ * pivot, since a pivot tends to sit at the joint, right between two bones.
+ * @param {Doc} doc resolved @param {DocObject} layer the bone layer
+ * @returns {{ ops: Operation[], chosen: { id: string, bone: string }[] }}
+ */
+export function bindByProximityOps(doc, layer) {
+  /** @type {{ id: string, bone: string }[]} */
+  const chosen = [];
+  const back = invert(worldOf(doc, layer.id));
+  /** Whether anything in an object (it included) already follows a bone. @param {DocObject} o */
+  const bound = (o) =>
+    subtree(doc, o.id).some((x) => x.type !== 'bone' && (typeof x.bone === 'string' || [...verticesOf(x), ...holesOf(x).flat()].some((v) => typeof v.bone === 'string')));
+  /** The center of an object's box, in the bone layer's coordinates, or null when it draws nothing. @param {DocObject} o */
+  const centerOf = (o) => {
+    const box = isLayer(o) ? contentBounds(doc, o) : bounds([o]);
+    if (!box) return null;
+    const m = multiply(back, worldOf(doc, isLayer(o) ? o.id : /** @type {string} */ (o.parent)));
+    return apply(m, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  };
+  /** @param {DocObject} o */
+  const visit = (o) => {
+    if (o.type === 'bone') return;
+    // A bone layer inside follows a bone whole: what is in it follows its own bones.
+    if (!bound(o) || (o.type === 'skeleton' && typeof o.bone !== 'string')) {
+      const at = centerOf(o);
+      const bone = at ? nearestBone(doc, layer, at) : undefined;
+      if (bone) chosen.push({ id: o.id, bone: bone.id });
+      return;
+    }
+    if (typeof o.bone === 'string' || o.type === 'path') return;
+    for (const child of childrenOf(doc, o.id)) visit(child);
+  };
+  for (const child of childrenOf(doc, layer.id)) visit(child);
+  return { ops: chosen.map(({ id, bone }) => ({ op: 'set', target: id, props: { bone } })), chosen };
 }

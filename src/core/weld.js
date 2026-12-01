@@ -51,12 +51,14 @@ export const vertexOps = (changes) => [...changes].map(([id, vertices]) => ({ op
  */
 export function redirect(doc, layer, old, next, changes) {
   const edgeOps = next ? redirectEdges(doc, layer, old, next) : [];
+  // A vertex that stops sharing the point keeps following its bone (Bind Points).
+  const bone = pointOf(doc, old)?.vertex.bone;
   /** @param {Vertex} v @returns {Vertex} */
   const moved = (v) => {
     if (v.ref !== old) return v;
     if (next) return { ...v, ref: next };
     const { ref: _ref, ...own } = v;
-    return own;
+    return bone ? { ...own, bone } : own;
   };
   // Holes share points as outlines do (a shape around a line inside it).
   const holeOps = doc.objects.flatMap((o) =>
@@ -69,12 +71,7 @@ export function redirect(doc, layer, old, next, changes) {
     if (!vertices.some((v) => v.ref === old)) continue;
     changes.set(
       o.id,
-      vertices.map((v) => {
-        if (v.ref !== old) return v;
-        if (next) return { ...v, ref: next };
-        const { ref: _ref, ...own } = v;
-        return own;
-      }),
+      vertices.map(moved),
     );
   }
   const groups = /** @type {Record<string, string[]> | undefined} */ (findObject(doc, layer)?.groups);
@@ -215,7 +212,9 @@ export function unweld(doc, points) {
     const vertices = changes.get(part.id) ?? verticesOf(part);
     if (vertex.ref) {
       const { ref: _ref, follow: _follow, way: _way, ...own } = vertices[at.index];
-      changes.set(part.id, vertices.map((v, i) => (i === at.index ? own : v)));
+      // It keeps following the bone of the point it shared (Bind Points).
+      const bone = pointOf(doc, vertex.ref)?.vertex.bone;
+      changes.set(part.id, vertices.map((v, i) => (i === at.index ? (bone ? { ...own, bone } : own) : v)));
     } else if (vertex.name && isShared(doc, part, vertex)) groupOps.push(...redirect(doc, String(part.parent), `${part.id}.${vertex.name}`, null, changes));
   }
   if (!changes.size) throw new WeldError('none of these points is welded');

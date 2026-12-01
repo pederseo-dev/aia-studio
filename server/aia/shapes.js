@@ -11,7 +11,7 @@ import { partsAt } from '../../src/core/pick.js';
 import { crossingsOf, weldCrossingOps } from '../../src/core/crossings.js';
 import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps } from '../../src/core/transform.js';
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
-import { applyOps } from '../../src/core/operations.js';
+import { applyOps, takenBy } from '../../src/core/operations.js';
 import { AiaError, ok, placedText } from './common.js';
 import { variantOf } from '../../src/core/switches.js';
 
@@ -50,7 +50,7 @@ export function shapesCommands(ctx) {
     if (name !== undefined) {
       if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new AiaError(`--id "${name}" is not a name: lowercase letters, digits and _, starting with a letter`);
       const taken = findObject(doc, name);
-      if (taken) throw new AiaError(`"${name}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
+      if (taken) throw new AiaError(`"${name}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name`);
     }
     const { ops, id: copy, ids } = copyLayerOps(doc, layer, name);
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${layer.id}` });
@@ -134,7 +134,7 @@ export function shapesCommands(ctx) {
           for (const n of given) {
             if (!/^[a-z][a-z0-9_]*$/.test(n)) throw new AiaError(`--id "${n}" is not a name: lowercase letters, digits and _, starting with a letter`);
             const taken = findObject(doc, n);
-            if (taken) throw new AiaError(`"${n}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : `a ${taken.type} layer`} (layers and parts share one set of ids): pick another name`);
+            if (taken) throw new AiaError(`"${n}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name`);
           }
           if (new Set(given).size !== given.length) throw new AiaError('--id has the same name twice');
         }

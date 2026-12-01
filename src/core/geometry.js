@@ -62,6 +62,17 @@ export const applyVector = (m, v) => ({ x: m[0] * v.x + m[2] * v.y, y: m[1] * v.
 /** The name or the shared point of a vertex (what survives a transform, and what two welded vertices keep). @param {Vertex} v */
 const pointOnly = (v) => (v.ref ? { ref: v.ref } : v.name ? { name: v.name } : {});
 
+/**
+ * The bone a vertex merged from two keeps (Bind Points): the one that stays, else the other's; none on a shared one
+ * (it follows its point's).
+ * @param {Vertex} keep @param {Vertex} other
+ */
+const boneOf = (keep, other) => {
+  if (keep.ref) return {};
+  const bone = keep.bone ?? (other.ref ? undefined : other.bone);
+  return bone ? { bone } : {};
+};
+
 /** What a vertex keeps through a transform besides its place: its name or shared point, what it follows, its bone. @param {Vertex} v */
 const extrasOf = (v) => ({ ...pointOnly(v), ...(v.follow ? { follow: v.follow } : {}), ...(v.way ? { way: v.way } : {}), ...(v.bone ? { bone: v.bone } : {}) });
 
@@ -245,7 +256,7 @@ export function closeOutline(part, at) {
   const keep = at === 'start' ? first : last;
   const other = at === 'start' ? last : first;
   /** @type {Vertex} */
-  const merged = { ...pointOnly(keep.name || keep.ref ? keep : other), x: keep.x, y: keep.y, ...(last.in ? { in: last.in } : {}), ...(first.out ? { out: first.out } : {}) };
+  const merged = { ...pointOnly(keep.name || keep.ref ? keep : other), ...boneOf(keep, other), x: keep.x, y: keep.y, ...(last.in ? { in: last.in } : {}), ...(first.out ? { out: first.out } : {}) };
   return { vertices: [merged, ...vertices.slice(1, -1)].map(roundVertex), closed: true };
 }
 
@@ -261,7 +272,7 @@ export function joinOutlines(a, aEnd, b, bEnd) {
   const tail = first[first.length - 1];
   const head = second[0];
   /** @type {Vertex} */
-  const merged = { ...pointOnly(head.name || head.ref ? head : tail), x: head.x, y: head.y, ...(tail.in ? { in: tail.in } : {}), ...(head.out ? { out: head.out } : {}) };
+  const merged = { ...pointOnly(head.name || head.ref ? head : tail), ...boneOf(head, tail), x: head.x, y: head.y, ...(tail.in ? { in: tail.in } : {}), ...(head.out ? { out: head.out } : {}) };
   return [...first.slice(0, -1), merged, ...second.slice(1)].map(roundVertex);
 }
 

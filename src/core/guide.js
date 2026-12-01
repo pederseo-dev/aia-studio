@@ -184,31 +184,35 @@ pose (the setup): binding moves nothing until a bone turns. There are no poses o
 tries a binding without changing anything.
 
 Rig in this order:
-  1. Draw the character in pieces, one layer per piece that moves (head, torso, arm_upper_l, arm_lower_l, hand_l…),
-     named piece_side, overlapping a little where they meet, all inside one bone layer. A new layer goes inside it
-     with --in: aia rect puppet arm_upper_l sleeve_l --box 300,200,30,90 --in body
+  1. Make the bone layer, then draw the character in it, in pieces: one layer per piece that moves (head, torso,
+     arm_upper_l, arm_lower_l, hand_l…), named piece_side, overlapping a little where they meet.
+       aia bone puppet body                                  (an empty bone layer)
+       aia rect puppet arm_upper_l sleeve_l --box 300,200,30,90 --in body
   2. Make the bones from the root out, each joint where the piece turns (shoulder, elbow, wrist). Layers, parts and
      bones share one set of ids, so name a bone after its joint (spine, shoulder_l, elbow_l), not after its piece. A
      child bone starts at its parent's tip unless --from says otherwise:
        aia bone puppet body spine --from 400,420 --to 400,260
        aia bone puppet body shoulder_l --parent spine --from 370,270 --to 330,350
        aia bone puppet body elbow_l --parent shoulder_l --to 310,430
-     Places are in the bone layer's coordinates (the artboard's, unless it is moved). aia bounds lists each bone
-     with its joint and tip; check them against the drawing before binding.
+     Places are in the bone layer's coordinates (the artboard's, unless it is moved). Check them by eye with
+     aia render puppet --bones, and in numbers with aia bounds (each bone's joint and tip). Fix one in place:
+       aia bone puppet body elbow_l --from 312,352        (its joint; --to moves its tip)
+       aia bone puppet body elbow_l --parent spine        (hang it from another bone, without moving it; --root)
   3. Bind. A piece that does not bend follows one bone whole (Bind Layer):
        aia bind puppet hand_l --bone elbow_l              (a layer or a part)
+       aia bind puppet body --near                        (every unbound piece to the bone nearest its middle)
      A line that bends at a joint (a sleeve, a neck) follows bone by bone at its points (Bind Points). It bends only
      at its points: give it points at the joint first (aia add-point), then
-       aia bind puppet sleeve_l --near                     (each point to the bone nearest to it)
+       aia bind puppet sleeve_l --near                     (each point to the bone nearest to it; the answer lists them)
        aia bind puppet sleeve_l.4 sleeve_l.5 --bone elbow_l   (fix single points; --none unbinds)
-     A point that shares another one follows that one's bone: bind the owner.
+     A point right at a joint goes to the parent bone; a point that shares another one follows that one's bone.
   4. Try it, bone by bone, and look at the joints:
-       aia render puppet --turn elbow_l=60 --crop arm_upper_l,arm_lower_l
+       aia render puppet --turn elbow_l=60 --bones --crop arm_upper_l,arm_lower_l
      A piece that stays behind is not bound; a joint that pinches has a point bound to the wrong bone.
 
 What the store keeps right for you: renaming a bone renames what is bound to it; deleting a bone binds what
 followed it to its parent bone; moving a layer out of its bone layer unbinds it. Bones are not drawn in renders or
-exports; the person sees them in the editor (Transform Bone Z, Add Bone B, Manipulate Bones X).`,
+exports unless asked (render --bones); the person sees them in the editor, with Moho's bone tools.`,
   },
 };
 
