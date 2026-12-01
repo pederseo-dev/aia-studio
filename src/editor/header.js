@@ -22,6 +22,17 @@ export function setupDropdowns() {
       owner?.setAttribute('aria-expanded', String(show));
     }
   });
+  // A press on the canvas (a drag gives no click) and Esc close them too.
+  const closeAll = () => {
+    for (const menu of document.querySelectorAll('.menu:not([hidden])')) {
+      menu.setAttribute('hidden', '');
+      menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
+    }
+  };
+  document.getElementById('canvas-area')?.addEventListener('pointerdown', closeAll);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAll();
+  });
 }
 
 /** @param {HTMLDialogElement} dialog */
