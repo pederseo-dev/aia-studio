@@ -463,6 +463,16 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   - «Bind all by proximity» is in the bar of the bone tools.
   - Icons from v1: the classic bone, a folder with a bone for the bone layer, and each tool's small bone with its
     mark.
+- **The second AI test** (`docs/ai-tests/2026-12-01-bones-2.md`, a front-view puppet): the task was done with no
+  refusals, and the guide's order works. Fixed after it:
+  - A `set` of a binding to a bone of another bone layer (one inside it) was silently dropped by `mendBones`; now
+    what a batch binds itself is not mended, so it is refused, as a typo is.
+  - `aia bone … --from` says when a joint leaves its parent's tip and how to close the chain, and that points bound
+    by `--near` keep their bones.
+  - `aia bone … --delete`.
+  - `aia bind <bone layer> --none` unbinds everything in it.
+  - Menus close with Esc and with a press on the canvas.
+  - Still by `aia ops`: open lines (there is no `aia line`).
 
 ## Open topics
 

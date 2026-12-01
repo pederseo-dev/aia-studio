@@ -256,7 +256,8 @@ export function renameBoneRefs(doc, from, to) {
 /**
  * The `set`s that mend what a batch left bound to a bone it took away: bound to that bone's nearest parent bone that
  * is still in its bone layer, or to none; and what the batch moved out of the bone layer of its bone, to none. A bone
- * the batch renamed counts by its old id. A bone id that was never a bone is not mended (a typo is refused).
+ * the batch renamed counts by its old id. A bone id that was never a bone is not mended (a typo is refused), nor what
+ * the batch binds itself (a set of `bone`, or of a part's vertices or holes): a wrong bone there is refused.
  * @param {Doc} before @param {Doc} after @param {Operation[]} ops the batch
  * @returns {Operation[]}
  */
@@ -266,6 +267,16 @@ export function mendBones(before, after, ops) {
   for (const op of ops) {
     if (op.op !== 'rename' || typeof op.id !== 'string' || typeof op.target !== 'string') continue;
     renamedFrom.set(op.id, renamedFrom.get(op.target) ?? op.target);
+  }
+  // What the batch binds itself is not mended: a wrong bone there is refused (as a typo), not quietly dropped.
+  /** @type {Set<string>} */
+  const setBone = new Set();
+  /** @type {Set<string>} */
+  const setPoints = new Set();
+  for (const op of ops) {
+    if (op.op !== 'set' || !op.props || typeof op.props !== 'object') continue;
+    if ('bone' in op.props) setBone.add(String(op.target));
+    if ('vertices' in op.props || 'holes' in op.props) setPoints.add(String(op.target));
   }
   /** What a binding becomes: the same, another bone, or null. @param {DocObject} o @param {string} bone */
   const mended = (o, bone) => {
@@ -293,14 +304,16 @@ export function mendBones(before, after, ops) {
   for (const o of after.objects) {
     /** @type {Record<string, unknown>} */
     const props = {};
-    if (typeof o.bone === 'string') {
+    if (typeof o.bone === 'string' && !setBone.has(o.id)) {
       const bone = mended(o, o.bone);
       if (bone !== o.bone) props.bone = bone;
     }
-    const vertices = verticesOf(o).map((v) => vertex(o, v));
-    if (vertices.some((v, i) => v !== verticesOf(o)[i])) props.vertices = vertices;
-    const holes = holesOf(o).map((hole) => hole.map((v) => vertex(o, v)));
-    if (holes.some((hole, h) => hole.some((v, i) => v !== holesOf(o)[h][i]))) props.holes = holes;
+    if (!setPoints.has(o.id)) {
+      const vertices = verticesOf(o).map((v) => vertex(o, v));
+      if (vertices.some((v, i) => v !== verticesOf(o)[i])) props.vertices = vertices;
+      const holes = holesOf(o).map((hole) => hole.map((v) => vertex(o, v)));
+      if (holes.some((hole, h) => hole.some((v, i) => v !== holesOf(o)[h][i]))) props.holes = holes;
+    }
     if (Object.keys(props).length) mends.push({ op: 'set', target: o.id, props });
   }
   return mends;

@@ -260,4 +260,22 @@ test('aia bone makes an empty bone layer, moves and reparents a bone; bind --non
   assert.ok((await aia.run('render puppet --bones --turn lower=30')).ok);
   assert.match((await aia.run('bounds puppet upper --turn upper=90')).text, /upper: joint 200,200 → tip 200,300/);
   assert.match((await aia.run('guide bones')).text, /Rig in this order/);
+  // Moving a child's joint off its parent's tip says how to close the chain; --delete hands over what followed it.
+  assert.match((await aia.run('bone puppet body lower --from 310,200')).text, /Its joint left upper's tip \(300,200\): to keep the chain, aia bone puppet body upper --to 310,200\./);
+  assert.match((await aia.run('bind puppet body --none')).text, /^Unbound: everything in body/);
+  assert.match((await aia.run('bind puppet sleeve --bone lower')).text, /^Bound to lower/);
+  assert.match((await aia.run('bone puppet body lower --delete')).text, /^Deleted the bone lower\. What followed it follows upper now/);
+  assert.match((await aia.run('bind puppet body')).text, /Say one of/);
+});
+
+test('binding to a bone of a bone layer inside is refused, not dropped', async () => {
+  await aia.run('new puppet');
+  await aia.run('bone puppet body spine --from 400,400 --to 400,300');
+  await aia.run('bone puppet legs hip --from 400,400 --to 400,500 --in body');
+  await aia.run('rect puppet torso torso_box --box 380,300,40,100 --in body');
+  await aia.run('bind puppet torso --bone spine');
+  const wrong = await aia.run('bind puppet torso --bone hip');
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.text, /torso is bound to "hip", but that is not a bone of body \(its bones: spine\)/);
+  assert.match((await aia.run('show puppet torso')).text, /"bone":"spine"/);
 });

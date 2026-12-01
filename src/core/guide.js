@@ -197,7 +197,10 @@ Rig in this order:
      Places are in the bone layer's coordinates (the artboard's, unless it is moved). Check them by eye with
      aia render puppet --bones, and in numbers with aia bounds (each bone's joint and tip). Fix one in place:
        aia bone puppet body elbow_l --from 312,352        (its joint; --to moves its tip)
+       aia bone puppet body shoulder_l --to 312,352       (a child does not drag its parent: close the chain)
        aia bone puppet body elbow_l --parent spine        (hang it from another bone, without moving it; --root)
+       aia bone puppet body elbow_l --delete              (what followed it follows its parent bone)
+     Then bind again what was bound by --near near the joint you moved.
   3. Bind. A piece that does not bend follows one bone whole (Bind Layer):
        aia bind puppet hand_l --bone elbow_l              (a layer or a part)
        aia bind puppet body --near                        (every unbound piece to the bone nearest its middle)
