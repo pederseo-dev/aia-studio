@@ -558,7 +558,7 @@ export function renderInspector() {
     heading = 'Document';
   } else if (objects.every((o) => o.type === objects[0].type)) {
     targets = objects.map((o) => ({ id: o.id, values: o }));
-    heading = objects.length > 1 ? `${objects.length} parts` : objects[0].id;
+    heading = objects.length > 1 ? `${objects.length} ${objects[0].type === 'bone' ? 'bones' : 'parts'}` : objects[0].id;
   } else heading = `${objects.length} selected`;
   // One part: its element and its shapes, with what they are made of (so a change to any of them rebuilds).
   const single = objects.length === 1 && objects[0].type === 'path' && !state.editing ? objects[0] : null;

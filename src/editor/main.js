@@ -10,7 +10,7 @@ import { cancelPen, setupDrawTools } from './drawTools.js';
 import { clearPicks, createPicked, setupShapeTool } from './shapeTool.js';
 import { setupHideEdgeTool } from './hideEdgeTool.js';
 import { setupSelectShapeTool } from './selectShapeTool.js';
-import { bindPicked, resetPose, setupBoneTools } from './boneTools.js';
+import { bindPicked, bindPickedLayers, resetPose, setupBoneTools } from './boneTools.js';
 import { nudgeSelection, setupSelectTool } from './selectTool.js';
 import { deletePoints, nudgePoints, setupPointEdit, stopEditing } from './pointEdit.js';
 import { copy, cut, duplicate, paste } from './clipboard.js';
@@ -91,6 +91,8 @@ document.addEventListener('keydown', (event) => {
     // the shape of the picked points was made
   } else if (event.key === ' ' && state.tool === 'bindPoints' && state.document && state.selected && findObject(state.document, state.selected)?.type === 'bone') {
     bindPicked({ bone: state.selected });
+  } else if (event.key === 'Enter' && state.tool === 'bindLayer' && bindPickedLayers()) {
+    // the picked layers were bound to the picked bone
   } else if (event.key === 'Escape' && state.tool === 'manipulate' && resetPose()) {
     // the test pose was cleared
   } else if (event.key === 'Escape' && stopEditing()) {

@@ -450,13 +450,15 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   They replace steps 2 and 3's Transform Bone and Manipulate Bones (X). `src/editor/boneTools.js`:
   - **Add Bone (B):** it only creates. A drag on an empty place makes a bone in the picked bone or the bone layer in
     use (a new one if there is none); from the picked bone's tip it chains there. A click picks a bone.
-  - **Manipulate Bones (Z):** it only adjusts the setup. Dragging a bone turns it; the joint handle moves it; the
-    tip handle sets direction and length. **Try** (in its bar) turns bones in a test pose that is never saved
+  - **Manipulate Bones (Z):** it only adjusts the setup. Dragging a bone turns it (several picked bones, by Shift +
+    click or a box from an empty place, turn together); the joint handle moves it; the tip handle sets direction
+    and length. **Try** (in its bar) turns bones in a test pose that is never saved
     instead (`state.trying`, `state.turns`; Reset or Esc).
-  - **Reparent Bone:** a click picks (Shift adds). «Parent to …» hangs the picked bones from the last one picked;
-    «Clear parent» makes them roots. They do not move. The hierarchy shows while it is on.
+  - **Reparent Bone:** a click picks (Ctrl adds, a box picks several); Shift + click on another bone hangs the
+    picked ones from it. «Clear parent» makes them roots. They do not move. The hierarchy shows while it is on.
   - **Bind Layer (L):** click a bone, then the drawing or its row in Layers (another click unbinds; Alt: the layer it
-    is in). What the picked bone moves is outlined.
+    is in). Or the layers first: with no bone picked (or with Shift) a click picks layers, then a bone, and Enter
+    (or Bind) binds them all. What the picked bone moves is outlined; the picked layers, dashed.
   - **Bind Points (I):** on the vector layer picked last, its points shown in their bone's color. Pick them with a
     click or a box (Shift adds, Alt takes out), click a bone, then Bind (Space); Unbind and Nearest are there too. It
     replaces step 3's Points rows in the Inspector.

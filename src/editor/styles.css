@@ -417,8 +417,8 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas .overlay .bone.picked .bone-body { fill: color-mix(in srgb, var(--c) 75%, transparent); stroke: #fff; stroke-width: 2; }
 #canvas .overlay .bone.bound .bone-body { stroke: #fff; stroke-width: 2; }
 #canvas .overlay .bone.parent .bone-body, #canvas .overlay .bone.child .bone-body { stroke-dasharray: 4 2; stroke-width: 1.6; }
-#canvas .overlay .bone.new-parent .bone-body { stroke: var(--accent); stroke-width: 2.5; }
 #canvas .overlay .bone.faint { opacity: 0.4; }
+#canvas .overlay .bone-layer-pick { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
 #canvas .overlay .bone-union { stroke: #9a98a8; stroke-width: 1; stroke-dasharray: 2 3; }
 #canvas .overlay .bone-hierarchy { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 3; opacity: 0.8; }
 #canvas .overlay .bone-handle.chain { fill: var(--accent); }

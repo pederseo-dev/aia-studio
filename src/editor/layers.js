@@ -217,8 +217,8 @@ function row(object, depth) {
   if (object.type === 'switch') line.append(variantButton(object));
   line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
   line.addEventListener('click', (event) => {
-    // Bind Layer: a row binds its layer to the picked bone (or unbinds it), as a click on its drawing does.
-    if (state.tool === 'bindLayer' && state.document && findObject(state.document, state.selected ?? '')?.type === 'bone') return toggleBinding(object.id);
+    // Bind Layer: a row binds its layer to the picked bone (or unbinds it), or picks it, as a click on its drawing does.
+    if (state.tool === 'bindLayer' && isLayer(object) && state.document && boneLayerOf(state.document, object)) return toggleBinding(object.id, event.shiftKey);
     if (event.shiftKey || event.ctrlKey || event.metaKey) toggleSelect(object.id);
     else if (state.selection.length !== 1 || object.id !== state.selected) select(object.id);
   });
