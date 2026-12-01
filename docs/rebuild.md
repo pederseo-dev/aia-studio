@@ -451,8 +451,9 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   - **Add Bone (B):** it only creates. A drag on an empty place makes a bone in the picked bone or the bone layer in
     use (a new one if there is none); from the picked bone's tip it chains there. A click picks a bone.
   - **Manipulate Bones (Z):** it only adjusts the setup. Dragging a bone turns it (several picked bones, by Shift +
-    click or a box from an empty place, turn together); the joint handle moves it; the tip handle sets direction
-    and length. **Try** (in its bar) turns bones in a test pose that is never saved
+    click or a box from an empty place, turn together, each relative to its parent, so a picked child of a picked
+    bone turns twice on the artboard, as in Moho; in a mirrored bone layer they turn the other way, so all go the
+    way the pointer goes: `turnsTogether`); the joint handle moves it; the tip handle sets direction and length. **Try** (in its bar) turns bones in a test pose that is never saved
     instead (`state.trying`, `state.turns`; Reset or Esc).
   - **Reparent Bone:** a click picks (Ctrl adds, a box picks several); Shift + click on another bone hangs the
     picked ones from it. «Clear parent» makes them roots. They do not move. The hierarchy shows while it is on.
@@ -463,8 +464,8 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
     click or a box (Shift adds, Alt takes out), click a bone, then Bind (Space); Unbind and Nearest are there too. It
     replaces step 3's Points rows in the Inspector.
   - «Bind all by proximity» is in the bar of the bone tools.
-  - Icons from v1: the classic bone, a folder with a bone for the bone layer, and each tool's small bone with its
-    mark.
+  - Icons from v1: the classic bone and each tool's small bone with its mark. The bone layer has a skeleton icon
+    and new ones are named `skeleton_1`.
 - **The second AI test** (`docs/ai-tests/2026-12-01-bones-2.md`, a front-view puppet): the task was done with no
   refusals, and the guide's order works. Fixed after it:
   - A `set` of a binding to a bone of another bone layer (one inside it) was silently dropped by `mendBones`; now
@@ -475,6 +476,15 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   - `aia bind <bone layer> --none` unbinds everything in it.
   - Menus close with Esc and with a press on the canvas.
   - Still by `aia ops`: open lines (there is no `aia line`).
+- **The editor's audit** (after the five tools and their changes). Fixed:
+  - Unbinding a layer in Bind Layer unbinds its own points too, as `aia bind --none` does (`unbindOps` in the core,
+    used by both). Several bones reparent through `reparentManyOps`.
+  - What the bone tools picked (layers, the Bind Points layer and points, the test pose) is let go when another
+    document opens: ids repeat between documents.
+  - Locked bones and layers are left alone (reparenting, Clear parent, turning several, «Bind all by proximity»,
+    picking layers or a Bind Points layer, with a notice); Add Bone does not add to a hidden bone layer.
+  - A double click on a Layers row (renaming) with Bind Layer binds nothing.
+  - Binding what already follows that bone gives no history step (nor `aia bind`: «Nothing to change»).
 
 ## Open topics
 

@@ -21,7 +21,7 @@
 
 import { findObject, idFromName } from '../core/document.js';
 import { apply, holesOf, multiply, round2, verticesOf } from '../core/geometry.js';
-import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, posedDoc, reparentOps } from '../core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, posedDoc, reparentManyOps, turnsTogether, unbindOps } from '../core/skeleton.js';
 import { invert, isLayer, worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
@@ -128,6 +128,7 @@ function addDown(event, at) {
   }
   const active = activeBoneLayer(doc);
   if (active && isLocked(active.id)) return notify(`The layer "${active.id}" is locked`);
+  if (active && isHidden(active.id)) return notify(`The layer "${active.id}" is hidden: show it to add bones to it`);
   const parent = picked?.type === 'bone' && active && boneLayerOf(doc, picked)?.id === active.id ? picked.id : null;
   const start = chained && placedPick ? placedPick.tip : at;
   rubber = { from: start, to: start };
@@ -183,8 +184,10 @@ function manipulateDown(event, at) {
   // Shift + click adds a bone to the picked ones or takes it out.
   if (event.shiftKey && !handle) return selectMany(ids.includes(bone.id) ? ids.filter((id) => id !== bone.id) : [...ids, bone.id]);
   // Dragging one of several picked bones turns them all by the same angle; another bone is picked alone.
-  const turning = ids.includes(bone.id) && !handle ? [...ids.filter((id) => id !== bone.id), bone.id] : [bone.id];
+  const turning = ids.includes(bone.id) && !handle ? [...ids.filter((id) => id !== bone.id && !isLocked(id)), bone.id] : [bone.id];
   if (state.selected !== bone.id || turning.length !== ids.length) selectMany(turning);
+  /** How much each turning bone turns when the grabbed one turns by `delta`. @param {number} delta */
+  const deltas = (delta) => turnsTogether(doc, turning, bone.id, delta);
   const parent = parentBone(doc, bone);
   const toLayer = invert(worldOf(seen(doc), layer.id));
   // Angles in the bone layer's own coordinates, so a flipped bone layer turns the way the pointer goes.
@@ -197,8 +200,8 @@ function manipulateDown(event, at) {
     return drag(
       event,
       (p, e) => {
-        const delta = step(((angle(p) - from + 540) % 360) - 180, e.shiftKey);
-        state.turns = { ...state.turns, ...Object.fromEntries(turning.map((id) => [id, round2(before[id] + delta)])) };
+        const each = deltas(step(((angle(p) - from + 540) % 360) - 180, e.shiftKey));
+        state.turns = { ...state.turns, ...Object.fromEntries(turning.map((id) => [id, round2(before[id] + Number(each.get(id)))])) };
         render();
       },
       () => selectMany(turning),
@@ -217,8 +220,8 @@ function manipulateDown(event, at) {
         const turned = boneFromTo(doc, layer, parent, apply(toLayer, joint), apply(toLayer, p));
         changes = new Map([[bone.id, { rotation: e.shiftKey ? Math.round(turned.rotation / 15) * 15 : turned.rotation, length: turned.length }]]);
       } else {
-        const delta = step(((angle(p) - from + 540) % 360) - 180, e.shiftKey);
-        changes = new Map(turning.map((id) => [id, { rotation: round2(Number(findObject(doc, id)?.rotation ?? 0) + delta) }]));
+        const each = deltas(step(((angle(p) - from + 540) % 360) - 180, e.shiftKey));
+        changes = new Map(turning.map((id) => [id, { rotation: round2(Number(findObject(doc, id)?.rotation ?? 0) + Number(each.get(id))) }]));
       }
       const now = /** @type {Map<string, Record<string, number>>} */ (changes);
       showPreview({ ...doc, objects: doc.objects.map((o) => (now.has(o.id) ? { ...o, ...now.get(o.id) } : o)) });
@@ -312,18 +315,14 @@ function reparentDown(event, at) {
  * @param {Doc} doc @param {string[]} children @param {string} parentId
  */
 function parentTo(doc, children, parentId) {
+  const locked = children.find((id) => isLocked(id));
+  if (locked) return notify(`${locked} is in a locked layer`);
   const hanging = children.filter((id) => id !== parentId);
   if (!hanging.length) return notify('Reparent Bone: click the bone to hang first, then Shift + click its new parent');
   /** @type {import('../core/operations.js').Operation[]} */
-  const ops = [];
+  let ops;
   try {
-    let current = doc;
-    for (const id of hanging) {
-      const step = reparentOps(current, id, parentId);
-      ops.push(...step);
-      const props = step.find((op) => op.op === 'set')?.props;
-      if (props) current = { ...current, objects: current.objects.map((o) => (o.id === id ? { ...o, ...props, parent: parentId } : o)) };
-    }
+    ops = reparentManyOps(doc, hanging, parentId);
   } catch (e) {
     return notify(/** @type {Error} */ (e).message);
   }
@@ -331,10 +330,10 @@ function parentTo(doc, children, parentId) {
   run(ops, { select: hanging, note: `Parent ${hanging.join(', ')} to ${parentId}` });
 }
 
-/** What «Clear parent» would do: make the picked bones that hang from a bone root bones. @param {Doc} doc */
+/** What «Clear parent» would do: make the picked bones that hang from a bone (not locked) root bones. @param {Doc} doc */
 function clearPlan(doc) {
-  const loose = /** @type {DocObject[]} */ (pickedBones(doc)).filter((b) => parentBone(doc, b));
-  return { loose, ops: loose.flatMap((b) => reparentOps(doc, b.id, /** @type {DocObject} */ (boneLayerOf(doc, b)).id)) };
+  const loose = /** @type {DocObject[]} */ (pickedBones(doc)).filter((b) => parentBone(doc, b) && !isLocked(b.id));
+  return { loose, ops: reparentManyOps(doc, loose.map((b) => b.id), null) };
 }
 
 // ---------- Bind Layer (L) ----------
@@ -365,16 +364,22 @@ function bindProblem(doc, bone, id) {
  */
 export function toggleBinding(id, picking = false) {
   const doc = state.document;
-  if (!doc) return;
+  const object = doc ? findObject(doc, id) : undefined;
+  if (!doc || !object) return;
   const bone = boneToBind(doc);
   if (picking || !bone) {
-    layerPicks = layerPicks.includes(id) ? layerPicks.filter((x) => x !== id) : [...layerPicks, id];
+    if (layerPicks.includes(id)) layerPicks = layerPicks.filter((x) => x !== id);
+    else if (!boneLayerOf(doc, object)) return notify(`${id} is not in a bone layer: only drawing of a bone layer follows bones`);
+    else if (isLocked(id)) return notify(`The layer "${id}" is locked`);
+    else layerPicks = [...layerPicks, id];
     return refresh();
   }
   const problem = bindProblem(doc, bone, id);
   if (problem) return notify(problem);
-  const unbind = findObject(doc, id)?.bone === bone.id;
-  run([{ op: 'set', target: id, props: { bone: unbind ? null : bone.id } }], { select: bone.id, note: unbind ? `Unbind ${id}` : `Bind ${id} to ${bone.id}` });
+  if (object.bone !== bone.id) return void run([{ op: 'set', target: id, props: { bone: bone.id } }], { select: bone.id, note: `Bind ${id} to ${bone.id}` });
+  // Unbinding, as aia bind --none: the layer and the points of its own of the parts in it.
+  const unbound = unbindOps(doc, object);
+  run([...unbound.ops, ...bindPointsOps(doc, unbound.points, { bone: null }).ops], { select: bone.id, note: `Unbind ${id}` });
 }
 
 /** Binds the layers Bind Layer picked to the picked bone (Enter). @returns {boolean} whether there was something to bind */
@@ -391,8 +396,13 @@ export function bindPickedLayers() {
     notify(problems[0]);
     return true;
   }
-  const ids = layerPicks;
+  const ids = layerPicks.filter((id) => findObject(doc, id)?.bone !== bone.id);
   layerPicks = [];
+  if (!ids.length) {
+    notify(`They already follow ${bone.id}`);
+    refresh();
+    return true;
+  }
   run(
     ids.map((id) => ({ op: 'set', target: id, props: { bone: bone.id } })),
     { select: bone.id, note: `Bind ${ids.join(', ')} to ${bone.id}` },
@@ -468,7 +478,8 @@ export function bindPicked(how) {
   const { ops } = bindPointsOps(doc, keys.map(pointOfKey), how);
   const n = keys.length;
   const which = `${n} point${n === 1 ? '' : 's'} of ${layer.id}`;
-  if (ops.length) run(ops, { note: 'near' in how ? `Bind ${which} to their nearest bones` : how.bone ? `Bind ${which} to ${how.bone}` : `Unbind ${which}` });
+  if (!ops.length) return notify('Nothing to change: those points already follow that');
+  run(ops, { note: 'near' in how ? `Bind ${which} to their nearest bones` : how.bone ? `Bind ${which} to ${how.bone}` : `Unbind ${which}` });
 }
 
 /** @param {PointerEvent} event @param {Point} at */
@@ -490,6 +501,7 @@ function bindPointsDown(event, at) {
   const drawn = target ? findObject(doc, target.getAttribute('data-id') ?? '') : undefined;
   const drawnLayer = drawn?.type === 'path' ? findObject(doc, /** @type {string} */ (drawn.parent)) : undefined;
   const takeLayer = () => {
+    if (isLocked(/** @type {DocObject} */ (drawnLayer).id)) return notify(`The layer "${drawnLayer?.id}" is locked`);
     bindTarget = /** @type {DocObject} */ (drawnLayer).id;
     state.bindPicked = [];
     refresh();
@@ -536,7 +548,7 @@ function bindPointsDown(event, at) {
 /** Redraws what shows Bind Points' layer and picks: the overlay and the options bar. */
 const refresh = () => selectMany(state.selection);
 
-/** @type {{ from: Point, to: Point } | null} the box Bind Points is drawing */
+/** @type {{ from: Point, to: Point } | null} the box being drawn over points (Bind Points) or bones (Manipulate, Reparent) */
 let marquee = null;
 
 // ---------- The options bar ----------
@@ -605,7 +617,8 @@ function bindAllByProximity(id) {
   const doc = state.document;
   const layer = doc ? findObject(doc, id) : undefined;
   if (!doc || !layer) return;
-  const { ops, chosen } = bindByProximityOps(doc, layer);
+  if (isLocked(id)) return notify(`The layer "${id}" is locked`);
+  const { ops, chosen } = bindByProximityOps(doc, layer, isLocked);
   if (!ops.length) return notify(`Everything in ${id} already follows a bone`);
   run(ops, { note: `Bind ${chosen.length} piece${chosen.length === 1 ? '' : 's'} of ${id} by proximity` });
 }
@@ -715,8 +728,16 @@ export function setupBoneTools() {
   onToolDown('bindLayer', (event) => bindLayerDown(event, toDoc(event)));
   onToolDown('bindPoints', (event) => bindPointsDown(event, toDoc(event)));
   addPainter((overlay, doc) => paint(overlay, doc));
+  /** @type {string | null} the document the picks below were made in */
+  let pickedIn = null;
   onChange(() => {
     const doc = state.document;
+    // Another document: what was picked in the one before (by ids that may repeat here) is let go.
+    if (state.active !== pickedIn) {
+      pickedIn = state.active;
+      layerPicks = [];
+      bindTarget = null;
+    }
     if (!doc) return;
     // A test pose is for trying: a bone it turned that is gone is forgotten.
     if (Object.keys(state.turns).length) {

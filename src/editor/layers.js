@@ -24,6 +24,9 @@ const tree = /** @type {HTMLUListElement} */ (document.getElementById('tree'));
 const folded = new Set();
 /** @type {string | null} */
 let dragged = null;
+/** @type {ReturnType<typeof setTimeout> | undefined} a Bind Layer click on a row, waiting to see it is not a double click */
+let bindLater;
+const DOUBLE_CLICK = 250; // ms
 
 const taken = (/** @type {string} */ id) => !!state.document && (id === 'meta' || !!findObject(state.document, id));
 
@@ -218,7 +221,15 @@ function row(object, depth) {
   line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
   line.addEventListener('click', (event) => {
     // Bind Layer: a row binds its layer to the picked bone (or unbinds it), or picks it, as a click on its drawing does.
-    if (state.tool === 'bindLayer' && isLayer(object) && state.document && boneLayerOf(state.document, object)) return toggleBinding(object.id, event.shiftKey);
+    // It waits a moment: the clicks of a double click (renaming) bind nothing.
+    if (state.tool === 'bindLayer' && isLayer(object) && state.document && boneLayerOf(state.document, object)) {
+      clearTimeout(bindLater);
+      if (event.detail === 1) {
+        const picking = event.shiftKey;
+        bindLater = setTimeout(() => toggleBinding(object.id, picking), DOUBLE_CLICK);
+      }
+      return;
+    }
     if (event.shiftKey || event.ctrlKey || event.metaKey) toggleSelect(object.id);
     else if (state.selection.length !== 1 || object.id !== state.selected) select(object.id);
   });

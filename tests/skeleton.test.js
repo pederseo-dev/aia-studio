@@ -14,7 +14,7 @@ import { applyOps } from '../src/core/operations.js';
 import { toSvg } from '../src/core/draw.js';
 import { measure } from '../src/core/measure.js';
 import { resolveDoc } from '../src/core/points.js';
-import { bindByProximityOps, bindPointsOps, boneFromTo, boneOfPoint, boneOnArtboard, nearestBone, ownPointsOf, posedDoc, reparentOps } from '../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFromTo, boneOfPoint, boneOnArtboard, nearestBone, ownPointsOf, posedDoc, reparentManyOps, reparentOps, turnsTogether, unbindOps } from '../src/core/skeleton.js';
 import { copyLayerOps } from '../src/core/copy.js';
 import { unweld, weld } from '../src/core/weld.js';
 import { holdsLayers, isLayer } from '../src/core/transform.js';
@@ -274,8 +274,42 @@ test('binding to a bone of a bone layer inside is refused, not dropped', async (
   await aia.run('bone puppet legs hip --from 400,400 --to 400,500 --in body');
   await aia.run('rect puppet torso torso_box --box 380,300,40,100 --in body');
   await aia.run('bind puppet torso --bone spine');
+  assert.match((await aia.run('bind puppet torso --bone spine')).text, /^Nothing to change/);
   const wrong = await aia.run('bind puppet torso --bone hip');
   assert.equal(wrong.ok, false);
   assert.match(wrong.text, /torso is bound to "hip", but that is not a bone of body \(its bones: spine\)/);
   assert.match((await aia.run('show puppet torso')).text, /"bone":"spine"/);
+});
+
+test('several bones reparent at once, a bone with its child, none moving; the first that cannot stops them all', () => {
+  const doc = arm([{ op: 'create', type: 'bone', id: 'other', parent: 'body', props: { x: 0, y: 300, length: 50 } }]);
+  const before = ['upper', 'lower'].map((id) => boneOnArtboard(doc, find(doc, id)));
+  const hung = applyOps(schema, doc, reparentManyOps(doc, ['upper', 'lower'], 'other')).document;
+  assert.deepEqual([find(hung, 'upper').parent, find(hung, 'lower').parent], ['other', 'other']);
+  assert.deepEqual(['upper', 'lower'].map((id) => near(boneOnArtboard(hung, find(hung, id)).joint)), before.map((b) => near(b.joint)));
+  const roots = applyOps(schema, hung, reparentManyOps(hung, ['upper', 'lower'], null)).document;
+  assert.deepEqual([find(roots, 'upper').parent, find(roots, 'lower').parent], ['body', 'body']);
+  assert.throws(() => reparentManyOps(doc, ['other', 'upper'], 'lower'), /a bone cannot hang from itself or one of its children/);
+  assert.deepEqual(reparentManyOps(doc, ['lower'], 'upper'), [], 'already there: nothing');
+});
+
+test('bones turning together turn the other way in a mirrored bone layer', () => {
+  const doc = arm([
+    { op: 'create', type: 'skeleton', id: 'mirror', props: { scaleX: -1 } },
+    { op: 'create', type: 'bone', id: 'twin', parent: 'mirror', props: { length: 50 } },
+  ]);
+  assert.deepEqual([...turnsTogether(doc, ['upper', 'lower', 'twin'], 'upper', 30)], [['upper', 30], ['lower', 30], ['twin', -30]]);
+  assert.deepEqual([...turnsTogether(doc, ['upper', 'twin'], 'twin', 10)], [['upper', -10], ['twin', 10]]);
+});
+
+test('unbinding a piece unbinds its own points too (editor and aia alike); binding again what is bound gives no step', async () => {
+  const doc = arm([{ op: 'set', target: 'arm', props: { bone: 'upper' } }]);
+  const { ops, points } = unbindOps(resolveDoc(doc), find(doc, 'arm'));
+  assert.deepEqual(ops, [{ op: 'set', target: 'arm', props: { bone: null } }]);
+  assert.equal(points.length, 3, 'the sleeve’s three bound points');
+  const body = unbindOps(resolveDoc(doc), find(doc, 'body'));
+  assert.deepEqual(body.ops.map((o) => o.target).sort(), ['arm', 'hand']);
+  assert.deepEqual(bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: 'upper' }).ops, [], 'already bound there');
+  assert.equal(bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: 'lower' }).ops.length, 1);
+  assert.deepEqual(bindByProximityOps(resolveDoc(doc), find(doc, 'body'), (id) => id === 'arm' || id === 'hand').ops, [], 'what is skipped is left alone');
 });

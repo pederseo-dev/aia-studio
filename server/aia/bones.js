@@ -7,7 +7,7 @@ import { findObject, subtree } from '../../src/core/document.js';
 import { apply, holesOf, verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { pointsNamed } from '../../src/core/points.js';
-import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps } from '../../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps, unbindOps } from '../../src/core/skeleton.js';
 import { holdsLayers, isLayer } from '../../src/core/transform.js';
 import { AiaError, ok } from './common.js';
 
@@ -215,11 +215,9 @@ export function bonesCommands(ctx) {
           if (object?.type === 'bone') throw new AiaError(`${name} is a bone: bind drawing to it (aia bind ${id} <layer or part> --bone ${name})`);
           if (object?.type === 'skeleton' && args.flags.none) {
             // Everything in the bone layer (not in a bone layer inside it) stops following its bones.
-            for (const o of subtree(doc, name).slice(1)) {
-              if (o.type === 'bone' || boneLayerOf(doc, o)?.id !== name) continue;
-              if (typeof o.bone === 'string') ops.push({ op: 'set', target: o.id, props: { bone: null } });
-              if (o.type === 'path') points.push(...ownPointsOf(doc, o).filter((p) => (p.hole === undefined ? verticesOf(o)[p.index] : holesOf(o)[p.hole][p.index])?.bone));
-            }
+            const unbound = unbindOps(doc, object);
+            ops.push(...unbound.ops);
+            points.push(...unbound.points);
             done.push(`everything in ${name}`);
             continue;
           }
@@ -242,14 +240,12 @@ export function bonesCommands(ctx) {
           }
           if (object) {
             if (!isLayer(object) && object.type !== 'path') throw new AiaError(`${name} cannot be bound`);
-            ops.push({ op: 'set', target: name, props: { bone } });
-            // Unbinding a piece unbinds its points too, so nothing in it follows a bone of its own.
             if (args.flags.none) {
-              for (const o of subtree(doc, name)) {
-                if (o.type !== 'path') continue;
-                points.push(...ownPointsOf(doc, o).filter((p) => (p.hole === undefined ? verticesOf(o)[p.index] : holesOf(o)[p.hole][p.index])?.bone));
-              }
-            }
+              // Unbinding a piece unbinds its points too, so nothing in it follows a bone of its own.
+              const unbound = unbindOps(doc, object);
+              ops.push(...unbound.ops);
+              points.push(...unbound.points);
+            } else if (object.bone !== bone) ops.push({ op: 'set', target: name, props: { bone } });
             done.push(name);
             continue;
           }

@@ -363,6 +363,71 @@ export function reparentOps(doc, boneId, parentId) {
 }
 
 /**
+ * Reparent Bone for several bones at once: each hangs from `parentId`, or (null) becomes a root bone of its own bone
+ * layer, none of them moving. They go one after another, each from where the ones before left the document, so a
+ * bone and its child can go together. Throws on the first that cannot (none then changes).
+ * @param {Doc} doc @param {string[]} ids @param {string | null} parentId
+ * @returns {Operation[]}
+ */
+export function reparentManyOps(doc, ids, parentId) {
+  /** @type {Operation[]} */
+  const ops = [];
+  let current = doc;
+  for (const id of ids) {
+    const bone = findObject(current, id);
+    const target = parentId ?? (bone ? boneLayerOf(current, bone)?.id : undefined) ?? id;
+    const step = reparentOps(current, id, target);
+    ops.push(...step);
+    const props = step.find((op) => op.op === 'set')?.props;
+    if (props) current = { ...current, objects: current.objects.map((o) => (o.id === id ? { ...o, ...props, parent: target } : o)) };
+  }
+  return ops;
+}
+
+/**
+ * How much each of several bones turns when the one grabbed turns by `degrees` (Manipulate Bones with several picked):
+ * the same, but the other way round for a bone whose bone layer is mirrored and the grabbed one's is not (or the other
+ * way), so on the artboard they all turn the way the pointer goes. Each turns relative to its parent, so a picked
+ * child of a picked bone turns twice as much on the artboard (as in Moho).
+ * @param {Doc} doc @param {string[]} ids @param {string} grabbed @param {number} degrees
+ * @returns {Map<string, number>}
+ */
+export function turnsTogether(doc, ids, grabbed, degrees) {
+  /** @param {string} id */
+  const side = (id) => {
+    const bone = findObject(doc, id);
+    const layer = bone ? boneLayerOf(doc, bone) : undefined;
+    const m = layer ? worldOf(doc, layer.id) : IDENTITY;
+    return m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
+  };
+  const mine = side(grabbed);
+  return new Map(ids.map((id) => [id, degrees * side(id) * mine]));
+}
+
+/**
+ * Unbinding a piece (`aia bind --none`, and Bind Layer's second click): a layer or part stops following its bone, and
+ * the points of its own of the parts in it stop too, so nothing in it follows a bone of its own. On a bone layer,
+ * everything in it (not in a bone layer inside it). The points come back to be unbound together with others
+ * (bindPointsOps with bone null).
+ * @param {Doc} doc @param {DocObject} object
+ * @returns {{ ops: Operation[], points: PointAt[] }} ops: only for what is bound
+ */
+export function unbindOps(doc, object) {
+  /** @type {Operation[]} */
+  const ops = [];
+  /** @type {PointAt[]} */
+  const points = [];
+  const isSkeleton = object.type === 'skeleton';
+  for (const o of subtree(doc, object.id)) {
+    if (o.type === 'bone') continue;
+    if (isSkeleton && (o.id === object.id || boneLayerOf(doc, o)?.id !== object.id)) continue;
+    if (typeof o.bone === 'string' && (isSkeleton || o.id === object.id)) ops.push({ op: 'set', target: o.id, props: { bone: null } });
+    if (o.type === 'path') points.push(...ownPointsOf(doc, o).filter((p) => typeof (p.hole === undefined ? verticesOf(o)[p.index] : holesOf(o)[p.hole][p.index])?.bone === 'string'));
+  }
+  return { ops, points };
+}
+
+/**
  * The bone of a bone layer nearest to a place (in the bone layer's coordinates): the one whose stretch from joint
  * to tip passes closest; at a joint, where two bones meet, the parent (the one listed first). undefined when it has
  * no bones.
@@ -445,19 +510,22 @@ export function bindPointsOps(doc, points, how) {
   const ops = [];
   for (const [partId, forPart] of byPart) {
     const part = /** @type {DocObject} */ (findObject(doc, partId));
+    let changed = false;
     /** @param {Vertex} v @param {number} i @param {number} hole */
     const bound = (v, i, hole) => {
       const stored = storedVertex(v);
       const key = `${hole}:${i}`;
       if (!forPart.has(key)) return stored;
-      const { bone: _old, ...rest } = stored;
+      const { bone: old, ...rest } = stored;
       const bone = forPart.get(key);
+      if ((old ?? null) !== (bone ?? null)) changed = true;
       return bone ? { ...rest, bone } : rest;
     };
     /** @type {Record<string, unknown>} */
     const props = { vertices: verticesOf(part).map((v, i) => bound(v, i, -1)) };
     if ([...forPart.keys()].some((k) => !k.startsWith('-1:'))) props.holes = holesOf(part).map((hole, h) => hole.map((v, i) => bound(v, i, h)));
-    ops.push({ op: 'set', target: partId, props });
+    // A part whose points already follow those bones gives no step.
+    if (changed) ops.push({ op: 'set', target: partId, props });
   }
   return { ops, chosen };
 }
@@ -468,9 +536,10 @@ export function bindPointsOps(doc, points, how) {
  * something bound inside goes down to what is inside it (its layers, or a vector layer's parts). The box and not the
  * pivot, since a pivot tends to sit at the joint, right between two bones.
  * @param {Doc} doc resolved @param {DocObject} layer the bone layer
+ * @param {(id: string) => boolean} [skip] what to leave alone (the editor's locked layers)
  * @returns {{ ops: Operation[], chosen: { id: string, bone: string }[] }}
  */
-export function bindByProximityOps(doc, layer) {
+export function bindByProximityOps(doc, layer, skip = () => false) {
   /** @type {{ id: string, bone: string }[]} */
   const chosen = [];
   const back = invert(worldOf(doc, layer.id));
@@ -486,7 +555,7 @@ export function bindByProximityOps(doc, layer) {
   };
   /** @param {DocObject} o */
   const visit = (o) => {
-    if (o.type === 'bone') return;
+    if (o.type === 'bone' || skip(o.id)) return;
     // A bone layer inside follows a bone whole: what is in it follows its own bones.
     if (!bound(o) || (o.type === 'skeleton' && typeof o.bone !== 'string')) {
       const at = centerOf(o);

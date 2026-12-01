@@ -137,6 +137,11 @@ export function open(id) {
   return guarded(async () => {
     const result = await api.get(id);
     if (!state.tabs.some((t) => t.id === id)) state.tabs.push({ id, name: String(result.document.meta.name ?? id) });
+    // The test pose and the picked points belong to the document they were made in.
+    if (state.active !== id) {
+      state.turns = {};
+      state.bindPicked = [];
+    }
     state.active = id;
     setSelection([]);
     take(result);
