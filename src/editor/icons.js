@@ -7,6 +7,10 @@ const stroke = (body) =>
 // A bean, as v1's Fill and Stroke icons: the fill and stroke swatches draw it (colorSwatch.js).
 export const BEAN = 'M4 12.5c0-3.6 2.4-6 5.3-6 1.8 0 2.5 1.1 3.9 1.1s2.1-1.1 3.9-1.1c2.4 0 3.9 2.2 3.9 4.9 0 4.3-4.1 7.1-8.9 7.1-4.3 0-8.1-2.5-8.1-6z';
 
+// The bone, as v1's: a bar with two knobs at each end; and the shrunk one at the top left of the bone tools.
+const BONE = 'M8 10.2h8a2.4 2.4 0 1 1 3.2 1.8 2.4 2.4 0 1 1-3.2 1.8H8a2.4 2.4 0 1 1-3.2-1.8A2.4 2.4 0 1 1 8 10.2z';
+const SMALL_BONE = `<path transform="translate(9 9) scale(0.72) translate(-12 -12) rotate(-45 12 12)" stroke-width="2.1" d="${BONE}"/>`;
+
 export const ICONS = {
   menu: stroke('<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>'),
   add: stroke('<path d="M12 6v12M6 12h12"/>'),
@@ -17,12 +21,17 @@ export const ICONS = {
   vector: stroke('<path d="M5 18.5C7.5 9 16.5 9 19 18.5"/><path d="M6.5 11.5h11"/><circle cx="6.5" cy="11.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="11.5" r="1.2" fill="currentColor"/><rect x="3.3" y="17" width="3.4" height="3.4" fill="currentColor"/><rect x="17.3" y="17" width="3.4" height="3.4" fill="currentColor"/>'),
   // Switch: two arrows that trade places.
   switch: stroke('<path d="M4 8h13M14 4.5 17.5 8 14 11.5"/><path d="M20 16H7M10 12.5 6.5 16l3.5 3.5"/>'),
-  // A bone, as Moho draws it: a long thin diamond from a round joint.
-  bone: stroke('<path d="M5.5 18.5 8 12.5 19 5l-7.5 11z"/><circle cx="5.5" cy="18.5" r="1.8" fill="currentColor"/>'),
-  // Manipulate Bones: a bone and a curved arrow around its joint.
-  manipulate: stroke('<path d="M5 19 7 14.5 15.5 9 10 17z"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><path d="M13 4.5a8 8 0 0 1 6.5 6.5M19.5 11l.3-3.2M19.5 11l-3-.9"/>'),
-  // Add Bone: a bone and a plus.
-  addBone: stroke('<path d="M4.5 19.5 6.5 14.5 15 9l-5.5 8.5z"/><circle cx="4.5" cy="19.5" r="1.6" fill="currentColor"/><path d="M18 3.5v6M15 6.5h6"/>'),
+  // Classic diagonal bone (two knobs at each end), as v1's, so it is not confused with a brush.
+  bone: stroke(`<path transform="rotate(-45 12 12)" d="${BONE}"/>`),
+  // Folder with a bone: the bone layer.
+  skeleton: stroke('<path d="M3.5 7.5V18a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1h-8l-2-3h-5a1 1 0 0 0-1 1z"/><path d="M9 15.5l6-3"/><circle cx="8.2" cy="15.9" r="1.1"/><circle cx="15.8" cy="12.1" r="1.1"/>'),
+  // The bone tools: the same small bone at the top left and, at the bottom right, the mark of what each one does
+  // (+ add, a turn manipulate, a branch reparent, layers bind layer, points bind points).
+  addBone: stroke(`${SMALL_BONE}<path d="M17.5 14v7M14 17.5h7"/>`),
+  manipulate: stroke(`${SMALL_BONE}<path d="M20.5 15.2a3.6 3.6 0 1 0 .5 3.3"/><path d="M20.8 12.8v2.7h-2.7"/>`),
+  reparent: stroke(`${SMALL_BONE}<path d="M14 13.5v5a1.5 1.5 0 0 0 1.5 1.5H21"/><path d="m19 18 2 2-2 2"/>`),
+  bindLayer: stroke(`${SMALL_BONE}<path d="m13.5 16.5 4-2.2 4 2.2-4 2.2z"/><path d="m13.5 19.3 4 2.2 4-2.2"/>`),
+  bindPoints: stroke(`${SMALL_BONE}<path d="M14.5 20.5 17.5 15l3.5 4.5" stroke-width="1"/><circle cx="14.5" cy="20.5" r="1.4" fill="currentColor"/><circle cx="17.5" cy="15" r="1.4" fill="currentColor"/><circle cx="21" cy="19.5" r="1.4" fill="currentColor"/>`),
   image: stroke('<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-5 3.5 3.5 2.5-2.5 5 4.5"/>'),
   eye: stroke('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
   eyeOff: stroke('<path d="M4 4l16 16"/><path d="M9.6 6A10 10 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.6M6.3 7.6A17 17 0 0 0 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1"/>'),

@@ -23,7 +23,7 @@ import { addPoint, autoWeld, drawStyle, editPoints, shapeStyle, isDrawTool, penO
 import { canCreate, createPicked, pickedCount } from './shapeTool.js';
 import { colorSwatch } from './colorSwatch.js';
 import { isPart } from './schema.js';
-import { resetPose } from './boneTools.js';
+import { boneOptions } from './boneTools.js';
 
 const KINDS = /** @type {Record<string, string>} */ ({
   vector: 'Vector layer',
@@ -185,16 +185,23 @@ export function renderOptions() {
   const doc = state.document;
   const selection = doc ? state.selection.map((id) => findObject(doc, id)).filter((o) => !!o) : [];
   actions.replaceChildren();
-  if (state.tool === 'manipulate') {
-    const note = document.createElement('span');
-    note.className = 'faint';
-    note.textContent = 'Test pose: not saved';
-    actions.append(note, button('rotate', 'Reset', 'Put every bone back where the setup has it (Esc)', () => resetPose(), { disabled: !Object.keys(state.turns).length }));
+  const bones = boneOptions();
+  if (bones) {
+    if (bones.hint) {
+      const note = document.createElement('span');
+      note.className = 'faint bar-hint';
+      note.textContent = bones.hint;
+      note.title = bones.hint;
+      actions.append(note);
+    }
+    for (const a of bones.actions) {
+      actions.append(a.on === undefined ? button(a.icon, a.text, a.title, a.onClick, { disabled: a.disabled, main: a.main }) : toggle(a.icon, a.text, a.title, a.on, a.onClick));
+    }
   }
   if (selection.length !== 1) {
     showing = null;
     label.hidden = true;
-    kind.textContent = selection.length > 1 ? `${selection.length} parts` : '';
+    kind.textContent = selection.length > 1 ? `${selection.length} ${selection.every((o) => o.type === 'bone') ? 'bones' : 'parts'}` : '';
     return;
   }
   const [object] = selection;

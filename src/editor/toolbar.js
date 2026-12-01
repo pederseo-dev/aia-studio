@@ -17,9 +17,11 @@ export const TOOLS = {
   ellipse: { name: 'Ellipse', key: 'E', icon: 'ellipse', help: 'Drag on the canvas for an elliptical path; Shift for a circle' },
   shapeSelect: { name: 'Select Shape', key: 'Q', icon: 'selectShape', help: 'Shows what a click takes (an element whole, or a shape’s fill or stroke) and takes it; Alt+click goes down through what is under it. ↑ / ↓ raise or lower it in its layer (Shift: to the top or bottom)' },
   edge: { name: 'Hide Edge', key: 'H', icon: 'hideEdge', help: 'Click a stretch of a stroke to hide it, without touching the fill (Moho’s Hide Edge), or drag from anywhere across several; click a hidden one, shown dashed, to show it again (a drag that first crosses a hidden one shows them). Works on elements and on the strokes of shapes; Alt: the stroke under the topmost one (a shape’s stroke under its line)' },
-  bone: { name: 'Transform Bone', key: 'Z', icon: 'bone', help: 'Click a bone to pick it; drag it to move its joint, drag the tip of the picked one to turn it and change its length (Shift: 15° steps). Its child bones go with it. It changes the setup: what is bound does not move' },
-  manipulate: { name: 'Manipulate Bones', key: 'X', icon: 'manipulate', help: 'Drag a bone to turn it and see how what is bound follows: a test pose, never saved (the setup does not change). Reset or Esc puts the bones back' },
-  addBone: { name: 'Add Bone', key: 'B', icon: 'addBone', help: 'Drag from the joint to the tip. It goes into the bone layer in use (a new one if there is none), inside the picked bone if there is one, and is picked: the next drag chains on' },
+  addBone: { name: 'Add Bone', key: 'B', icon: 'addBone', help: 'Drag on an empty place to add a bone: inside the picked bone, or a root bone of the bone layer in use (a new one if there is none). Drag from the tip of the picked bone to chain one there. Click a bone to pick it' },
+  manipulate: { name: 'Manipulate Bones', key: 'Z', icon: 'manipulate', help: 'Drag a bone to turn it; drag its joint to move it, its tip for direction and length (Shift: 15° steps). It adjusts the setup: what is bound stays. With Try on, dragging turns bones in a test pose that is never saved, to see what is bound follow (Esc puts them back)' },
+  reparent: { name: 'Reparent Bone', key: '', icon: 'reparent', help: 'Click the child bones (Shift: add), then the new parent last; «Parent to…» hangs them from it and «Clear parent» makes them root bones, without moving them. The hierarchy shows while it is on' },
+  bindLayer: { name: 'Bind Layer', key: 'L', icon: 'bindLayer', help: 'Click a bone, then the drawing (or its row in Layers): its layer follows the bone whole; click again to unbind. Alt: the layer it is in' },
+  bindPoints: { name: 'Bind Points', key: 'I', icon: 'bindPoints', help: 'Pick a vector layer of a bone layer; its points show in the color of their bone. Pick points (click, Shift, a box; Alt takes out), click a bone, and Bind (Space). Nearest binds each to its nearest bone' },
   shape: { name: 'Create Shape', key: 'F', icon: 'bean', help: 'Pick the points around a shape (click, a box, or a click inside a gap; Shift adds or takes out, also dragging over points); a checkerboard shows when they close it, and Create shape (Enter) makes it. A click on a ring welds two crossing lines there. Esc clears the picks' },
 };
 
@@ -28,7 +30,7 @@ const GROUPS = [
   { id: 'transform', name: 'Transform', tools: ['select', 'move', 'scale', 'rotate'] },
   { id: 'draw', name: 'Draw', tools: ['pen', 'rect', 'ellipse'] },
   { id: 'shape', name: 'Create Shape', tools: ['shape', 'shapeSelect', 'edge'] },
-  { id: 'bones', name: 'Bones', tools: ['bone', 'addBone', 'manipulate'] },
+  { id: 'bones', name: 'Bones', tools: ['addBone', 'manipulate', 'reparent', 'bindLayer', 'bindPoints'] },
 ];
 
 /** @type {Record<string, Tool>} the tool each group shows (the last one used in it) */
@@ -37,7 +39,7 @@ const current = Object.fromEntries(GROUPS.map((g) => [g.id, g.tools[0]]));
 const bar = /** @type {HTMLElement} */ (document.getElementById('tools'));
 
 /** @param {Tool} tool */
-const tip = (tool) => `${TOOLS[tool].name} (${TOOLS[tool].key}): ${TOOLS[tool].help}`;
+const tip = (tool) => `${TOOLS[tool].name}${TOOLS[tool].key ? ` (${TOOLS[tool].key})` : ''}: ${TOOLS[tool].help}`;
 
 export function setupToolbar() {
   for (const group of GROUPS) {
@@ -67,7 +69,7 @@ export function setupToolbar() {
         item.type = 'button';
         item.setAttribute('role', 'menuitem');
         item.title = TOOLS[tool].help;
-        item.innerHTML = `<span class="with-icon">${icon(TOOLS[tool].icon)}${TOOLS[tool].name}</span><kbd>${TOOLS[tool].key}</kbd>`;
+        item.innerHTML = `<span class="with-icon">${icon(TOOLS[tool].icon)}${TOOLS[tool].name}</span>${TOOLS[tool].key ? `<kbd>${TOOLS[tool].key}</kbd>` : ''}`;
         item.addEventListener('click', () => setTool(tool));
         menu.append(item);
       }

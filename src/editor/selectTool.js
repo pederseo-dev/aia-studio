@@ -18,6 +18,7 @@ import {
   contentBounds,
   decompose,
   invert,
+  isLayer,
   isTransformed,
   layerMatrix,
   mapBox,
@@ -59,7 +60,7 @@ const HANDLES = /** @type {const} */ ({
 /** @param {Box} b @param {number} hx @param {number} hy */
 const onFrame = (b, hx, hy) => ({ x: b.x + ((hx + 1) / 2) * b.width, y: b.y + ((hy + 1) / 2) * b.height });
 
-const isLayerType = (/** @type {string | undefined} */ type) => type === 'vector' || type === 'image' || type === 'group' || type === 'switch' || type === 'skeleton';
+const isLayerType = (/** @type {string | undefined} */ type) => isLayer({ id: '', type: type ?? '', parent: null });
 
 /**
  * What the tools transform: the selected layer (its own transform), or the picked parts.

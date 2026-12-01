@@ -10,7 +10,7 @@ import { isDrawn, variantsHolding } from '../core/switches.js';
  * @typedef {import('../core/document.js').Doc} Doc
  * @typedef {import('../core/operations.js').Operation} Operation
  * @typedef {{ id: string, name: string }} Tab
- * @typedef {'select' | 'move' | 'scale' | 'rotate' | 'pen' | 'rect' | 'ellipse' | 'shape' | 'edge' | 'shapeSelect' | 'bone' | 'addBone' | 'manipulate'} Tool
+ * @typedef {'select' | 'move' | 'scale' | 'rotate' | 'pen' | 'rect' | 'ellipse' | 'shape' | 'edge' | 'shapeSelect' | 'addBone' | 'manipulate' | 'reparent' | 'bindLayer' | 'bindPoints'} Tool
  */
 
 const TABS_KEY = 'aia.tabs';
@@ -38,8 +38,12 @@ export const state = {
   points: [],
   /** @type {string} the last message for the person (an error or what happened) */
   notice: '',
-  /** @type {Record<string, number>} Manipulate Bones' test pose: degrees some bones turn from the setup (never saved) */
+  /** @type {boolean} Manipulate Bones' Try: dragging turns bones in a test pose instead of adjusting the setup */
+  trying: false,
+  /** @type {Record<string, number>} the test pose: degrees some bones turn from the setup (never saved) */
   turns: {},
+  /** @type {string[]} the points Bind Points picked, as "part:index" (or "part:index:hole") */
+  bindPicked: [],
 };
 
 /** @type {Set<() => void>} */
@@ -248,6 +252,9 @@ export function pickPoints(keys, main) {
   if (main) setSelection([main]);
   changed();
 }
+
+/** The test pose the canvas shows: while Manipulate Bones tries, else none (the setup). */
+export const testPose = () => (state.tool === 'manipulate' && state.trying ? state.turns : undefined);
 
 /** @param {string | null} id */
 export function select(id) {

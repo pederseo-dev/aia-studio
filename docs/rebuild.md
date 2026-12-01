@@ -417,6 +417,53 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   - A turned bone that is deleted is forgotten.
 - The options bar names bone layers, bones and switches.
 
+**Step 4, closing (2026-11-30 – 2026-12-01):**
+- **Guide:** `aia guide bones`, in a workable order: make the bone layer (`aia bone <doc> <layer>`), draw the pieces in
+  it with `--in`, make the bones from the root out (named after their joints: layers, parts and bones share one set of
+  ids), bind, then try with `render --turn … --bones`.
+- **The AI test** (`docs/ai-tests/2026-11-30-bones.md`): the arm got done.
+  - There was no way to make the bone layer first, to move a bone or to see bones.
+  - `--near` did not say which bone each point got.
+- **The audit and the architecture review** found:
+  - a copied bone layer lost its bindings;
+  - `--none` left points bound;
+  - holes could not be bound by points;
+  - joining and unwelding points lost their bone;
+  - nested bone layers placed their bones in the setup;
+  - a rename and a delete of a bone in one batch was refused;
+  - two rules for a point's bone;
+  - type lists copied in the editor.
+  All of it is fixed (6fff21e):
+  - The posed document carries the turned bones, so everything reads one document, and a posed layer keeps its
+    pivot.
+  - Copies, welds and unwelds keep bones. Bind Points reaches holes.
+  - `mendBones` counts renames.
+  - One `boneOfPoint`.
+  - `reparentOps` keeps a bone in place. `bindByProximityOps` is v1's «Bind all by proximity».
+  - Each bone has a color (`boneColor`).
+  - `aia bone` makes an empty bone layer, moves a bone (`--from`, `--to`) and reparents it (`--parent`, `--root`).
+  - `aia bind --near` lists the bone each point got, and on a bone layer binds its pieces. `--none` unbinds points
+    too.
+  - `render --bones` draws the bones.
+  - A test ties `isLayer` and `holdsLayers` to the schema.
+- **v1's bone tools are back** (asked by the user, from `main`: `src/editor/bones.js`, `icons.js`, `docs/v1/plan.md`).
+  They replace steps 2 and 3's Transform Bone and Manipulate Bones (X). `src/editor/boneTools.js`:
+  - **Add Bone (B):** it only creates. A drag on an empty place makes a bone in the picked bone or the bone layer in
+    use (a new one if there is none); from the picked bone's tip it chains there. A click picks a bone.
+  - **Manipulate Bones (Z):** it only adjusts the setup. Dragging a bone turns it; the joint handle moves it; the
+    tip handle sets direction and length. **Try** (in its bar) turns bones in a test pose that is never saved
+    instead (`state.trying`, `state.turns`; Reset or Esc).
+  - **Reparent Bone:** a click picks (Shift adds). «Parent to …» hangs the picked bones from the last one picked;
+    «Clear parent» makes them roots. They do not move. The hierarchy shows while it is on.
+  - **Bind Layer (L):** click a bone, then the drawing or its row in Layers (another click unbinds; Alt: the layer it
+    is in). What the picked bone moves is outlined.
+  - **Bind Points (I):** on the vector layer picked last, its points shown in their bone's color. Pick them with a
+    click or a box (Shift adds, Alt takes out), click a bone, then Bind (Space); Unbind and Nearest are there too. It
+    replaces step 3's Points rows in the Inspector.
+  - «Bind all by proximity» is in the bar of the bone tools.
+  - Icons from v1: the classic bone, a folder with a bone for the bone layer, and each tool's small bone with its
+    mark.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with

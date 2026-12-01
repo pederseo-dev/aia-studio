@@ -4,8 +4,9 @@
 // canvas anyway, to edit it).
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
-import { holdsLayers } from '../core/transform.js';
+import { holdsLayers, isLayer } from '../core/transform.js';
 import { boneLayerOf } from '../core/skeleton.js';
+import { toggleBinding } from './boneTools.js';
 import { orderOps } from '../core/order.js';
 import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js';
 import { icon } from './icons.js';
@@ -171,8 +172,8 @@ function row(object, depth) {
   fold.type = 'button';
   fold.className = 'fold';
   // Only layers show here; a layer's parts and a bone layer's bones are picked on the canvas and named in the options bar.
-  const children = childrenOf(/** @type {import('../core/document.js').Doc} */ (state.document), object.id).filter((o) => !isPart(o.type) && o.type !== 'bone');
-  const container = schema.get(object.type)?.childTypes.some((type) => !isPart(type) && type !== 'bone') ?? false;
+  const children = childrenOf(/** @type {import('../core/document.js').Doc} */ (state.document), object.id).filter(isLayer);
+  const container = holdsLayers(object);
   if (container) {
     fold.innerHTML = icon('chevron');
     fold.classList.toggle('open', !folded.has(object.id));
@@ -189,7 +190,7 @@ function row(object, depth) {
   kind.className = 'kind';
   // Layers lists only layers (a part is named in the options bar).
   kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers', skeleton: 'Bone layer: holds bones and the drawing they move' }[object.type] ?? object.type;
-  kind.innerHTML = icon(/** @type {any} */ (object.type === 'skeleton' ? 'bone' : object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
+  kind.innerHTML = icon(/** @type {any} */ (object.type === 'skeleton' ? 'skeleton' : object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
 
   const name = document.createElement('span');
   name.className = 'name';
@@ -216,6 +217,8 @@ function row(object, depth) {
   if (object.type === 'switch') line.append(variantButton(object));
   line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
   line.addEventListener('click', (event) => {
+    // Bind Layer: a row binds its layer to the picked bone (or unbinds it), as a click on its drawing does.
+    if (state.tool === 'bindLayer' && state.document && findObject(state.document, state.selected ?? '')?.type === 'bone') return toggleBinding(object.id);
     if (event.shiftKey || event.ctrlKey || event.metaKey) toggleSelect(object.id);
     else if (state.selection.length !== 1 || object.id !== state.selected) select(object.id);
   });
