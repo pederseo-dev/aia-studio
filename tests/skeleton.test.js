@@ -20,6 +20,10 @@ import { unweld, weld } from '../src/core/weld.js';
 import { holdsLayers, isLayer } from '../src/core/transform.js';
 import { worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
+import { turnValues } from '../src/core/pose.js';
+
+/** posedDoc with a test pose (degrees bones turn). @param {any} doc @param {Record<string, number>} turns */
+const turned = (doc, turns) => posedDoc(doc, turnValues(doc, turns));
 
 const schema = loadSchema();
 
@@ -50,9 +54,9 @@ const near = (p) => ({ x: Math.round(p.x * 100) / 100 || 0, y: Math.round(p.y * 
 test('bones chain from their parent, in the bone layer’s coordinates', () => {
   const doc = arm();
   assert.deepEqual(boneOnArtboard(doc, find(doc, 'lower')), { joint: { x: 200, y: 100 }, tip: { x: 300, y: 100 } });
-  const posedArm = posedDoc(doc, { upper: 90 });
-  const turned = /** @type {any} */ (boneOnArtboard(posedArm, find(posedArm, 'lower')));
-  assert.deepEqual([near(turned.joint), near(turned.tip)], [{ x: 100, y: 200 }, { x: 100, y: 300 }]);
+  const posedArm = turned(doc, { upper: 90 });
+  const lowerNow = /** @type {any} */ (boneOnArtboard(posedArm, find(posedArm, 'lower')));
+  assert.deepEqual([near(lowerNow.joint), near(lowerNow.tip)], [{ x: 100, y: 200 }, { x: 100, y: 300 }]);
   // From where the joint and the tip go, back to x, y, rotation and length.
   assert.deepEqual(boneFromTo(doc, find(doc, 'body'), 'upper', { x: 100, y: 100 }, { x: 100, y: 150 }), { x: 100, y: 0, rotation: 90, length: 50 });
   assert.equal(nearestBone(doc, find(doc, 'body'), { x: 180, y: 110 })?.id, 'lower');
@@ -60,16 +64,16 @@ test('bones chain from their parent, in the bone layer’s coordinates', () => {
 
 test('in the setup binding moves nothing; a turned bone moves the points and layers bound to it', () => {
   const doc = arm();
-  assert.equal(posedDoc(doc, {}), doc);
-  assert.equal(posedDoc(doc, { lower: 0 }), doc);
-  const posed = posedDoc(doc, { lower: 90 });
+  assert.equal(turned(doc, {}), doc);
+  assert.equal(turned(doc, { lower: 0 }), doc);
+  const posed = turned(doc, { lower: 90 });
   const sleeve = find(posed, 'sleeve').vertices;
   assert.deepEqual(near(sleeve[1]), { x: 100, y: 100 }, 'the elbow follows upper, which did not turn');
   assert.deepEqual(near(sleeve[2]), { x: 100, y: 200 }, 'the wrist turns with lower around the elbow');
   assert.deepEqual(near(sleeve[2].out), { x: 0, y: 10 }, 'its handle turns with it');
   // The hand turns whole around the elbow (on the artboard: 200,100).
   assert.deepEqual(near(apply(worldOf(posed, 'hand'), { x: 200, y: 90 })), { x: 210, y: 200 });
-  assert.match(toSvg(doc, { turns: { lower: 90 } }), /data-id="hand" transform="matrix\(0 1 -1 0 /);
+  assert.match(toSvg(doc, { pose: turnValues(doc, { lower: 90 }) }), /data-id="hand" transform="matrix\(0 1 -1 0 /);
   assert.doesNotMatch(toSvg(doc), /data-id="upper"/, 'bones are not drawn');
   // The stored document does not change.
   assert.deepEqual(find(doc, 'sleeve').vertices[2], { x: 200, y: 100, bone: 'lower', out: { x: 10, y: 0 } });
@@ -80,7 +84,7 @@ test('a shared point follows its owner’s bone, and a part bound whole follows 
     { op: 'create', type: 'path', id: 'cuff', parent: 'arm', props: { closed: false, fill: null, vertices: [{ ref: 'sleeve.elbow' }, { x: 150, y: 120 }] } },
     { op: 'create', type: 'path', id: 'patch', parent: 'arm', props: { bone: 'lower', vertices: [{ x: 150, y: 95 }, { x: 160, y: 95 }, { x: 160, y: 105 }] } },
   ]);
-  const posed = resolveDoc(posedDoc(doc, { upper: 90 }));
+  const posed = resolveDoc(turned(doc, { upper: 90 }));
   assert.deepEqual(near(find(posed, 'cuff').vertices[0]), { x: 0, y: 200 }, 'the shared elbow goes where upper takes it');
   assert.deepEqual(near(find(posed, 'cuff').vertices[1]), { x: 150, y: 120 }, 'an unbound point stays');
   assert.deepEqual(near(find(posed, 'patch').vertices[0]), { x: 5, y: 250 }, 'the patch turns with lower, which turns with upper around the shoulder');
@@ -124,13 +128,13 @@ test('nested bone layers: the inner one’s bones go where the outer bone takes 
     { op: 'create', type: 'skeleton', id: 'inner', parent: 'body', props: { bone: 'lower' } },
     { op: 'create', type: 'bone', id: 'finger', parent: 'inner', props: { x: 200, y: 100, length: 20 } },
   ]);
-  const posed = posedDoc(doc, { lower: 90 });
+  const posed = turned(doc, { lower: 90 });
   const at = /** @type {any} */ (boneOnArtboard(posed, find(posed, 'finger')));
   assert.deepEqual([near(at.joint), near(at.tip)], [{ x: 200, y: 200 }, { x: 200, y: 220 }]);
   assert.equal(find(posed, 'lower').rotation, 90, 'the posed document has the bone turned');
   // A transformed layer without an origin turns around the pivot it has in the setup.
   const loose = { ...arm(), objects: arm().objects.map((/** @type {any} */ o) => (o.id === 'arm' ? { ...o, rotation: 30 } : o)) };
-  const still = apply(worldOf(posedDoc(loose, { lower: 45 }), 'arm'), { x: 0, y: 100 });
+  const still = apply(worldOf(turned(loose, { lower: 45 }), 'arm'), { x: 0, y: 100 });
   assert.deepEqual(near(still), near(apply(worldOf(loose, 'arm'), { x: 0, y: 100 })), 'an unbound point of it stays');
 });
 

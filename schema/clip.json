@@ -1,0 +1,40 @@
+{
+  "name": "clip",
+  "description": "A clip, as Moho's actions: keys of animatable properties over time. It lives at the root of the document, is never drawn and is not a layer. A pose is a clip with its keys at one moment (usually t = 1). Time 0 is the setup: a track with no key at 0 starts from the setup's value. Played (the timeline, the runtime, aia render --clip), it goes from the setup through its keys; with a driver, a param scrubs it instead (as Moho's smart bones), and what it changes from the setup adds on top of whatever else is animated.",
+  "help": "A clip: keys over time (a pose is a clip with keys at one moment).",
+  "properties": {
+    "duration": {
+      "type": "number",
+      "default": 1,
+      "min": 0.01,
+      "description": "Length in seconds. No key can be past it.",
+      "help": "Length in seconds."
+    },
+    "loop": {
+      "type": "choice",
+      "values": ["once", "loop", "pingpong"],
+      "default": "once",
+      "description": "How it plays past its end: once (holds the end), loop (starts over) or pingpong (goes back and forth).",
+      "help": "once holds the end; loop starts over; pingpong goes back and forth."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "What the clip does, in a few words (\"waves with the right hand\"). The app's AI reads it to choose when to play it.",
+      "help": "What it does, in a few words (for the app's AI)."
+    },
+    "driver": {
+      "type": "driver",
+      "default": null,
+      "nullable": true,
+      "description": "The param that scrubs it, as Moho's smart bones: { \"param\": \"head_turn\", \"from\": 0, \"to\": 1 } puts the clip at time 0 when the param is at from and at its end when it is at to (from may be bigger than to, for the other side of a turn); { \"param\": \"mouth\", \"equals\": \"o\" } puts it at its end when an enum param is \"o\" and at 0 otherwise. from and to are 0 and 1 when left out. What a driven clip changes from the setup adds on top of the clip that plays. null = no param drives it: it only plays.",
+      "help": "The param that scrubs it (as a Moho smart bone). Empty = none."
+    },
+    "tracks": {
+      "type": "tracks",
+      "default": {},
+      "description": "The keys: { target: { property: [ { \"t\": 0.5, \"value\": 30, \"ease\": \"ease-out\" } ] } }, times in seconds from 0 to duration, in order, values absolute as in the setup. A target is an object's id (a bone: x, y, rotation; a layer: x, y, rotation, scaleX, scaleY, opacity, visible, and a switch's active; a part: fill, stroke, fillOpacity, strokeOpacity, strokeWidth, visible), a named point of its own (\"jaw.chin\": x, y, in its layer's coordinates; its handles move with it; a shared point is animated on its owner) or a param (value). ease is the curve of the stretch leaving the key: linear (default), step (holds until the next key), ease-in, ease-out, ease-in-out or [x1, y1, x2, y2] (a CSS cubic-bezier). Colors blend per channel; visible and active change at the next key.",
+      "help": "The keys, by target and property."
+    }
+  }
+}

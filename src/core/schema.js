@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{
- *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child' | 'bone',
+ *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child' | 'bone' | 'tracks' | 'driver' | 'names',
  *   default: unknown, nullable?: boolean, min?: number, max?: number, values?: string[],
  *   description: string, help: string,
  * }} PropertySpec
@@ -51,6 +51,7 @@ export function resolveSchema(definitions) {
 
 import { ID } from './document.js';
 import { POINT_REF, edgeKey, groupsError } from './points.js';
+import { easeError } from './pose.js';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -92,11 +93,61 @@ export function valueError(spec, value) {
       return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a layer inside it, like "mouth_o"';
     case 'bone':
       return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a bone of its bone layer, like "arm_l"';
+    case 'tracks':
+      return tracksError(value);
+    case 'driver':
+      return driverError(value);
+    case 'names':
+      if (!Array.isArray(value) || value.some((n) => typeof n !== 'string' || !ID.test(n))) return 'must be a list of names, like ["rest", "a", "o"] (lowercase letters, digits and _)';
+      return new Set(value).size === value.length ? null : 'has a name twice';
     case 'choice':
       return typeof value === 'string' && (spec.values ?? []).includes(value) ? null : `must be one of: ${(spec.values ?? []).join(', ')}`;
     default:
       return `has an unknown property type "${spec.type}"`;
   }
+}
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** A clip's tracks: { target: { property: [ { t, value, ease? } ] } }, times in order. @param {unknown} value */
+function tracksError(value) {
+  const example = 'must be { target: { property: [ { "t": 0.5, "value": 30 } ] } }';
+  if (!isRecord(value)) return example;
+  for (const [target, properties] of Object.entries(value)) {
+    if (!ID.test(target) && !POINT_REF.test(target)) return `"${target}" is not an object's id or a named point ("jaw.chin")`;
+    if (!isRecord(properties) || !Object.keys(properties).length) return `${target} ${example}`;
+    for (const [property, keys] of Object.entries(properties)) {
+      const where = `${target}.${property}`;
+      if (!Array.isArray(keys) || !keys.length) return `${where} must be a list of keys [ { "t": 0.5, "value": 30 } ]`;
+      for (const [i, key] of keys.entries()) {
+        if (!isRecord(key)) return `${where} key ${i} must be { t, value, ease? }`;
+        const { t, value: v, ease, ...rest } = key;
+        if (Object.keys(rest).length) return `${where} key ${i} has unknown fields: ${Object.keys(rest).join(', ')} (fields: t, value, ease)`;
+        if (typeof t !== 'number' || !Number.isFinite(t) || t < 0) return `${where} key ${i}: t must be a time in seconds, 0 or more`;
+        if (!('value' in key) || v === undefined) return `${where} key ${i} has no value`;
+        if (i > 0 && t <= Number(keys[i - 1].t)) return `${where}: the keys must go in time order, each at its own time (key ${i} at ${t})`;
+        const problem = ease === undefined ? null : easeError(ease);
+        if (problem) return `${where} key ${i}: ease ${problem}`;
+      }
+    }
+  }
+  return null;
+}
+
+/** A clip's driver: { param, from?, to? } or { param, equals }. @param {unknown} value */
+function driverError(value) {
+  const example = 'must be { "param": "head_turn", "from": 0, "to": 1 } or { "param": "mouth", "equals": "o" }';
+  if (!isRecord(value)) return example;
+  const { param, from, to, equals, ...rest } = value;
+  if (Object.keys(rest).length) return `has unknown fields: ${Object.keys(rest).join(', ')} (fields: param, from, to, equals)`;
+  if (typeof param !== 'string' || !ID.test(param)) return `needs the param's id: ${example}`;
+  for (const [name, n] of [['from', from], ['to', to]]) {
+    if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n))) return `${name} must be a number`;
+  }
+  if (equals !== undefined && (typeof equals !== 'string' || !ID.test(equals))) return 'equals must be an option of the param, like "o"';
+  if (equals !== undefined && (from !== undefined || to !== undefined)) return 'takes equals (an enum param) or from and to (a number param), not both';
+  return null;
 }
 
 /** A list of hidden edges: pairs of two different named points. @param {unknown} value */

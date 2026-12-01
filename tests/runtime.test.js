@@ -92,6 +92,15 @@ const FIXTURES = {
     { op: 'create', type: 'image', id: 'photo', parent: 'refs', props: { src: 'photo.png', width: 200, height: 150, x: 20, y: 30, opacity: 0.5, scaleX: 2, originX: 100, originY: 75 } },
     { op: 'create', type: 'image', id: 'gone', props: { src: 'not_there.png' } },
   ],
+  animated: [
+    { op: 'create', type: 'skeleton', id: 'body' },
+    { op: 'create', type: 'bone', id: 'arm', parent: 'body', props: { x: 0, y: 50, length: 80 } },
+    { op: 'create', type: 'vector', id: 'hand', parent: 'body', props: { bone: 'arm' } },
+    { op: 'create', type: 'path', id: 'palm', parent: 'hand', props: { vertices: [{ x: 80, y: 40, name: 'tip' }, { x: 100, y: 40 }, { x: 100, y: 60 }] } },
+    { op: 'create', type: 'param', id: 'lift' },
+    { op: 'create', type: 'clip', id: 'raise', props: { driver: { param: 'lift' }, tracks: { arm: { rotation: [{ t: 1, value: -90 }] } } } },
+    { op: 'create', type: 'clip', id: 'wave', props: { loop: 'pingpong', tracks: { arm: { rotation: [{ t: 0.5, value: 20, ease: 'ease-in-out' }] }, 'palm.tip': { y: [{ t: 1, value: 30 }] }, palm: { fill: [{ t: 1, value: '#ff0000' }] }, hand: { opacity: [{ t: 1, value: 0.5 }] } } } },
+  ],
 };
 
 /** @param {string} name */
@@ -143,9 +152,30 @@ test('the runtime finds an image layer’s picture in its assets, or beside the 
   const [picture] = photo.children;
   assert.equal(picture.tag, 'image');
   assert.equal(picture.attributes.get('href'), 'data:image/png;base64,AAAA');
-  assert.equal(picture.attributes.get('opacity'), '0.5');
+  assert.equal(photo.attributes.get('opacity'), '0.5', 'a layer’s opacity goes on its group');
   assert.match(String(photo.attributes.get('transform')), /^matrix\(2 0 0 1 /);
   assert.equal(gone.children[0].attributes.get('href'), 'assets/not_there.png');
+});
+
+test('the runtime plays clips with params through the same evaluator as the editor', () => {
+  const svg = new FakePage().createElementNS('', 'svg');
+  const doc = fixture('animated');
+  const player = createPlayer(/** @type {any} */ (svg), doc);
+  const hand = () => svg.children[1].children[0];
+  assert.equal(hand().attributes.get('transform'), undefined, 'the setup until something plays');
+  player.show({ clip: 'wave', t: 1 });
+  assert.match(String(hand().attributes.get('transform')), /^matrix\(/, 'the bone turned the hand');
+  assert.equal(hand().attributes.get('opacity'), '0.5');
+  assert.equal(hand().children[0].attributes.get('fill'), '#ff0000');
+  assert.equal(svg.values().join(' '), (() => {
+    const direct = new FakePage().createElementNS('', 'svg');
+    createPlayer(/** @type {any} */ (direct), doc).show({ clip: 'wave', t: 3 });
+    return direct.values().join(' ');
+  })(), 'pingpong: t = 3 is t = 1');
+  player.show({ clip: null });
+  player.set({ lift: 1 });
+  assert.match(String(hand().attributes.get('transform')), /^matrix\(0 -1 1 0 /, 'a param drives its clip');
+  assert.throws(() => player.play('nope'), /no clip "nope"/);
 });
 
 test('the bundled runtime of exported pages runs on its own and draws the same', () => {
@@ -156,4 +186,10 @@ test('the bundled runtime of exported pages runs on its own and draws the same',
   const direct = new FakePage().createElementNS('', 'svg');
   createPlayer(/** @type {any} */ (direct), fixture('welded'));
   assert.deepEqual(svg.values(), direct.values());
+  // And plays clips the same.
+  const bundled = new FakePage().createElementNS('', 'svg');
+  context.aiaRuntime.createPlayer(bundled, fixture('animated')).show({ clip: 'wave', t: 0.7, params: { lift: 0.3 } });
+  const module = new FakePage().createElementNS('', 'svg');
+  createPlayer(/** @type {any} */ (module), fixture('animated')).show({ clip: 'wave', t: 0.7, params: { lift: 0.3 } });
+  assert.deepEqual(bundled.values(), module.values());
 });

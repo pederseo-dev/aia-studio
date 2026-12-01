@@ -5,7 +5,7 @@
 //   { op: 'set',    target: 'head' | 'meta', props: { locked: true } }   ← the default value removes the property
 //   { op: 'delete', target: 'head' }                                     ← with everything inside it
 //   { op: 'move',   target: 'head', parent: 'body' | null, index?: 0 }   ← index among the new siblings; none = on top
-//   { op: 'rename', target: 'head', id: 'face' }   ← references, a switch's active and bindings follow; shapes named after it
+//   { op: 'rename', target: 'head', id: 'face' }   ← references, a switch's active, bindings and clips follow; shapes named after it
 //                                                     (head_fill) too, unless alone: true (how undo renames them back, one by one)
 
 import { ID, childrenOf, findObject, subtree, treeOrder } from './document.js';
@@ -14,6 +14,7 @@ import { followedLines, pointsError, renamePointRefs } from './points.js';
 import { shapePartName, shapePartOf } from './shapes.js';
 import { switchError } from './switches.js';
 import { bonesError, renameBoneRefs } from './skeleton.js';
+import { clipsError, renameClipRefs } from './clips.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -61,6 +62,8 @@ export function applyOps(schema, doc, ops, { checkPoints = true } = {}) {
   if (switchProblem) throw new OperationError(`The batch would leave a broken switch: ${switchProblem}`, ops.length - 1);
   const boneProblem = checkPoints && bonesError(document);
   if (boneProblem) throw new OperationError(`The batch would leave a broken binding: ${boneProblem}`, ops.length - 1);
+  const clipProblem = checkPoints && clipsError(document);
+  if (clipProblem) throw new OperationError(`The batch would leave a broken clip: ${clipProblem}`, ops.length - 1);
   return { document, inverse };
 }
 
@@ -128,6 +131,7 @@ const HANDLERS = {
     // What is bound to it stays bound to it.
     if (object.type === 'bone') renameBoneRefs(doc, target, id);
     renamePointRefs(doc, target, id);
+    renameClipRefs(doc, target, id);
     /** @type {Operation[]} */
     const back = [{ op: 'rename', target: id, id: target, alone: true }];
     if (alone) return back;
@@ -142,6 +146,7 @@ const HANDLERS = {
       const old = o.id;
       o.id = next;
       renamePointRefs(doc, old, next);
+      renameClipRefs(doc, old, next);
       back.push({ op: 'rename', target: next, id: old, alone: true });
     }
     return back;

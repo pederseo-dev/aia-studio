@@ -56,7 +56,7 @@ export function render() {
   showZoom(!!doc);
   if (!doc) return;
   // Manipulate Bones shows its test pose while it tries; every other tool works on the setup.
-  const drawing = drawDocument(doc, { assetUrl, showing: showingNow(), turns: testPose() });
+  const drawing = drawDocument(doc, { assetUrl, showing: showingNow(), pose: testPose(doc) });
   // Where the artboard sits: the document's kept view, or the artboard fitted (navigate.js).
   placeView(drawing);
   const box = area.getBoundingClientRect();

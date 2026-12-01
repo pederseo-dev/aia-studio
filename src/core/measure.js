@@ -117,7 +117,8 @@ export function artboardBox(doc, object) {
  */
 export function measure(doc, ids) {
   const resolved = resolveDoc(doc);
-  const objects = ids ? ids.map((id) => findObject(resolved, id)).filter((o) => !!o) : resolved.objects;
+  // Clips and params are not drawn, so they have no place.
+  const objects = (ids ? ids.map((id) => findObject(resolved, id)) : resolved.objects).filter((o) => !!o && o.type !== 'clip' && o.type !== 'param');
   return /** @type {DocObject[]} */ (objects).map((o) => {
     const box = artboardBox(resolved, o);
     return {

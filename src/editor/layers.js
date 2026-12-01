@@ -368,7 +368,7 @@ export function render() {
   }
   builtFrom = key;
   if (!doc) return tree.replaceChildren();
-  const top = [...childrenOf(doc, null)].reverse();
+  const top = childrenOf(doc, null).filter(isLayer).reverse(); // clips and params are not layers
   if (top.length === 0) {
     tree.innerHTML = '<li class="empty">No layers yet. Add one with the folder button above, or draw on the canvas with a tool.</li>';
     return;

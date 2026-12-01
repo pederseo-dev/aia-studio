@@ -83,8 +83,8 @@ test('an image layer draws as its picture inside the layer transform; a missing 
     { op: 'create', type: 'image', id: 'ref', props: { src: 'ref.png', width: 50, height: 40, x: 10, opacity: 0.4 } },
   ]);
   const svg = toSvg(doc, { assetUrl: (src) => `/files/${src}` });
-  assert.match(svg, /<g data-id="ref" transform="matrix\(1 0 0 1 10 0\)"><image href="\/files\/ref.png" width="50" height="40" preserveAspectRatio="none" opacity="0.4"\/><\/g>/);
-  assert.match(toSvg(doc, { assetUrl: () => null }), /<g data-id="ref" transform="[^"]*"\/>/);
+  assert.match(svg, /<g data-id="ref" transform="matrix\(1 0 0 1 10 0\)" opacity="0.4"><image href="\/files\/ref.png" width="50" height="40" preserveAspectRatio="none"\/><\/g>/);
+  assert.match(toSvg(doc, { assetUrl: () => null }), /<g data-id="ref" transform="[^"]*" opacity="0.4"\/>/);
   assert.match(toSvg(doc), /href="assets\/ref.png"/);
 });
 

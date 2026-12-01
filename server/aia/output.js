@@ -11,6 +11,7 @@ import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
+import { turnValues } from '../../src/core/pose.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
@@ -91,7 +92,7 @@ export function outputCommands(ctx) {
         const stored = (await store.get(id, ORIGIN)).document;
         const turns = turnsFlag(stored, args.flags.turn);
         // With --turn, everything below sees the drawing as the turned bones move it.
-        const document = posedDoc(stored, turns);
+        const document = posedDoc(stored, turnValues(stored, turns));
         const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
         const only = idList(document, args.flags.only, '--only');
         /** @type {Box} */
@@ -152,7 +153,7 @@ export function outputCommands(ctx) {
         const id = need(args, 0, 'the document id');
         const stored = (await store.get(id, ORIGIN)).document;
         const turns = turnsFlag(stored, args.flags.turn);
-        const document = posedDoc(stored, turns);
+        const document = posedDoc(stored, turnValues(stored, turns));
         const ids = args.positional.slice(1);
         for (const n of ids) if (!findObject(document, n)) throw new AiaError(`${id} has no object "${n}"`);
         const resolvedDoc = resolveDoc(document);

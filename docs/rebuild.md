@@ -486,12 +486,117 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
   - A double click on a Layers row (renaming) with Bind Layer binds nothing.
   - Binding what already follows that bone gives no history step (nor `aia bind`: «Nothing to change»).
 
+### 14. Animation: one clip, params that scrub it (2026-12-01)
+
+Settles the rest of open topic 2 (pose vs clip, params and drivers), agreed with the user from v1's design (`main`:
+`docs/decision-animacion.md`, `schema/animation.json`, `pose.json`, `param.json`, `driver.json`, `src/core/animation.js`,
+`blend.js`). It drops what the diagnosis called accretion: two assets for one idea, `usage` animate/puppet, «params only
+in Puppet», «scenes without drivers».
+- **One asset, the clip** (`type: "clip"`, «Clips» in the UI, as Moho's actions): `duration` (seconds), `loop`
+  (`once` / `loop` / `pingpong`), `description` and `tracks`. **A pose is a clip** with its keys at one moment; there is
+  no pose type. Clips (and params) are objects at the root of the flat list, never drawn and never in Layers.
+- **Tracks, from v1:** `{ object: { property: [ { t, value, ease } ] } }`, values absolute as in the setup. The curve
+  goes in the key and applies to the stretch leaving it: `linear` (default), `step`, `ease-in`, `ease-out`,
+  `ease-in-out` or `[x1, y1, x2, y2]` (a CSS cubic-bezier, so it carries over to CSS, Lottie and Rive). After the last
+  key, the last one holds.
+- **Time 0 is the setup, as in Moho:** a track with no key at 0 starts from the setup's value. So a pose is «one key at
+  t = 1» and the clip goes from the setup to it, played or scrubbed.
+- **What can be animated:** bones (`rotation`, `x`, `y`; scale comes with the poses if a rig needs it), the layer
+  transform (`x`, `y`, `rotation`, `scaleX`, `scaleY`), a switch's `active` (changes at once), `fill` and `stroke`
+  (per channel), `visible` and a new layer `opacity`, and **points** by their address (`"jaw.chin": { "x": […], "y":
+  […] }`, numbers like everything else; the handles move with the point; a shared point is animated on its owner).
+  Keying a point without a name names it (`jaw_3`), as welding does, so addresses do not shift. A point bound to a
+  bone moves in the setup's space, then its bone moves it.
+- **Params scrub clips, as Moho's smart bones:** a `param` (`number` with `min`, `max`, `default`, or `enum` with
+  `options`; `description` for the app's AI) does nothing by itself. A clip may name the param that drives it:
+  `driver: { param, from, to }` maps the param's value from `from` to `to` onto the clip's time 0 … `duration`, so a
+  head turn can have an in-between at the middle (a 3/4 view); `driver: { param, equals: "o" }` puts an enum's clip at
+  its end when the option is `o` and at 0 otherwise (visemes choosing a switch's variant). Two sides of one param are
+  two clips (`from 0, to -1` and `from 0, to 1`). There is no driver object.
+- **One evaluator, one order** (`src/core/pose.js`, the stand-in `posedDoc(doc, turns)` becomes a case of it):
+  `setup → the played clip at t (absolute; its param tracks set those params) → the params (the played clip's, else
+  the outside value, else the default) → each driven clip at its time adds its difference from the setup`. Numbers
+  (and points) add up; colors blend toward the driven value by how far it went; what is discrete is the played clip's
+  where it has a track, else the driven clip's (v1's audit rule). **The setup is what shows with every param at its
+  rest:** `aia drive` warns when a param's default does not put its clip at 0.
+- **For 60 fps:** a rig index built once per document (objects by id, bone order, which points each bone moves, the
+  tracks resolved to their objects) that each frame only walks; rebuilt when the document changes.
+- **Editor, one Animate mode** (next to Design): the timeline at the bottom as v1's (an «All keys» row, the channels of
+  the selection, all of them, keyed or not; Position and Scale as one row; ◆ colored by curve; several selected things
+  as collapsible groups), Clips and Parameters (sliders, not saved) on the right, and **autokey**: in Animate, turning a
+  bone, transforming a layer, moving points, picking a switch's variant or changing a color keys it at the playhead.
+  Manipulate Bones' Try becomes this.
+- **Runtime:** plays a clip with params (`createPlayer` gains them) through the same evaluator. v1's live layer
+  (`play` / `stop` / `set`, fades, a base with gestures on top, `auto` clips such as blinking, the manifest) is part 7,
+  with the export.
+- **AI, a first cut:** `aia clip <doc> <id> [--duration --loop --description]`, `aia key <doc> <clip> --at t
+  arm_l.rotation=30 jaw.chin=410,322 mouth.active=mouth_o [--ease …] [--delete]` (and `--pose <clip>` to copy a pose's
+  keys), `aia keys <doc> <clip>` (what it animates and at which times), `aia param <doc> <id> --min --max --default |
+  --options …`, `aia drive <doc> <clip> --by <param>[=from..to | =option]`, and `render` / `bounds` with `--clip <id>
+  --at t`, `--times 0,0.2,0.4` (a strip of frames in one image) and `--param name=value`. Guide topics from the schema
+  and `aia guide animation`.
+
+**Part 6, in steps:**
+1. **Core:** the schema (`clip`, `param`, layer `opacity`), `src/core/pose.js` (keys and curves, loop, driven clips,
+   the order above), `posedDoc` taking the evaluated values instead of `turns`, the rig index with a test that keeps a
+   frame quick, the store's checks and mending (tracks naming what does not exist are refused; renames follow;
+   deleting an object, a point or a param drops its tracks or drivers, undo brings them back), and the runtime playing
+   a clip (a fixture in `tests/runtime.test.js`). Tests.
+2. **AI:** the `aia` commands above, `render` / `bounds` with clips, times and params, `aia guide animation`.
+3. **Editor, Animate mode:** the mode, Clips and Parameters panels, the playhead and the timeline (rows, keys,
+   playback), the canvas drawing the clip at the playhead.
+4. **Editor, keying:** autokey from the tools and the Inspector, moving, deleting and changing the curve of keys,
+   copying a pose, scaling time.
+5. **Closing:** the guide's recipes (poses and clips, a walk cycle without sliding, visemes), an AI test, the audit
+   and the architecture review.
+
+**Step 1, the core (2026-12-01):**
+- **Schema:**
+  - `schema/clip.json`: `duration`, `loop`, `description`, `driver` and `tracks`, with two new property types,
+    `tracks` and `driver`, whose shape `valueError` checks (keys in time order, known curves, driver fields).
+  - `schema/param.json`: `kind` number or enum, `min`, `max`, `default`, `options` (a new `names` type), `initial`
+    and `description`.
+  - The meta holds clips and params at the root.
+  - Every layer has `opacity`, drawn on its `<g>`; an image's picture is no longer drawn with its own opacity.
+- **`src/core/pose.js`, the evaluator:**
+  - `ANIMATABLE`: what each type animates, with its kind and default; a test ties it to the schema.
+  - `trackValue`: keys from the setup at 0, curves (`eased`: CSS cubic-beziers), colors per channel, the discrete
+    values changing at their key. `localTime`: once, loop or pingpong.
+  - `evaluate(doc, { clip, t, params })` → the animated values, in decision 14's order.
+  - `paramsAt`: the params at a moment. `turnValues`: a test pose as values.
+  - `rigOf`: the clips with their tracks resolved, found once per document object.
+- **`posedDoc(doc, values)`** (skeleton.js) takes those values: it copies them in, moves animated points before
+  their bones move them, and keeps the setup pivot of a layer a clip transforms. `drawDocument`'s `turns` option is
+  now `pose` (values); the editor's Try and `aia render --turn` go through `turnValues`. Clips and params are not
+  drawn, measured or listed in Layers.
+- **For 60 fps:** posedDoc reads a bone rig found once per document object (objects by id; for each bone layer its
+  bones, what it moves, the setup frames and layer matrices; pivots as asked) and caches each bone's delta and each
+  part's maps.
+  - Measured on 60 bones, 300 parts and 3600 bound points: a frame went from 20.5 ms to 4.8 ms (posedDoc from 19 ms
+    to 1.9 ms; evaluating the clip takes 0.04 ms).
+  - A test keeps a 30-bone rig's frame under 16 ms.
+- **`src/core/clips.js`, the store's rules** (checked and mended for every origin, as points, switches and bones):
+  - `clipsError` checks that each track names something animatable, with values that fit (a switch's `active`
+    names a variant inside it, an enum's value is one of its options) and keys inside the clip; that a driver names
+    a param, with `equals` for an enum; and that a driven clip keys no params.
+  - `renameClipRefs`: renaming an object, a part (its points' tracks), a variant (the `active` keys) or a param
+    follows into the clips. `renamePointTrackOps`: renaming a point (`namePoint`) follows too.
+  - `mendClips` (in `settleBatch`): what a batch deletes leaves the clips (the track, the key, the driver), and
+    undo brings it back. What a batch sets on a clip itself is refused, not mended.
+- **Runtime:**
+  - `createPlayer` gains `play(clip)` (once stops at its end; loop and pingpong go on), `stop()`,
+    `show({ clip, t, params })` and `set(params)`, through the same `evaluate`.
+  - An `animated` fixture plays in `tests/runtime.test.js`, the bundled script included.
+- **Tests:** `tests/animation.test.js`.
+- **For step 2:** `aia` has no animation commands yet, so the AI writes clips with `aia ops` for now; `show` lists
+  clips and params as plain objects.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
    Animate scenes for video as a secondary use? Or both at the same level?
-2. **Document model:** pose vs clip (one asset?), params and drivers. (Drawing: decided, decision 10; bones and
-   binding: decision 13.)
+2. ~~**Document model**~~: decided. Drawing: decision 10; bones and binding: decision 13; poses, clips, params and
+   drivers: decision 14.
 3. **The command language itself:** which commands, their syntax, what replaces the sugars inside `set`. A first cut
    is decision 9; the high-level commands are still open.
 4. **Guide and craft recipes:** guide split by topic (`aia guide <topic>`), and the craft recipes (drawing from a
@@ -513,8 +618,8 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 3 (mostly) | **Editor base**: canvas, Layers, an inspector generated from the schema, selection and transform, a console with the `aia` commands (built in the Design mode steps; the console is still missing) | rewrite: `editor/state`, `canvas`, `layers`, `inspector`, `transform` (small files, no global state) | topic 5 |
 | 4 | **Drawing**: one drawing model (paths with named, shared and followed points: decisions 6 and 8, no mesh), Create Shape for regions (shapes with holes), the stroke of stretches | the idea of v1's `regions` (painting between lines); written new on `core/points`, `core/weld`; editor drawing tools | topic 2 (its drawing part) |
 | 5 ✅ | **Skeleton and binding** (closed 2026-12-01: two AI tests, the core and editor audits, the architecture review; still by `aia ops`: open lines) | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
-| 6 | **Animation**: poses and clips, params and drivers, the timeline | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 |
-| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, the manifest, video and Lottie | rewrite: `core/live`, `manifest` | topics 1 and 6 |
+| 6 | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; the live layer goes to part 7) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
+| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, the live layer (`play` / `stop` / `set`, fades, gestures, `auto` clips: v1's decision-animacion §9), the manifest, video and Lottie | rewrite: `core/live`, `manifest` | topics 1 and 6 |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
 

@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { findObject } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
+import { turnValues } from '../core/pose.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -258,8 +259,11 @@ export function pickPoints(keys, main) {
   changed();
 }
 
-/** The test pose the canvas shows: while Manipulate Bones tries, else none (the setup). */
-export const testPose = () => (state.tool === 'manipulate' && state.trying ? state.turns : undefined);
+/**
+ * The test pose the canvas shows, as animated values: while Manipulate Bones tries, else none (the setup).
+ * @param {import('../core/document.js').Doc} doc
+ */
+export const testPose = (doc) => (state.tool === 'manipulate' && state.trying ? turnValues(doc, state.turns) : undefined);
 
 /** @param {string | null} id */
 export function select(id) {

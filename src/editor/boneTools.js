@@ -49,7 +49,7 @@ const POINT_HIT = 7; // screen px, how near a point Bind Points takes it
 const boneTool = () => BONE_TOOLS.includes(state.tool);
 
 /** The document as the canvas shows it: posed while Manipulate Bones tries. @param {Doc} doc */
-const seen = (doc) => posedDoc(doc, testPose());
+const seen = (doc) => posedDoc(doc, testPose(doc));
 
 /**
  * The bone layer in use: the selected one, or the one the selected object is in.

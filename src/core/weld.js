@@ -9,6 +9,7 @@
 import { findObject, idFromName } from './document.js';
 import { closeOutline, endOf, holesOf, insertVertex, joinOutlines, roundVertex, verticesOf } from './geometry.js';
 import { edgeKey, followsOthers, hiddenEdgesOf, nextPointName, passIndex, pointIdOf, pointOf, splitRef } from './points.js';
+import { renamePointTrackOps } from './clips.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -249,7 +250,8 @@ export function namePoint(doc, at, typed) {
     }),
   );
   const groupOps = old && name ? redirect(doc, String(part.parent), oldRef, `${part.id}.${name}`, changes) : [];
-  return { ops: [...vertexOps(changes), ...groupOps], name };
+  const clipOps = old && name ? renamePointTrackOps(doc, oldRef, `${part.id}.${name}`) : [];
+  return { ops: [...vertexOps(changes), ...groupOps, ...clipOps], name };
 }
 
 /**

@@ -17,12 +17,12 @@ import { posedDoc } from './skeleton.js';
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing, turns?: import('./skeleton.js').Turns }} DrawOptions
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing, pose?: import('./pose.js').Values }} DrawOptions
  *   assetUrl: the href of an asset file (null: it is not there, so nothing is drawn); by default "assets/<src>", next
  *   to the document. only: draw just these objects (with what is inside them, inside the layers that hold them,
  *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant ids }
- *   drawn instead of the one the switch shows (the editor shows the picked hidden variants). turns: a test pose,
- *   degrees some bones turn from the setup (what is bound to them follows; see skeleton.js)
+ *   drawn instead of the one the switch shows (the editor shows the picked hidden variants). pose: animated
+ *   values (a clip at a moment, a test pose: see pose.js), drawn as posedDoc poses them
  * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: import('./switches.js').Showing }} DrawContext
  * @typedef {import('./geometry.js').Box} Box
  */
@@ -157,10 +157,11 @@ function drawChildren(doc, parent, options) {
     if (isLayer(object)) {
       const transform = svgTransform(doc, object);
       const children = object.type === 'image' ? drawImage(object, options) : drawChildren(doc, object.id, options);
-      nodes.push({ tag: 'g', attrs: { 'data-id': object.id, ...(transform ? { transform } : {}) }, children });
+      const opacity = object.opacity !== undefined && object.opacity !== 1 ? { opacity: Number(object.opacity) } : {};
+      nodes.push({ tag: 'g', attrs: { 'data-id': object.id, ...(transform ? { transform } : {}), ...opacity }, children });
       continue;
     }
-    nodes.push(drawPart(object));
+    if (object.type === 'path') nodes.push(drawPart(object)); // clips and params are not drawn
   }
   return nodes;
 }
@@ -175,7 +176,6 @@ function drawImage(layer, options) {
   if (!href) return [];
   /** @type {Record<string, string | number>} */
   const attrs = { href, width: Number(layer.width ?? 100), height: Number(layer.height ?? 100), preserveAspectRatio: 'none' };
-  if (layer.opacity !== undefined && layer.opacity !== 1) attrs.opacity = Number(layer.opacity);
   return [{ tag: 'image', attrs, children: [] }];
 }
 
@@ -185,8 +185,8 @@ function drawImage(layer, options) {
  * @param {DrawOptions} [options]
  * @returns {{ width: number, height: number, background: string | null, nodes: SvgNode[] }}
  */
-export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {}, turns } = {}) {
-  doc = resolveDoc(posedDoc(doc, turns));
+export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {}, pose } = {}) {
+  doc = resolveDoc(posedDoc(doc, pose));
   if (only) showing = { ...showing, ...variantsHolding(doc, only) };
   const background = doc.meta.background === undefined ? '#ffffff' : doc.meta.background;
   return {

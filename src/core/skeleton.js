@@ -4,10 +4,11 @@
 //
 // What is stored is the rest pose (the setup). A layer or a part with `bone` (Bind Layer), or a vertex with `bone`
 // (Bind Points), follows that bone by its delta: the matrix that takes the bone from where it is in the setup to
-// where it is now. In the setup every delta is the identity, so binding moves nothing. Until poses exist (part 6),
-// "now" is a test pose that is not saved: some bones turned by some degrees (`turns`), as the editor's Manipulate
-// Bones with Try and `aia render --turn` give it. posedDoc gives the document in that pose (the bones turned, the
-// drawing following them), and everything reads it: drawing, measuring, the editor, `aia` and the runtime.
+// where it is now. In the setup every delta is the identity, so binding moves nothing. "Now" is what a clip and the
+// params animate (evaluate in pose.js), or a test pose that is not saved (bones turned by some degrees, as the
+// editor's Manipulate Bones with Try and `aia render --turn` give it: turnValues). posedDoc gives the document posed
+// (the bones moved, the drawing following them), and everything reads it: drawing, measuring, the editor, `aia` and
+// the runtime.
 
 import { childrenOf, findObject, subtree } from './document.js';
 import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, rotate, round2, translate, verticesOf } from './geometry.js';
@@ -22,6 +23,7 @@ import { BONE_DELTA, contentBounds, invert, isLayer, isTransformed, layerMatrix,
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {import('./operations.js').Operation} Operation
  * @typedef {Record<string, number>} Turns degrees some bones turn from the setup, by bone id (a test pose)
+ * @typedef {import('./pose.js').Values} Values
  * @typedef {{ part: string, index: number, hole?: number }} PointAt a vertex of a part: of its outline, or of hole `hole`
  */
 
@@ -54,15 +56,15 @@ export const bonesOf = (doc, layer) => subtree(doc, layer.id).filter((o) => o.ty
 
 /**
  * Where each bone of a bone layer is: the matrix from its frame to the bone layer's coordinates, by bone id.
- * @param {Doc} doc @param {DocObject} layer @param {Turns} [turns]
+ * @param {Doc} doc @param {DocObject} layer
  * @returns {Map<string, Matrix>}
  */
-export function boneFrames(doc, layer, turns = {}) {
+export function boneFrames(doc, layer) {
   /** @type {Map<string, Matrix>} */
   const frames = new Map();
   for (const bone of bonesOf(doc, layer)) {
     const parent = bone.parent ? frames.get(bone.parent) : undefined;
-    const own = multiply(translate(Number(bone.x ?? 0), Number(bone.y ?? 0)), rotate(Number(bone.rotation ?? 0) + (turns[bone.id] ?? 0)));
+    const own = multiply(translate(Number(bone.x ?? 0), Number(bone.y ?? 0)), rotate(Number(bone.rotation ?? 0)));
     frames.set(bone.id, parent ? multiply(parent, own) : own);
   }
   return frames;
@@ -94,61 +96,139 @@ export function boneOnArtboard(doc, bone) {
   return placed ? { joint: placed.joint, tip: placed.tip } : null;
 }
 
-/** Whether a test pose turns any bone. @param {Turns | undefined} turns */
-const turnsAny = (turns) => !!turns && Object.values(turns).some((t) => t !== 0);
 
 /**
- * The document in a test pose (a copy; the same document when nothing turns): the turned bones with their rotation,
- * the vertices bound to a bone that moved moved in their layer, and the layers bound to one with a delta their matrix
- * applies (BONE_DELTA in transform.js). Shared points follow their owner's bone, their handles turning with it. A
- * transformed layer without an origin keeps the pivot it has in the setup. Take it before resolveDoc.
- * @param {Doc} doc @param {Turns} [turns]
+ * The document as some animated values pose it (evaluate in pose.js gives them; turnValues turns a test pose into
+ * them): a copy with those values, the vertices bound to a bone that moved moved in their layer, and the layers bound
+ * to one with a delta their matrix applies (BONE_DELTA in transform.js). Shared points follow their owner's bone,
+ * their handles turning with it; an animated point moves in the setup's space, then its bone moves it. A layer
+ * without an origin that is transformed (in the setup or by the values) keeps the pivot it has in the setup. The same
+ * document when nothing is animated. Take it before resolveDoc.
+ * @param {Doc} doc @param {Values} [values]
  * @returns {Doc}
  */
-export function posedDoc(doc, turns) {
-  if (!turnsAny(turns)) return doc;
-  const t = /** @type {Turns} */ (turns);
+export function posedDoc(doc, values) {
+  if (!values || !Object.keys(values).length) return doc;
+  const rig = boneRigOf(doc);
+  /** @type {Map<string, Record<string, unknown>>} the animated points of each part, by name */
+  const pointsOf = new Map();
+  for (const [target, v] of Object.entries(values)) {
+    const dot = target.indexOf('.');
+    if (dot < 0) continue;
+    const part = target.slice(0, dot);
+    if (!pointsOf.has(part)) pointsOf.set(part, {});
+    /** @type {Record<string, unknown>} */ (pointsOf.get(part))[target.slice(dot + 1)] = v;
+  }
+  /** @type {Map<string, DocObject>} */
+  const copies = new Map();
   const posed = {
     ...doc,
     objects: doc.objects.map((o) => {
-      if (o.type === 'bone' && t[o.id]) return { ...o, rotation: round2(Number(o.rotation ?? 0) + t[o.id]) };
+      const own = values[o.id];
+      const copy = own ? { ...o, ...own } : { ...o };
       // Its pivot would follow its posed content otherwise.
-      if (isLayer(o) && isTransformed(o) && !originOf(o)) {
-        const p = pivotOf(doc, o);
-        return { ...o, originX: p.x, originY: p.y };
+      if (isLayer(o) && !originOf(o) && (isTransformed(o) || (own && isTransformed(copy)))) {
+        const p = rig.pivot(o);
+        Object.assign(copy, { originX: p.x, originY: p.y });
       }
-      return { ...o };
+      const points = pointsOf.get(o.id);
+      if (points) {
+        copy.vertices = verticesOf(o).map((v) => {
+          const at = v.name ? /** @type {{ x?: number, y?: number } | undefined} */ (points[v.name]) : undefined;
+          return at ? { ...v, x: at.x ?? v.x, y: at.y ?? v.y } : v;
+        });
+      }
+      copies.set(o.id, copy);
+      return copy;
     }),
   };
-  for (const layer of doc.objects) if (layer.type === 'skeleton') poseBoneLayer(doc, posed, layer, t);
+  for (const layer of rig.layers) poseBoneLayer(posed, copies, layer, rig);
   return posed;
 }
 
 /**
- * Poses what one bone layer holds, into `posed` (its copies of the objects).
- * @param {Doc} doc the setup @param {Doc} posed @param {DocObject} layer @param {Turns} turns
+ * @typedef {{ layer: DocObject, bones: DocObject[], members: DocObject[], setupFrames: Map<string, Matrix>, setupOf: Map<string, Matrix> }} BoneLayerRig
+ * @typedef {{ layers: BoneLayerRig[], byId: Map<string, DocObject>, pivot: (layer: DocObject) => Point }} BoneRig
  */
-function poseBoneLayer(doc, posed, layer, turns) {
-  const setup = boneFrames(doc, layer);
-  const now = boneFrames(doc, layer, turns);
+
+/** @type {WeakMap<Doc, BoneRig>} */
+const BONE_RIGS = new WeakMap();
+
+/**
+ * What posing a document needs from its setup, found once per document object (a document is never changed in place:
+ * operations give a new one), so each frame only walks it: the objects by id, and for each bone layer its bones, what
+ * it moves, where its bones are and each of its layers' matrix in the setup; layers' pivots as they are asked for.
+ * @param {Doc} doc @returns {BoneRig}
+ */
+function boneRigOf(doc) {
+  const known = BONE_RIGS.get(doc);
+  if (known) return known;
+  const byId = new Map(doc.objects.map((o) => [o.id, o]));
+  /** @type {Map<string, Point>} */
+  const pivots = new Map();
+  /** @type {BoneLayerRig[]} */
+  const layers = [];
+  for (const layer of doc.objects) {
+    if (layer.type !== 'skeleton') continue;
+    const inside = subtree(doc, layer.id).slice(1).filter((o) => boneLayerOf(doc, o)?.id === layer.id);
+    const bones = inside.filter((o) => o.type === 'bone');
+    const members = inside.filter((o) => o.type !== 'bone' && (isLayer(o) || o.type === 'path'));
+    /** @type {Map<string, Matrix>} */
+    const setupOf = new Map([[layer.id, IDENTITY]]);
+    for (const o of members) {
+      const parent = setupOf.get(/** @type {string} */ (o.parent));
+      if (parent && isLayer(o)) setupOf.set(o.id, multiply(parent, layerMatrix(doc, o)));
+    }
+    layers.push({ layer, bones, members, setupFrames: boneFrames(doc, layer), setupOf });
+  }
+  /** @type {BoneRig} */
+  const rig = {
+    layers,
+    byId,
+    pivot: (o) => {
+      if (!pivots.has(o.id)) pivots.set(o.id, pivotOf(doc, o));
+      return /** @type {Point} */ (pivots.get(o.id));
+    },
+  };
+  BONE_RIGS.set(doc, rig);
+  return rig;
+}
+
+/**
+ * Poses what one bone layer holds, into `posed` (its copies of the objects).
+ * @param {Doc} posed @param {Map<string, DocObject>} copies the posed objects by id @param {BoneLayerRig} layerRig @param {BoneRig} rig
+ */
+function poseBoneLayer(posed, copies, layerRig, rig) {
+  const { layer, bones, members, setupFrames: setup, setupOf } = layerRig;
+  /** @type {Map<string, Matrix>} */
+  const now = new Map();
+  for (const bone of bones) {
+    const b = /** @type {DocObject} */ (copies.get(bone.id));
+    const parent = b.parent ? now.get(b.parent) : undefined;
+    const own = multiply(translate(Number(b.x ?? 0), Number(b.y ?? 0)), rotate(Number(b.rotation ?? 0)));
+    now.set(b.id, parent ? multiply(parent, own) : own);
+  }
+  /** @type {Map<string, Matrix | null>} */
+  const deltas = new Map();
   /** The delta of a bone of this layer, or null. @param {unknown} id @returns {Matrix | null} */
   const deltaOf = (id) => {
-    const from = typeof id === 'string' ? setup.get(id) : undefined;
-    const to = typeof id === 'string' ? now.get(id) : undefined;
-    return from && to ? multiply(to, invert(from)) : null;
+    if (typeof id !== 'string') return null;
+    if (!deltas.has(id)) {
+      const from = setup.get(id);
+      const to = now.get(id);
+      deltas.set(id, from && to ? multiply(to, invert(from)) : null);
+    }
+    return /** @type {Matrix | null} */ (deltas.get(id));
   };
-  // From each layer's coordinates to the bone layer's, in the setup and posed.
-  const setupOf = new Map([[layer.id, IDENTITY]]);
+  // From each layer's coordinates to the bone layer's, posed.
   const posedOf = new Map([[layer.id, IDENTITY]]);
-  for (const o of subtree(doc, layer.id).slice(1)) {
-    if (boneLayerOf(doc, o)?.id !== layer.id || o.type === 'bone') continue;
-    const copy = /** @type {DocObject} */ (findObject(posed, o.id));
+  for (const o of members) {
+    const copy = /** @type {DocObject} */ (copies.get(o.id));
     const inSetup = setupOf.get(/** @type {string} */ (o.parent));
     const inPose = posedOf.get(/** @type {string} */ (o.parent));
     if (!inSetup || !inPose) continue;
     if (isLayer(o)) {
-      const own = layerMatrix(doc, o);
-      setupOf.set(o.id, multiply(inSetup, own));
+      const own = layerMatrix(posed, copy);
       const delta = deltaOf(o.bone);
       // Seen from its parent (which may follow another bone): what takes it where the bone takes it.
       const local = delta ? multiply(invert(inPose), multiply(delta, inSetup)) : null;
@@ -156,25 +236,32 @@ function poseBoneLayer(doc, posed, layer, turns) {
       posedOf.set(o.id, local ? multiply(inPose, multiply(local, own)) : multiply(inPose, own));
       continue;
     }
-    if (o.type !== 'path') continue;
+    const back = invert(inPose);
+    /** @type {Map<unknown, Matrix | null>} */
+    const maps = new Map();
     /** How a bone moves a point of this part, in its layer's coordinates. @param {unknown} bone */
     const mapOf = (bone) => {
-      const delta = deltaOf(bone);
-      return delta ? multiply(invert(inPose), multiply(delta, inSetup)) : null;
+      if (!maps.has(bone)) {
+        const delta = deltaOf(bone);
+        maps.set(bone, delta ? multiply(back, multiply(delta, inSetup)) : null);
+      }
+      return /** @type {Matrix | null} */ (maps.get(bone));
     };
     /** @param {Vertex} v @returns {Vertex} */
     const moved = (v) => {
       if (v.ref) {
         // Where it is comes from its owner (resolveDoc); its handles turn with the owner's bone. The owner is in the
         // same layer, whose own bone the layer's delta already applies.
-        const owner = pointOf(doc, v.ref);
-        const m = owner ? mapOf(pointBone(owner.part, owner.vertex)) : null;
+        const [partId, name] = String(v.ref).split('.');
+        const owner = rig.byId.get(partId);
+        const vertex = owner ? verticesOf(owner).find((w) => w.name === name) : undefined;
+        const m = owner && vertex ? mapOf(pointBone(owner, vertex)) : null;
         return m ? turnHandles(v, m) : v;
       }
       const m = mapOf(pointBone(o, v));
       return m ? { ...turnHandles(v, m), ...apply(m, v) } : v;
     };
-    copy.vertices = verticesOf(o).map(moved);
+    copy.vertices = verticesOf(copy).map(moved);
     if (holesOf(o).length) copy.holes = holesOf(o).map((hole) => hole.map(moved));
   }
 }

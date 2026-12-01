@@ -1,0 +1,51 @@
+{
+  "name": "param",
+  "description": "A param: a high-level control (\"head_turn\", \"happiness\", \"mouth\") that the app, its AI or the editor's sliders set. It lives at the root of the document and does nothing by itself: clips with a driver naming it follow it (a Moho smart bone made explicit). Its value is not stored; a clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum).",
+  "help": "A control (head_turn, mouth) that scrubs the clips it drives.",
+  "properties": {
+    "kind": {
+      "type": "choice",
+      "values": ["number", "enum"],
+      "default": "number",
+      "description": "number = a value from min to max; enum = one of options (visemes: rest, a, e, o).",
+      "help": "number (min to max) or enum (one of the options)."
+    },
+    "min": {
+      "type": "number",
+      "default": 0,
+      "description": "The smallest value of a number param.",
+      "help": "Smallest value (number)."
+    },
+    "max": {
+      "type": "number",
+      "default": 1,
+      "description": "The biggest value of a number param.",
+      "help": "Biggest value (number)."
+    },
+    "default": {
+      "type": "number",
+      "default": 0,
+      "description": "The value of a number param when nobody sets it: its rest, where the clips it drives should be at their time 0.",
+      "help": "Its value when nobody sets it (its rest)."
+    },
+    "options": {
+      "type": "names",
+      "default": [],
+      "description": "The options of an enum param, like [\"rest\", \"a\", \"e\", \"o\"] (lowercase letters, digits and _).",
+      "help": "The options of an enum."
+    },
+    "initial": {
+      "type": "string",
+      "default": null,
+      "nullable": true,
+      "description": "The option of an enum param when nobody sets it: its rest. null = the first option.",
+      "help": "Its option when nobody sets it. Empty = the first."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "What it controls, in a few words. The app's AI reads it.",
+      "help": "What it controls, in a few words (for the app's AI)."
+    }
+  }
+}
