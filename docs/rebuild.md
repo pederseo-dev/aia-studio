@@ -591,6 +591,43 @@ in Puppet», «scenes without drivers».
 - **For step 2:** `aia` has no animation commands yet, so the AI writes clips with `aia ops` for now; `show` lists
   clips and params as plain objects.
 
+**Step 2, the AI (2026-12-03):** `server/aia/animation.js`.
+- **`aia clip <doc> [<clip>]`:**
+  - Without a clip, it lists the clips (length, loop, driver, key times, what each animates) and the params.
+  - With one, it makes it or changes `--duration` (`--stretch` takes the keys along), `--loop` and
+    `--description`. `--delete` deletes it.
+- **`aia key <doc> <clip> --at t <word>…`** keys values in absolute numbers. The clip is made if missing, and a key
+  past its end makes it longer.
+  - What a word keys:
+    - `bone.rotation=30`, or `+=` / `-=` from the setup.
+    - `jaw.chin=410,322` (a point) or `jaw.chin.y=322`.
+    - `jaw.3` by index: the point gets a name, as welding does, so keys follow it.
+    - `face.upper_lid+=0,6` (a point group, only relative).
+    - `mouth.active=mouth_o`, `lip.fill=#c04040`.
+    - `turn=0.5` (a param).
+  - `--ease` sets the curve. `--delete` takes away keys at a time and/or of some targets. `--pose <clip>` copies what
+    a pose sets at its end.
+  - The keys are put by `withKeys`, `withoutKeys`, `scaledTracks` and `keyTimes` in `core/clips.js`, which the
+    editor's keying (step 4) will use too.
+- **`aia keys <doc> <clip>`:** each track with its setup value and its keys (time → value, curve).
+- **`aia param <doc> <param>`:** a number (`--min`, `--max`, `--default`) or an enum (`--options`, `--initial`),
+  `--description`, `--delete`. Without flags it says what it is and which clips it drives.
+- **`aia drive <doc> <clip> --by <param>[=from..to | =option] | --none`:**
+  - A number param goes from its rest to its max by default.
+  - An enum needs its option.
+  - It warns when the span does not start at the param's rest (the setup would not show at rest).
+- **`render` and `bounds`:**
+  - Both take `--clip` (at its end unless `--at t`) and `--param name=value,…`, on top of `--turn`.
+  - `render --times 0,0.3,0.6` draws a strip of frames side by side in one image, each with its time. With
+    `--crop` or `--only`, the region frames them in every frame. `--grid` and `--labels` stay single-frame.
+  - The answer says the moment: the clip at its time, and each param set with the clips it puts at which time.
+- **The MCP's `render` tool** takes `bones`, `turn`, `clip`, `at`, `times` and `param`.
+- **The guide:**
+  - `aia guide animation`: keys, what can be animated, curves, looking at the motion with a strip, params and
+    drives (both sides of a turn, visemes), keeping params' rests at the clips' starts.
+  - `guide start` lists clip and param; `guide bones` no longer says there is no animation.
+- **Tests:** in `tests/animation.test.js`.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with

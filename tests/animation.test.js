@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadSchema } from '../server/schema.js';
 import { createStore } from '../server/store.js';
+import { createAia } from '../server/aia.js';
 import { newDocument } from '../src/core/document.js';
 import { applyOps } from '../src/core/operations.js';
 import { drawDocument, toSvg } from '../src/core/draw.js';
@@ -247,4 +248,97 @@ test('a frame of a rig is quick: the clip and the params evaluated and the docum
   for (let f = 0; f < frames; f++) drawDocument(doc, { pose: evaluate(doc, { clip: 'idle', t: f / 60 }) });
   const each = (performance.now() - start) / frames;
   assert.ok(each < 16, `a frame took ${each.toFixed(1)} ms (30 bones, 100 parts, 1200 bound points)`);
+});
+
+test('aia keys clips by name: bones, points, variants, colors, params; lists, deletes and copies keys', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r.text;
+  };
+  /** @param {string} line @param {RegExp} message */
+  const fails = async (line, message) => {
+    const r = await aia.run(line);
+    assert.ok(!r.ok, `${line} should fail`);
+    assert.match(r.text, message);
+  };
+  const doc = async () => (await store.get(id, 'ai')).document;
+  assert.match(await ok(`clip ${id}`), /no clips or params yet/);
+  const keyed = await ok(`key ${id} wave --at 0.5 lower.rotation=-60 upper.rotation+=15 palm.2+=0,10 mouth.active=mouth_o lip.fill=#ff0000 --ease ease-out`);
+  assert.match(keyed, /Made the clip wave/);
+  assert.match(keyed, /palm\.palm_1 310,120/);
+  assert.match(keyed, /Named palm\.palm_1/);
+  const wave = find(await doc(), 'wave');
+  assert.deepEqual(wave.tracks.lower.rotation, [{ t: 0.5, value: -60, ease: 'ease-out' }]);
+  assert.equal(wave.tracks.upper.rotation[0].value, 15);
+  assert.equal(wave.tracks['palm.palm_1'].y[0].value, 120);
+  // A key past the end makes the clip longer; one at the same time replaces it.
+  assert.match(await ok(`key ${id} wave --at 1.5 lower.rotation=0`), /1\.5 s long now/);
+  await ok(`key ${id} wave --at 0.5 lower.rotation=-70`);
+  assert.deepEqual(find(await doc(), 'wave').tracks.lower.rotation.map((/** @type {any} */ k) => [k.t, k.value, k.ease]), [[0.5, -70, 'ease-out'], [1.5, 0, undefined]]);
+  assert.match(await ok(`keys ${id} wave`), /lower\.rotation \(setup 0\): 0\.5 → -70 \(ease-out\) · 1\.5 → 0/);
+  // Refusals say why.
+  await fails(`key ${id} wave --at 1 nose.x=3`, /no object "nose"/);
+  await fails(`key ${id} wave --at 1 lower.length=3`, /length is not animated \(it animates: x, y, rotation\)/);
+  await fails(`key ${id} wave --at 1 mouth.active=lip`, /must be a layer inside mouth/);
+  await fails(`key ${id} wave lower.rotation=1`, /--at says when/);
+  await fails(`key ${id} wave --at 1 lower.rotation=1 --ease bouncy`, /not a curve/);
+  await fails(`key ${id} upper --at 1 lower.rotation=1`, /is a bone, not a clip/);
+  // Deleting keys, a pose copied, a clip stretched.
+  assert.match(await ok(`key ${id} wave --at 0.5 --delete lip mouth.active`), /Deleted 2 keys/);
+  await ok(`key ${id} reach --at 1 upper.rotation=-30`);
+  await ok(`key ${id} wave --at 1 --pose reach`);
+  assert.equal(find(await doc(), 'wave').tracks.upper.rotation.at(-1).value, -30);
+  assert.match(await ok(`clip ${id} wave --duration 3 --stretch --loop pingpong`), /wave: 3 s, pingpong; keys at 1, 2, 3/);
+  await fails(`clip ${id} wave --duration 1`, /past the clip's end/);
+  assert.match(await ok(`clip ${id} wave --delete`), /Deleted the clip wave/);
+});
+
+test('aia params and drives: number spans, enum options, the rest warned, render and bounds at a moment', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r;
+  };
+  const doc = async () => (await store.get(id, 'ai')).document;
+  assert.match((await ok(`param ${id} turn --min -1 --max 1 --default 0`)).text, /number -1 to 1, rest 0/);
+  assert.match((await ok(`drive ${id} turn_right --by turn`)).text, /driven by turn 0 → 1/);
+  assert.match((await ok(`drive ${id} turn_left --by turn=0..-1`)).text, /driven by turn 0 → -1/);
+  assert.match((await ok(`drive ${id} odd --by turn=0.5..1`)).text, /rests at 0, not 0\.5/);
+  await ok(`key ${id} turn_right --at 1 upper.rotation=40`);
+  const failed = await aia.run(`key ${id} turn_right --at 1 turn=1`);
+  assert.match(failed.text, /cannot key params/);
+  await ok(`param ${id} mouth_shape --options rest,o`);
+  assert.match((await aia.run(`drive ${id} say_o --by mouth_shape`)).text, /say which option/);
+  await ok(`drive ${id} say_o --by mouth_shape=o`);
+  await ok(`key ${id} say_o --at 1 mouth.active=mouth_o`);
+  assert.deepEqual(find(await doc(), 'say_o').driver, { param: 'mouth_shape', equals: 'o' });
+  assert.match((await ok(`clip ${id}`)).text, /turn: number -1 to 1, rest 0; drives turn_right, turn_left, odd/);
+  // Looking at a moment: params put the clips they drive at a time, and bounds measures it.
+  const rendered = await ok(`render ${id} --param turn=0.5,mouth_shape=o`);
+  assert.ok(rendered.image);
+  assert.match(rendered.text, /params turn 0\.5 \(turn_right at 0\.5 s, turn_left at 0 s, odd at 0 s\), mouth_shape o \(say_o at 1 s\)/);
+  const still = (await ok(`bounds ${id} palm`)).text;
+  const turned = (await ok(`bounds ${id} palm --param turn=1`)).text;
+  assert.notEqual(still, turned);
+  assert.match((await ok(`bounds ${id} mouth`)).text, /mouth: box 500/, 'the rest variant shows, with the lip');
+  assert.match((await ok(`bounds ${id} mouth --param mouth_shape=o`)).text, /mouth: draws nothing/, 'the o variant (empty) shows');
+  await ok(`key ${id} wave --at 1 lower.rotation=90`);
+  const strip = await ok(`render ${id} --clip wave --times 0,0.5,1 --crop palm`);
+  assert.ok(strip.image);
+  assert.match(strip.text, /a strip of 3 frames \(0, 0\.5, 1 s\)/);
+  assert.match((await aia.run(`render ${id} --at 1`)).text, /say which with --clip/);
+  assert.match((await aia.run(`render ${id} --clip wave --times 0,1 --grid`)).text, /not on a strip/);
+  assert.match((await aia.run(`render ${id} --param nope=1`)).text, /no param "nope"/);
+  assert.match((await ok(`drive ${id} say_o --none`)).text, /follows no param now/);
+  assert.match((await ok(`param ${id} turn --delete`)).text, /turn_right, turn_left, odd no longer follow it/);
+  assert.equal(find(await doc(), 'turn_right').driver, undefined);
 });

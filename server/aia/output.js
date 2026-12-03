@@ -11,7 +11,7 @@ import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
-import { turnValues } from '../../src/core/pose.js';
+import { momentFlags, momentText, momentValues } from './animation.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
@@ -70,7 +70,7 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--param p=v,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -84,6 +84,9 @@ export function outputCommands(ctx) {
         '--bones draws the bones over the drawing, as the editor shows them, each with its name and color.\n' +
         '--turn arm_l=30,neck=-10 turns those bones by those degrees from the setup (clockwise), to see how what is\n' +
         'bound to them follows; the document does not change.\n' +
+        '--clip wave --at 0.3 draws a clip at a moment (at its end without --at); --times 0,0.3,0.6,0.9 draws a strip of\n' +
+        'frames side by side in one image, each with its time, to see the motion. --param head_turn=0.5,mouth=o sets\n' +
+        'params, so the clips they drive show (aia guide animation).\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
         'comes back as an image. Measures in numbers: aia bounds.\n' +
         'Example: aia render face --crop eye_l --grid',
@@ -91,8 +94,12 @@ export function outputCommands(ctx) {
         const id = need(args, 0, 'the document id');
         const stored = (await store.get(id, ORIGIN)).document;
         const turns = turnsFlag(stored, args.flags.turn);
-        // With --turn, everything below sees the drawing as the turned bones move it.
-        const document = posedDoc(stored, turnValues(stored, turns));
+        const moment = momentFlags(stored, args.flags);
+        const times = moment?.times ?? [0];
+        // With --turn, a clip or params, everything below sees the drawing as they pose it (the first time of a strip).
+        const frames = times.map((t) => posedDoc(stored, momentValues(stored, moment, t, turns)));
+        const document = frames[0];
+        if (frames.length > 1 && (args.flags.grid !== undefined || args.flags.labels !== undefined)) throw new AiaError('--grid and --labels go on one moment, not on a strip of --times');
         const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
         const only = idList(document, args.flags.only, '--only');
         /** @type {Box} */
@@ -104,10 +111,11 @@ export function outputCommands(ctx) {
           if (numbers.length === 4 && numbers.every(Number.isFinite)) {
             if (numbers[2] <= 0 || numbers[3] <= 0) throw new AiaError('--crop x,y,w,h needs a width and a height above 0');
             region = { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] };
-          } else region = framed(document, /** @type {string[]} */ (idList(document, args.flags.crop, '--crop')));
+          } else region = framedAll(frames, /** @type {string[]} */ (idList(document, args.flags.crop, '--crop')));
         } else if (args.flags.crop !== undefined) throw new AiaError('--crop is x,y,w,h or ids: --crop 300,200,200,150 or --crop eye_l');
-        else if (only) region = framed(document, only);
+        else if (only) region = framedAll(frames, only);
         const whole = region === artboard;
+        if (frames.length > 1) return strip(id, frames, times, region, whole, { only, bones: args.flags.bones === true, width: number(args, 'width'), assets: await store.assetUrls(id, document), moment: /** @type {any} */ (moment), stored });
         let width = Math.min(RENDER_MAX, number(args, 'width') ?? (whole ? artboard.width : 800));
         // The height stays within the limit too.
         width = Math.max(1, Math.min(width, Math.floor((RENDER_MAX * region.width) / region.height)));
@@ -133,13 +141,14 @@ export function outputCommands(ctx) {
         const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
         const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
-        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
+        const posedAt = moment ? momentText(stored, moment, moment.clip ? times[0] : undefined) : '';
+        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
         return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.`, image, name: `${id}.png` };
       },
     },
 
     bounds: {
-      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…]',
+      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…] [--clip c [--at t]] [--param p=v,…]',
       summary: 'Where parts and layers are on the artboard: the box and center of each, in numbers',
       details:
         'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
@@ -147,13 +156,16 @@ export function outputCommands(ctx) {
         'every layer and part, inside each other; a part of a shape says which (fill or stroke). Hidden ones are\n' +
         'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
         'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
-        'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them.\n' +
+        'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them;\n' +
+        '--clip, --at and --param measure a moment of the animation, as render draws it.\n' +
         'Example: aia bounds face head eye_l eye_r',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const stored = (await store.get(id, ORIGIN)).document;
         const turns = turnsFlag(stored, args.flags.turn);
-        const document = posedDoc(stored, turnValues(stored, turns));
+        const moment = momentFlags(stored, args.flags);
+        if (moment && moment.times.length > 1) throw new AiaError('bounds measures one moment: --at t, not --times');
+        const document = posedDoc(stored, momentValues(stored, moment, moment?.times[0] ?? 0, turns));
         const ids = args.positional.slice(1);
         for (const n of ids) if (!findObject(document, n)) throw new AiaError(`${id} has no object "${n}"`);
         const resolvedDoc = resolveDoc(document);
@@ -174,7 +186,8 @@ export function outputCommands(ctx) {
         });
         const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;
         if (!lines.length) return ok(`${id} is empty (artboard ${artboard}).`);
-        return ok(`Artboard ${artboard}. Boxes are x,y,width,height on it:\n${lines.join('\n')}`);
+        const posedAt = moment ? ` At ${momentText(stored, moment, moment.clip ? moment.times[0] : undefined)}.` : '';
+        return ok(`Artboard ${artboard}.${posedAt} Boxes are x,y,width,height on it:\n${lines.join('\n')}`);
       },
     },
   };
@@ -244,6 +257,49 @@ function framed(doc, ids) {
   const x = Math.floor(box.x + box.width / 2 - width / 2);
   const y = Math.floor(box.y + box.height / 2 - height / 2);
   return { x, y, width: Math.ceil(box.x + box.width / 2 + width / 2) - x, height: Math.ceil(box.y + box.height / 2 + height / 2) - y };
+}
+
+/**
+ * The region around some objects in every frame of a strip (or the one moment). @param {Doc[]} frames @param {string[]} ids @returns {Box}
+ */
+function framedAll(frames, ids) {
+  const box = /** @type {Box} */ (unionBox(frames.map((doc) => framed(doc, ids))));
+  return { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) };
+}
+
+/** Pixels under each frame of a strip, for its time. */
+const STRIP_LABEL = 22;
+
+/**
+ * A strip of frames (render --times): each moment of the clip drawn in the same region, side by side, its time under it.
+ * @param {string} id @param {Doc[]} frames posed @param {number[]} times @param {Box} region @param {boolean} whole
+ * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: { clip: string | null, params: Record<string, number | string> }, stored: Doc }} options
+ * @returns {import('./common.js').Result}
+ */
+function strip(id, frames, times, region, whole, { only, bones, width: asked, assets, moment, stored }) {
+  const gap = 8;
+  let width = asked ?? Math.min(300, region.width);
+  // The whole strip within the limit, in both directions.
+  width = Math.max(40, Math.min(width, Math.floor((RENDER_MAX - gap * (frames.length - 1)) / frames.length), Math.floor((RENDER_MAX * region.width) / region.height)));
+  const unit = region.width / width;
+  const height = Math.round((width * region.height) / region.width);
+  const outWidth = frames.length * width + gap * (frames.length - 1);
+  const outHeight = height + STRIP_LABEL;
+  const cells = frames.map((doc, i) => {
+    const drawn = toSvg(doc, { assetUrl: (src) => assets[src] ?? null, only, region });
+    const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
+    const marks = bones ? boneMarks(doc, unit) : '';
+    const x = i * (width + gap);
+    return (
+      `<svg x="${x}" y="0" width="${width}" height="${height}" viewBox="${region.x} ${region.y} ${region.width} ${region.height}">${inner}${marks}</svg>` +
+      `<text x="${x + width / 2}" y="${height + 16}" font-family="Arial" font-size="13" fill="#3a3a48" text-anchor="middle">${round(times[i])} s</text>`
+    );
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${outWidth} ${outHeight}"><rect width="${outWidth}" height="${outHeight}" fill="#ececf0"/>${cells.join('')}</svg>`;
+  const image = svgToPng(svg, outWidth, { text: true });
+  const shows = whole ? 'the whole artboard' : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)}`;
+  const posed = momentText(stored, moment);
+  return { ok: true, text: `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };
 }
 
 /**

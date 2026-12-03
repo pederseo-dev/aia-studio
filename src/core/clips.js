@@ -222,3 +222,86 @@ export function mendClips(before, after, ops) {
   }
   return mends;
 }
+
+/** Two times are the same key's (keys are compared to a millisecond). @param {number} a @param {number} b */
+export const sameTime = (a, b) => Math.abs(a - b) < 1e-3;
+
+/** A time as the answers and the keys keep it: to a millisecond. @param {number} t */
+export const roundTime = (t) => Math.round(t * 1000) / 1000;
+
+/**
+ * A clip's tracks with keys put at time t: each entry's key replaces one at the same time or goes in its place. A
+ * replaced key keeps its curve unless `ease` is given.
+ * @param {Tracks} tracks @param {number} t @param {{ target: string, property: string, value: unknown }[]} entries
+ * @param {import('./pose.js').Ease} [ease]
+ * @returns {Tracks}
+ */
+export function withKeys(tracks, t, entries, ease) {
+  /** @type {Tracks} */
+  const out = { ...tracks };
+  for (const { target, property, value } of entries) {
+    const props = { ...(out[target] ?? {}) };
+    const keys = [...(props[property] ?? [])];
+    const at = keys.findIndex((k) => sameTime(k.t, t));
+    /** @type {Key} */
+    const key = { t: at >= 0 ? keys[at].t : roundTime(t), value };
+    const curve = ease ?? (at >= 0 ? keys[at].ease : undefined);
+    if (curve && curve !== 'linear') key.ease = curve;
+    if (at >= 0) keys[at] = key;
+    else {
+      const after = keys.findIndex((k) => k.t > t);
+      keys.splice(after < 0 ? keys.length : after, 0, key);
+    }
+    props[property] = keys;
+    out[target] = props;
+  }
+  return out;
+}
+
+/**
+ * A clip's tracks without some keys: those at time t (all times when it is undefined), of the tracks `which` names
+ * ("target.property" or a whole target; all when it is empty). Tracks and targets left with no keys go.
+ * @param {Tracks} tracks @param {number | undefined} t @param {string[]} which
+ * @returns {{ tracks: Tracks, removed: number }}
+ */
+export function withoutKeys(tracks, t, which) {
+  /** @type {Tracks} */
+  const out = {};
+  let removed = 0;
+  for (const [target, properties] of Object.entries(tracks)) {
+    /** @type {Record<string, Key[]>} */
+    const kept = {};
+    for (const [property, keys] of Object.entries(properties)) {
+      const named = !which.length || which.includes(target) || which.includes(`${target}.${property}`);
+      const left = named ? keys.filter((k) => t !== undefined && !sameTime(k.t, t)) : keys;
+      removed += keys.length - left.length;
+      if (left.length) kept[property] = left;
+    }
+    if (Object.keys(kept).length) out[target] = kept;
+  }
+  return { tracks: out, removed };
+}
+
+/**
+ * A clip's tracks with every time scaled (to stretch it to another duration), each kept to a millisecond.
+ * @param {Tracks} tracks @param {number} factor
+ * @returns {Tracks}
+ */
+export function scaledTracks(tracks, factor) {
+  return Object.fromEntries(
+    Object.entries(tracks).map(([target, properties]) => [
+      target,
+      Object.fromEntries(Object.entries(properties).map(([property, keys]) => [property, keys.map((k) => ({ ...k, t: roundTime(k.t * factor) }))])),
+    ]),
+  );
+}
+
+/** Every time a clip has a key at, in order. @param {DocObject} clip @returns {number[]} */
+export function keyTimes(clip) {
+  /** @type {number[]} */
+  const times = [];
+  for (const properties of Object.values(tracksOf(clip))) {
+    for (const keys of Object.values(properties)) for (const k of keys) if (!times.some((t) => sameTime(t, k.t))) times.push(k.t);
+  }
+  return times.sort((a, b) => a - b);
+}

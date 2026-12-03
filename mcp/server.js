@@ -80,9 +80,15 @@ server.registerTool(
       crop: z.string().optional().describe('a closer look: a region of the artboard "x,y,w,h", or ids "eye_l,eye_r" for the region around them'),
       only: z.string().optional().describe('ids, comma-separated: draw only these parts or layers, framed around them'),
       labels: z.boolean().optional().describe('name each element at its center and mark the named and shared points'),
+      bones: z.boolean().optional().describe('draw the bones over the drawing, each with its name'),
+      turn: z.string().optional().describe('a test pose, not saved: bones and degrees, "arm_l=30,neck=-10"'),
+      clip: z.string().optional().describe('a clip to draw at a moment (at its end unless at or times say when)'),
+      at: z.number().nonnegative().optional().describe('the moment of the clip, in seconds'),
+      times: z.string().optional().describe('several moments of the clip, "0,0.25,0.5": a strip of frames side by side'),
+      param: z.string().optional().describe('params and values, "head_turn=0.5,mouth=o": the clips they drive show'),
     },
   },
-  async ({ doc, width, grid, crop, only, labels }) =>
+  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, param }) =>
     run([
       'render',
       doc,
@@ -91,6 +97,12 @@ server.registerTool(
       ...(crop ? ['--crop', crop] : []),
       ...(only ? ['--only', only] : []),
       ...(labels ? ['--labels'] : []),
+      ...(bones ? ['--bones'] : []),
+      ...(turn ? ['--turn', turn] : []),
+      ...(clip ? ['--clip', clip] : []),
+      ...(at !== undefined ? ['--at', String(at)] : []),
+      ...(times ? ['--times', times] : []),
+      ...(param ? ['--param', param] : []),
     ]),
 );
 

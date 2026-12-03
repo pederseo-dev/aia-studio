@@ -27,6 +27,9 @@ Parts (inside a vector layer):
   path     an outline of vertices with fill and stroke. Every shape is a path: a rectangle is 4 corners, an ellipse
            4 vertices with curve handles. A part's vertices are in its layer's own coordinates: the same as the
            artboard's until the layer (or a group it is in) is moved, turned or scaled with its transform.
+Animation (at the root, never drawn; aia guide animation):
+  clip     keys over time (a pose is a clip with keys at one moment): aia key <doc> <clip> --at 0.5 arm.rotation=30
+  param    a control (head_turn, mouth) that scrubs the clips it drives: aia param, aia drive
 
 Work like this:
   1. aia show <doc>                 read the document as it is saved
@@ -64,7 +67,8 @@ Drawing by name, without writing vertices (the layer is made if it is not there)
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
   aia style face mouth --fill #c04040 --stroke-cap butt (restyle parts already drawn; the same flags as aia rect)
 
-Topics: aia guide ops · aia guide paths · aia guide points · aia guide types · aia guide <type>`,
+Topics: aia guide ops · aia guide paths · aia guide points · aia guide bones · aia guide animation · aia guide types ·
+aia guide <type>`,
   },
   ops: {
     title: 'Operations: the only way to change a document',
@@ -180,8 +184,8 @@ Point groups belong to the vector layer, a list of named points of its parts:
   bones: {
     title: 'Bones and binding: how to rig a character, in order',
     text: `A bone layer (type skeleton, Moho's) holds the bones and the drawing they move. The bones as stored are the rest
-pose (the setup): binding moves nothing until a bone turns. There are no poses or animation yet; render --turn
-tries a binding without changing anything.
+pose (the setup): binding moves nothing until a bone turns. render --turn tries a binding without changing anything;
+poses and clips turn bones for real (aia guide animation).
 
 Rig in this order:
   1. Make the bone layer, then draw the character in it, in pieces: one layer per piece that moves (head, torso,
@@ -216,6 +220,50 @@ Rig in this order:
 What the store keeps right for you: renaming a bone renames what is bound to it; deleting a bone binds what
 followed it to its parent bone; moving a layer out of its bone layer unbinds it. Bones are not drawn in renders or
 exports unless asked (render --bones); the person sees them in the editor, with Moho's bone tools.`,
+  },
+  animation: {
+    title: 'Animation: clips, poses and params',
+    text: `A clip holds keys over time; a pose is a clip with its keys at one moment (usually its end). Clips and params live
+at the root of the document, are never drawn and are not layers. The setup stays as it is: a clip only says how
+things differ from it at each moment.
+
+Keys (aia key; the clip is made if it is not there):
+  aia key puppet wave --at 0.3 elbow_r.rotation=-60 hand_r.rotation+=20 --ease ease-out
+  aia key puppet wave --at 0.6 elbow_r.rotation=-20
+  aia key puppet blink --at 0.1 lid.upper_lid+=0,12            (a point group, moved from the setup)
+  aia key puppet say_o --at 1 mouth.active=mouth_o jaw.chin=410,330 lip.fill=#c04040
+- Time is in seconds. Time 0 is the setup: a track with no key at 0 starts from the setup's value.
+- Values are absolute, as the setup stores them (a bone's rotation is relative to its parent bone); += and -= count
+  from the setup's value. A point is x,y in its layer's coordinates; a point without a name gets one when keyed.
+- What can be animated: a bone's x, y, rotation; a layer's x, y, rotation, scaleX, scaleY, opacity, visible; a
+  switch's active (its variant, changing at the key); a part's fill, stroke, fillOpacity, strokeOpacity,
+  strokeWidth, visible; a named point's x, y. Colors blend per channel.
+- --ease is the curve of the stretch leaving a key: linear, step (holds), ease-in, ease-out, ease-in-out, or
+  x1,y1,x2,y2 (CSS's cubic-bezier). Ease out of a pose to make it settle; step for a cut.
+- aia keys <doc> <clip> lists the keys; aia key … --at t --delete [targets] takes some away; aia key … --pose <clip>
+  copies what a pose sets as keys at t; aia clip <doc> <clip> --duration 2 --stretch changes the length, keys with it;
+  --loop loop (a cycle: make its last key equal its first) or pingpong.
+
+Look at the motion, not one frame:
+  aia render puppet --clip wave --times 0,0.15,0.3,0.45,0.6 --crop arm_r      (a strip of frames in one image)
+  aia render puppet --clip wave --at 0.3 --bones · aia bounds puppet hand_r --clip wave --at 0.3
+
+Params scrub clips (Moho's smart bones). A param is a control the app, its AI or a slider sets; a clip that follows
+it is put at the time its value says, and what it changes from the setup adds on top of whatever else plays:
+  aia param puppet head_turn --min -1 --max 1 --default 0 --description "turns the head"
+  aia key puppet head_right --at 0.5 head.x+=10 nose.x+=14      (layers; an in-between: a 3/4 view)
+  aia key puppet head_right --at 1 head.x+=18 nose.x+=30
+  aia drive puppet head_right --by head_turn                    (0 → its start, 1 → its end)
+  aia drive puppet head_left --by head_turn=0..-1               (the other side, another clip)
+  aia param puppet mouth --options rest,a,o
+  aia key puppet viseme_o --at 1 mouth.active=mouth_o
+  aia drive puppet viseme_o --by mouth=o                        (an option shows its clip; visemes)
+  aia render puppet --param head_turn=0.5,mouth=o
+Keep every param's rest at the start of the clips it drives, so the setup shows when nobody sets them. A clip that
+plays can key a param (aia key puppet talk --at 0.2 mouth=o), so it reuses the expressions instead of repeating keys.
+
+What the store keeps right for you: renaming what a clip animates (an object, a point, a variant, a param) renames it
+in the clip; deleting it takes it out of the clip.`,
   },
 };
 

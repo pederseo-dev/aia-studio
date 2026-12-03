@@ -11,6 +11,7 @@ import { pointsCommands } from './aia/points.js';
 import { shapesCommands } from './aia/shapes.js';
 import { outputCommands } from './aia/output.js';
 import { bonesCommands } from './aia/bones.js';
+import { animationCommands } from './aia/animation.js';
 
 export { AiaError, compactJson, tokenize } from './aia/common.js';
 
@@ -57,6 +58,7 @@ export function createAia({ store, schema }) {
     ...shapesCommands(ctx),
     ...outputCommands(ctx),
     ...bonesCommands(ctx),
+    ...animationCommands(ctx),
   };
 
   /**
