@@ -5,6 +5,9 @@
 //         → the params (the played clip's, else the outside value, else the param's rest)
 //         → each clip a param drives, at the time its param puts it, adds its difference from the setup
 //
+// A scene (usage "scene", Animate mode) stops after the first line: it plays the setup and its own keys, nothing
+// else, so what is seen is what is exported. Params and drivers are Puppet's.
+//
 // A clip's tracks are { target: { property: [ { t, value, ease } ] } }. Time 0 is the setup, as in Moho: a track with
 // no key at 0 starts from the setup's value. The curve of a key applies to the stretch leaving it. Numbers (and a
 // point's x, y) interpolate and add; colors do it per channel; what is discrete (visible, a switch's active) changes
@@ -171,7 +174,7 @@ function clampParam(param, v) {
  * A param's value from what someone set: kept in its range, an option of its enum; its rest otherwise.
  * @param {DocObject} param @param {unknown} value
  */
-export function paramValue(param, value) {
+function paramValue(param, value) {
   if (param.kind === 'enum') return typeof value === 'string' && optionsOf(param).includes(value) ? value : restOf(param);
   return typeof value === 'number' && Number.isFinite(value) ? clampParam(param, value) : restOf(param);
 }
@@ -243,8 +246,14 @@ export function trackValue(keys, t, kind, setup) {
   return between(kind, a.value, b.value, eased(a.ease, (t - a.t) / (b.t - a.t)));
 }
 
+/** Whether a clip is a scene (Animate: only its keys), not a puppet clip. @param {DocObject} clip */
+export const isScene = (clip) => (clip.usage ?? 'scene') === 'scene';
+
+/** A clip can key params: a puppet clip that plays (not a scene, nor a clip a param drives). @param {DocObject} clip */
+export const keysParams = (clip) => !isScene(clip) && !clip.driver;
+
 /** @param {DocObject} clip @returns {Tracks} */
-const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
+export const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
 
 /**
  * Where a param puts the clip it drives: 0 at its `from` (its rest), the clip's end at its `to`.
@@ -282,6 +291,7 @@ export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
       else (values[track.target] ??= {})[track.property] = v;
       playedOwn.add(`${track.target} ${track.property}`);
     }
+    if (isScene(played.clip)) return values;
   }
   for (const driven of rig.driven) {
     if (driven === played) continue;
@@ -376,24 +386,25 @@ export function rigOf(doc) {
     /** @type {RigClip} */
     const entry = { clip, tracks, ...(typeof driver?.param === 'string' ? { param: driver.param } : {}) };
     rig.clips.set(clip.id, entry);
-    if (entry.param) rig.driven.push(entry);
+    if (entry.param && !isScene(clip)) rig.driven.push(entry);
   }
   RIGS.set(doc, rig);
   return rig;
 }
 
 /**
- * A test pose (bones turned by some degrees from the setup, as Manipulate Bones' Try and `--turn` give it) as values.
- * @param {Doc} doc @param {Record<string, number> | undefined} turns
+ * A test pose (bones turned by some degrees from the setup, as Manipulate Bones' Try and `--turn` give it) as values,
+ * on top of other values when given (`--turn` with a clip: the turns add to what the clip shows).
+ * @param {Doc} doc @param {Record<string, number> | undefined} turns @param {Values} [base]
  * @returns {Values | undefined}
  */
-export function turnValues(doc, turns) {
+export function turnValues(doc, turns, base = {}) {
   if (!turns) return undefined;
   /** @type {Values} */
-  const values = {};
+  const values = { ...base };
   for (const [id, degrees] of Object.entries(turns)) {
     const bone = findObject(doc, id);
-    if (bone?.type === 'bone' && degrees) values[id] = { rotation: Number(bone.rotation ?? 0) + degrees };
+    if (bone?.type === 'bone' && degrees) values[id] = { ...values[id], rotation: Number(values[id]?.rotation ?? bone.rotation ?? 0) + degrees };
   }
   return values;
 }

@@ -490,8 +490,9 @@ Settles the bones part of open topic 2, agreed with the user from how v1 did it 
 
 Settles the rest of open topic 2 (pose vs clip, params and drivers), agreed with the user from v1's design (`main`:
 `docs/decision-animacion.md`, `schema/animation.json`, `pose.json`, `param.json`, `driver.json`, `src/core/animation.js`,
-`blend.js`). It drops what the diagnosis called accretion: two assets for one idea, `usage` animate/puppet, «params only
-in Puppet», «scenes without drivers».
+`blend.js`). It drops what the diagnosis called accretion: two assets for one idea (pose and animation) and the
+rules born from audit patches. **Changed on 2026-12-03** (the user, after trying step 3): the editor keeps v1's three
+modes, so a clip says what it is for (`usage`), and a scene plays only its keys (see «Three modes» below).
 - **One asset, the clip** (`type: "clip"`, «Clips» in the UI, as Moho's actions): `duration` (seconds), `loop`
   (`once` / `loop` / `pingpong`), `description` and `tracks`. **A pose is a clip** with its keys at one moment; there is
   no pose type. Clips (and params) are objects at the root of the flat list, never drawn and never in Layers.
@@ -521,11 +522,23 @@ in Puppet», «scenes without drivers».
   rest:** `aia drive` warns when a param's default does not put its clip at 0.
 - **For 60 fps:** a rig index built once per document (objects by id, bone order, which points each bone moves, the
   tracks resolved to their objects) that each frame only walks; rebuilt when the document changes.
-- **Editor, one Animate mode** (next to Design): the timeline at the bottom as v1's (an «All keys» row, the channels of
-  the selection, all of them, keyed or not; Position and Scale as one row; ◆ colored by curve; several selected things
-  as collapsible groups), Clips and Parameters (sliders, not saved) on the right, and **autokey**: in Animate, turning a
-  bone, transforming a layer, moving points, picking a switch's variant or changing a color keys it at the playhead.
-  Manipulate Bones' Try becomes this.
+- **Three modes, as v1's** (2026-12-03; v1's `docs/decision-animacion.md` §1):
+  - **Design:** drawing and rigging, the setup.
+  - **Animate:** telling something from start to finish, to export as video, Lottie or SVG. A document has scenes
+    (`usage: "scene"`, the default), one tab each over the timeline (+ makes one, × deletes it); clicking Animate in a
+    document without scenes makes an empty `scene_1` (5 s), so there is always one to animate on. **A scene plays the
+    setup and its own keys, nothing else:** no params and no drivers (a scene keying a param or driven by one is
+    refused), so what it shows is what is exported. A pose goes into a scene as keys (`aia key --pose`).
+  - **Puppet:** what an app or its AI plays live. Puppet clips (`usage: "puppet"`): short animations (wave, blink, idle)
+    and poses a param scrubs. On the right, **Clips** (each with ▶) and **Parameters** (sliders, not saved); the open
+    clip is a tab over the timeline (× closes it, back to the parameters' blend). Only puppet clips key params and
+    take a driver.
+  - The timeline is the same in both, as v1's: an «All keys» row, the channels of the selection, all of them, keyed or
+    not; Position and Scale as one row; ◆ colored by curve; several selected things as collapsible groups.
+  - **Autokey**, as v1's: every tool stays on in Animate and Puppet, working on what is seen at the playhead; what it
+    changes that can be animated (turning a bone, transforming a layer, moving points, picking a switch's variant, a
+    color in the Inspector) is keyed into the open scene or clip, and what cannot (drawing, rigging, adding points)
+    has no effect, with a notice. Manipulate Bones' Try stays Design's.
 - **Runtime:** plays a clip with params (`createPlayer` gains them) through the same evaluator. v1's live layer
   (`play` / `stop` / `set`, fades, a base with gestures on top, `auto` clips such as blinking, the manifest) is part 7,
   with the export.
@@ -543,8 +556,8 @@ in Puppet», «scenes without drivers».
    deleting an object, a point or a param drops its tracks or drivers, undo brings them back), and the runtime playing
    a clip (a fixture in `tests/runtime.test.js`). Tests.
 2. **AI:** the `aia` commands above, `render` / `bounds` with clips, times and params, `aia guide animation`.
-3. **Editor, Animate mode:** the mode, Clips and Parameters panels, the playhead and the timeline (rows, keys,
-   playback), the canvas drawing the clip at the playhead.
+3. **Editor, Animate and Puppet modes** (as changed on 2026-12-03): scenes in Animate, Clips and Parameters in
+   Puppet, the playhead and the timeline (rows, keys, playback), the canvas drawing the clip at the playhead.
 4. **Editor, keying:** autokey from the tools and the Inspector, moving, deleting and changing the curve of keys,
    copying a pose, scaling time.
 5. **Closing:** the guide's recipes (poses and clips, a walk cycle without sliding, visemes), an AI test, the audit
@@ -628,6 +641,179 @@ in Puppet», «scenes without drivers».
   - `guide start` lists clip and param; `guide bones` no longer says there is no animation.
 - **Tests:** in `tests/animation.test.js`.
 
+**Step 3, the editor's Animate and Puppet modes (2026-12-03):** `src/editor/timeline.js`, `src/editor/puppetPanels.js`.
+- **First built with one Animate mode** holding Clips and Parameters; the user corrected it: Animate is only for
+  scenes to export, and clips and params are Puppet's, as in v1. So:
+  - **Core:** `usage` on the clip (`scene` by default, or `puppet`). `evaluate` plays a scene with its keys only
+    (`isScene` in `pose.js`). `clipsError` refuses a scene that keys params or has a driver.
+  - **AI:** `aia clip --scene | --puppet` (the list is grouped: scenes, puppet clips, params). `aia key` makes a
+    scene, or a puppet clip with `--puppet`, and refuses params in a scene, saying how. `aia drive` makes a new clip a
+    puppet one and refuses a scene. `render --param` with a scene is refused. `aia guide animation` explains both.
+- **Design / Animate / Puppet** in the bar (`state.mode`, `body[data-mode]`), as v1's.
+  - Animate opens the first scene, or makes an empty `scene_1` (5 s) when there is none. Opening a document never
+    writes into it.
+  - Puppet starts with no clip open: the canvas shows the parameters' blend.
+  - `shownPose(doc)` is what the canvas draws: the scene at the playhead (Animate), the open puppet clip with the
+    params (Puppet), or Manipulate Bones' Try (Design).
+  - **Every tool stays on in Animate and Puppet** (the user's correction, as v1's `editing.js`):
+    - **The working document:** there, `state.document` is the setup with the open clip's values at the playhead
+      (`withValues` in `core/skeleton.js`; `posedDoc` is now `skinned(setup, withValues(setup, values))`). The tools,
+      the Inspector and Layers read it, so what they change is read against what is seen.
+    - **The canvas** draws it as the bones move it (`skinned(state.saved, …)`, also a drag's preview).
+    - **Keying:** `run` turns each batch into keys of the open clip at the playhead (`keyedBatch` in
+      `core/clips.js`):
+      - Animatable properties are keyed with the value set.
+      - A part's moved vertices are keyed as their points, named first when they have none.
+      - In Puppet, what the moved params add is taken out first.
+      - Deleting, moving and renaming objects, the clips and params themselves, and locking go through.
+      - What cannot be animated (making shapes or layers, rigging, adding or deleting points, the document's
+        settings) has no effect, and a notice says so.
+      - Without an open clip, nothing is keyed, and a notice says how to open one.
+    - Playing and scrubbing move the working document too (`atTime`), and the playhead goes by hundredths of a second.
+    - Manipulate Bones' Try is Design's only.
+- **The layout, as v1's grid:** the timeline goes under Layers and the canvas, from the left edge, and the right panel
+  goes down to the bottom.
+- **The timeline**, under the canvas in Animate and Puppet, as v1's:
+  - **Tabs on top,** like the documents':
+    - Animate: one per scene. A click opens it; a double click renames it; × deletes it after asking (undo brings it
+      back); + makes one.
+    - Puppet: the open clip. × closes it; + makes a clip.
+  - **The bar in three zones:**
+    - Left: the clock, the length, the loop, and in Puppet the description (for the app's AI).
+    - Middle: previous key, play / stop, next key.
+    - Right: left for the keying tools (step 4).
+  - **The rows:** a ruler in seconds, «All keys», and the channels of each selected object.
+    - Every channel shows, keyed or not (unkeyed ones dimmed), each with its value at the playhead.
+    - Position and Scale are one row; a part adds a row per point the clip animates.
+    - Several selected objects are groups that fold, the main one open.
+    - With nothing selected, the rows are what the clip animates; a click on a name picks it.
+  - **The keys:** each one is a ◆ colored by its curve (green linear, violet eases, amber step, light blue
+    cubic-bezier, white when mixed). A click on a key goes to it.
+  - **Playing:**
+    - A press or a drag on the ruler or the rows moves the playhead, redrawing only the canvas while scrubbing.
+    - Playing redraws only the canvas and the timeline, by the clip's loop.
+    - Enter plays or stops; `,` and `.` go to the previous and next key.
+- **Puppet, on the right:**
+  - **Clips:** the puppet clips, each with its length, loop and driver («← nod 0…1») and a ▶ that plays it.
+    - A click opens or closes it; a double click renames it.
+    - + makes one, 🗑 deletes the open one.
+  - **Parameters:**
+    - Each one has a slider (number) or a menu (enum), its value and the clips it drives. A double click on a slider
+      puts it back at its rest.
+    - ↺ puts them all back; + makes one; a double click renames one; × deletes one.
+- **Checked in the browser:**
+  - Animate making `scene_1` by itself, a second scene with +.
+  - Picking a bone, scrubbing, playing.
+  - Puppet's Clips with ▶, a param's slider moving the clip it drives.
+  - Turning a bone with Manipulate Bones in Animate keys its rotation at the playhead, and the setup stays.
+  - The Rectangle tool in Animate makes nothing and says so.
+  - Back to Design.
+- **Not yet:**
+  - In Animate and Puppet, the tools' handles and points show where the setup's bones leave them, not where the
+    bones move them (a point bound to a bone is dragged at its unbound place).
+- **For step 4 (editor ↔ AI parity; done, see step 4):**
+  - Editing keys in the timeline: moving them, deleting them, a key's curve, ◆ Key / ◇ for a channel, ◆ Pose,
+    scaling time.
+  - A param's range, options and rest, and connecting a clip to a param (the AI has `aia param` and `aia drive`).
+  - v1's Poses list in Puppet (still shapes a param blends) is not here: poses are puppet clips for now.
+  - v1's ▶ Live and AI view in Puppet are part 7.
+
+**Step 4, keying in the editor (2026-12-03):** as v1's timeline, with the AI's side in `aia key`.
+- **The core** (`core/clips.js`, used by the editor and `aia`):
+  - `movedKeys(tracks, from, to, which)` moves keys in time, each with its value and curve; a track with a key
+    already at the new time is refused.
+  - `easedKeys(tracks, t, which, ease)` changes the curve leaving keys.
+  - `ownValue` is what a clip itself gives a channel at a time (without params or other clips).
+  - `poseEntries` is what a pose (a puppet clip) sets at its end; a scene leaves the params out.
+  - `setupEntries` is the setup's values of all a clip animates (a param's rest).
+- **The timeline:**
+  - A click on a channel's key picks it (white edge) and moves the playhead there. A drag moves it, by hundredths of
+    a second.
+  - A ◆ of All keys or of an object's row drags the whole moment (every key at that time, of the clip or of the
+    object).
+  - The bar's right side shows the picked key's curve (the five curves, or a cubic-bezier typed as CSS) and Delete
+    key. Del deletes the key while the timeline has focus, and a click elsewhere gives focus back to the objects.
+  - ◆ Key keys the selection at the playhead. It keys what each object already animates; with nothing yet, a
+    bone's rotation, a layer's position and rotation, or a param's value.
+  - ◆ Pose… keys what a puppet clip sets at its end. ◆ Setup keys the setup's values of everything the clip
+    animates.
+  - Each channel has ◇/◆, which keys it with the clip's own value at the playhead (a param keys its slider's value),
+    and ×, which deletes its track.
+  - Scale keys: with it on, a new Length stretches or squeezes the keys in one step. Without it, a Length shorter
+    than the last key is refused and the notice says how.
+- **Puppet:**
+  - A click on a param's name picks it. The Inspector shows its kind and that kind's fields: a number's min, max
+    and rest, or an enum's options (typed with commas) and rest (a menu of its options). Its keys show in a puppet
+    clip that plays.
+  - «Driven by» in the timeline's bar connects the open clip to a param, as `aia drive`. A number param goes from
+    its rest to its max at first, with from … to fields to change it; an enum gets an option menu. «none» makes the
+    clip play again. A clip that keys params is refused.
+  - Clips and params have no Flip, Order or Export in the Inspector.
+- **The AI:** `aia key` gains:
+  - `--at t --to t2 [targets]` moves keys.
+  - `--at t --ease curve [targets]` with no values changes their curve.
+  - `--at t --setup` keys the setup.
+  - `--pose` goes through `poseEntries`.
+- **Checked in the browser:**
+  - Animate: ◆ Key, picking a key, its curve, dragging it, Del, ◆ Pose, ◆ Setup, a channel's ◇ and ×, and Length
+    refused, then scaled.
+  - Puppet: a param picked and made an enum in the Inspector, «Driven by» with its span, and a param keyed in a
+    puppet clip.
+- **Tests:** in `tests/animation.test.js`.
+- **Not yet:** the tools' handles at skinned positions (step 3), and v1's Poses list.
+
+**Step 5, closing (2026-12-03):** part 6 is closed.
+- **The guide:**
+  - `aia guide motion` holds the recipes: poses first, then in-betweens (timing, overlap, eases); a walk cycle without
+    sliding (contact, down, passing, up; the planted foot moving back evenly, measured with `bounds`); a blink;
+    visemes; a head turn.
+  - `aia guide animation` adds `--to`, `--ease` alone and `--setup`, and says to key bones with `+=` / `-=` or to read
+    the setup first.
+- **The AI test** (`docs/ai-tests/2026-12-03-animation.md`): an AI with only `aia` drew and rigged a character, and
+  made a scene with eases, a walk in loop with the planted foot held within 0.6 px, an enum and a number param driving
+  clips, and the timing fixes. Fixed from it:
+  - The guide's viseme example named the param `mouth`, which the switch already is. It is `viseme` now, and a param
+    whose id is taken says to name it otherwise.
+  - Times were said to two decimals (0.125 as 0.13, which `--at` did not find). `aia` says them to the millisecond.
+  - The guide's bone examples used absolute rotations. They use `+=` / `-=` now.
+- **The audit**, fixed:
+  - Dragging a layer's pivot in Animate or Puppet keyed the move that makes up for it, so the layer jumped. The pivot
+    is the setup's: the whole op has no effect there, and the notice says «moving the pivot».
+  - The timeline's values were evaluated on the working document, so a channel read twice its value. It reads the
+    working document itself, and a param what the clip keys or its slider sets.
+  - «Driven by» started at `param.default` and not at the rest kept in the range. Both sides use `defaultDriver` in
+    `core/clips.js`.
+  - A shared point dragged from the part that does not own it had no effect in Animate. It keys its owner's point,
+    as `aia key` does.
+  - A param changed so a driver no longer fits (another kind, the option gone) was refused. `mendClips` frees the
+    clip, and undo brings the driver back.
+  - Del could delete the picked key after a click on the canvas. A press outside the timeline takes its focus.
+  - ◆ Pose in a driven clip leaves the params out (`keysParams`). `aia key --to` refuses `--pose`, `--setup` and
+    `--delete`. `aia clip --duration` shorter than the keys says to add `--stretch`.
+- **The architecture review**, fixed:
+  - `paramOffsets` moved to `core/clips.js`, tested.
+  - `tracksOf` and `keysParams` are in `pose.js` once, used by the core, `aia` and the timeline.
+  - Making a scene or a puppet clip is in `state.js` once (`newScene`, `newPuppetClip`).
+  - `--turn` goes through `turnValues`, which takes values to add to.
+  - `animatableList` reads `ANIMATABLE`.
+  - The import cycle between the timeline and Puppet's panels is gone: renaming is in `src/editor/rename.js`, and
+    the mode switch is in `toolbar.js`.
+  - Leftovers of the one-mode design were removed.
+  - A test checks that the editor's working document, skinned, draws a moment as the runtime and `aia render` do.
+- **Left open:**
+  - `renderTimeline` is about 280 lines; it could be split in functions or a `timelineBar.js` when it grows again.
+  - `state.js`' drawing preferences could go to a `prefs.js`.
+  - The schema's `loop` values and `duration` minimum are written in the timeline and `aia` too.
+  - From the AI test:
+    - no `aia` command keys what is seen at a moment (◆ Key);
+    - no moving or scaling of a selection of keys;
+    - no ease on the stretch from the setup without a key at 0;
+    - a point group is keyed as one track per point;
+    - no command makes a group or a switch.
+  - The tools' handles at skinned positions (step 3) and v1's Poses list.
+- **Checks:** 213 tests and the typecheck pass. Checked in the browser: the mode switch, a scene made by Animate,
+  «Driven by», renaming a param (the driver follows), and the timeline's focus.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
@@ -655,7 +841,7 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 3 (mostly) | **Editor base**: canvas, Layers, an inspector generated from the schema, selection and transform, a console with the `aia` commands (built in the Design mode steps; the console is still missing) | rewrite: `editor/state`, `canvas`, `layers`, `inspector`, `transform` (small files, no global state) | topic 5 |
 | 4 | **Drawing**: one drawing model (paths with named, shared and followed points: decisions 6 and 8, no mesh), Create Shape for regions (shapes with holes), the stroke of stretches | the idea of v1's `regions` (painting between lines); written new on `core/points`, `core/weld`; editor drawing tools | topic 2 (its drawing part) |
 | 5 ✅ | **Skeleton and binding** (closed 2026-12-01: two AI tests, the core and editor audits, the architecture review; still by `aia ops`: open lines) | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
-| 6 | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; the live layer goes to part 7) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
+| 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; the live layer goes to part 7; closed 2026-12-03) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
 | 7 | **Runtime and export**: `.aia` + the JS runtime for apps, the live layer (`play` / `stop` / `set`, fades, gestures, `auto` clips: v1's decision-animacion §9), the manifest, video and Lottie | rewrite: `core/live`, `manifest` | topics 1 and 6 |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |

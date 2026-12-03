@@ -1,5 +1,6 @@
-// The editor's entry point: Design mode with the top bar (tools, the options of the selection), Layers, the canvas
-// and the Document JSON panel.
+// The editor's entry point: the top bar (tools, the options of the selection, Design / Animate / Puppet), Layers, the
+// canvas, the Inspector and the Document JSON panel; the timeline in Animate and Puppet; Clips and Parameters in
+// Puppet.
 
 import { findObject } from '../core/document.js';
 import { placeIcons } from './icons.js';
@@ -20,6 +21,8 @@ import { renderInspector } from './inspector.js';
 import { setupPanels } from './panels.js';
 import { render as renderJson, setupJson } from './json.js';
 import { setupConnectAi } from './connectAi.js';
+import { renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
+import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
 import { setupImageDrop } from './images.js';
 import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
 import { followChanges, onChange, redo, restore, setTool, state, undo, walkParts } from './state.js';
@@ -42,6 +45,8 @@ setupJson();
 setupImageDrop();
 setupConnectAi();
 setupNavigation(renderCanvas);
+setupPuppetPanels();
+setupTimeline(renderCanvas);
 
 let lastTool = state.tool;
 onChange(() => {
@@ -54,7 +59,9 @@ onChange(() => {
   renderOptions();
   renderInspector();
   renderLayers();
+  renderPuppetPanels();
   renderCanvas();
+  renderTimeline();
   renderJson();
 });
 
@@ -85,6 +92,8 @@ document.addEventListener('keydown', (event) => {
   } else if (ctrl && key === 'v') {
     if (!paste()) return;
   } else if (event.altKey && key === 'w') actions.close();
+  else if (state.mode !== 'design' && event.key === 'Enter') togglePlay();
+  else if (state.mode !== 'design' && (event.key === ',' || event.key === '.')) stepKey(event.key === ',' ? -1 : 1);
   else if (event.key === 'Escape' && state.tool === 'shape' && clearPicks()) {
     // the picked points were cleared
   } else if (event.key === 'Enter' && state.tool === 'shape' && createPicked()) {
@@ -108,6 +117,8 @@ document.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 1;
     const done = state.editing ? nudgePoints(arrow[0] * step, arrow[1] * step) : nudgeSelection(arrow[0] * step, arrow[1] * step);
     if (!done) return;
+  } else if ((event.key === 'Delete' || event.key === 'Backspace') && deleteChosenKey()) {
+    // the picked key of the timeline was deleted
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
     if (state.editing) deletePoints();
     else deleteSelected();

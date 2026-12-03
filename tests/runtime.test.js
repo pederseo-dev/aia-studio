@@ -98,7 +98,7 @@ const FIXTURES = {
     { op: 'create', type: 'vector', id: 'hand', parent: 'body', props: { bone: 'arm' } },
     { op: 'create', type: 'path', id: 'palm', parent: 'hand', props: { vertices: [{ x: 80, y: 40, name: 'tip' }, { x: 100, y: 40 }, { x: 100, y: 60 }] } },
     { op: 'create', type: 'param', id: 'lift' },
-    { op: 'create', type: 'clip', id: 'raise', props: { driver: { param: 'lift' }, tracks: { arm: { rotation: [{ t: 1, value: -90 }] } } } },
+    { op: 'create', type: 'clip', id: 'raise', props: { usage: 'puppet', driver: { param: 'lift' }, tracks: { arm: { rotation: [{ t: 1, value: -90 }] } } } },
     { op: 'create', type: 'clip', id: 'wave', props: { loop: 'pingpong', tracks: { arm: { rotation: [{ t: 0.5, value: 20, ease: 'ease-in-out' }] }, 'palm.tip': { y: [{ t: 1, value: 30 }] }, palm: { fill: [{ t: 1, value: '#ff0000' }] }, hand: { opacity: [{ t: 1, value: 0.5 }] } } } },
   ],
 };

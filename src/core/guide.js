@@ -28,8 +28,9 @@ Parts (inside a vector layer):
            4 vertices with curve handles. A part's vertices are in its layer's own coordinates: the same as the
            artboard's until the layer (or a group it is in) is moved, turned or scaled with its transform.
 Animation (at the root, never drawn; aia guide animation):
-  clip     keys over time (a pose is a clip with keys at one moment): aia key <doc> <clip> --at 0.5 arm.rotation=30
-  param    a control (head_turn, mouth) that scrubs the clips it drives: aia param, aia drive
+  clip     keys over time: a scene (Animate mode, a timeline to export) or, with --puppet, a puppet clip or pose
+           (Puppet mode, played live by an app): aia key <doc> <clip> --at 0.5 arm.rotation=30
+  param    Puppet: a control (head_turn, viseme) that scrubs the puppet clips it drives: aia param, aia drive
 
 Work like this:
   1. aia show <doc>                 read the document as it is saved
@@ -222,48 +223,106 @@ followed it to its parent bone; moving a layer out of its bone layer unbinds it.
 exports unless asked (render --bones); the person sees them in the editor, with Moho's bone tools.`,
   },
   animation: {
-    title: 'Animation: clips, poses and params',
-    text: `A clip holds keys over time; a pose is a clip with its keys at one moment (usually its end). Clips and params live
-at the root of the document, are never drawn and are not layers. The setup stays as it is: a clip only says how
-things differ from it at each moment.
+    title: 'Animation: scenes (Animate) and puppet clips, poses and params (Puppet)',
+    text: `A clip holds keys over time. Clips and params live at the root of the document, are never drawn and are not
+layers. The setup stays as it is: a clip only says how things differ from it at each moment. A clip is one of two
+things, as the editor's modes:
+- A scene (Animate mode, the default): a long timeline to export as video, Lottie or SVG. It plays the setup and
+  its own keys, nothing else: no params, no drivers. What it shows is what is exported.
+- A puppet clip (Puppet mode, --puppet): a short animation an app or its AI plays live (wave, blink, idle), or a
+  pose (keys at one moment, usually its end) that a param scrubs. It can key params.
 
-Keys (aia key; the clip is made if it is not there):
-  aia key puppet wave --at 0.3 elbow_r.rotation=-60 hand_r.rotation+=20 --ease ease-out
-  aia key puppet wave --at 0.6 elbow_r.rotation=-20
-  aia key puppet blink --at 0.1 lid.upper_lid+=0,12            (a point group, moved from the setup)
-  aia key puppet say_o --at 1 mouth.active=mouth_o jaw.chin=410,330 lip.fill=#c04040
+Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip with --puppet):
+  aia key puppet intro --at 0.3 elbow_r.rotation-=60 hand_r.rotation+=20 --ease ease-out
+  aia key puppet intro --at 0.6 elbow_r.rotation-=20
+  aia key puppet blink --at 0.1 lid.upper_lid+=0,12 --puppet    (a point group, moved from the setup)
+  aia key puppet say_o --at 1 mouth.active=mouth_o jaw.chin=410,330 lip.fill=#c04040 --puppet
 - Time is in seconds. Time 0 is the setup: a track with no key at 0 starts from the setup's value.
-- Values are absolute, as the setup stores them (a bone's rotation is relative to its parent bone); += and -= count
-  from the setup's value. A point is x,y in its layer's coordinates; a point without a name gets one when keyed.
+- Values are absolute, as the setup stores them (a bone's rotation is relative to its parent bone, so an arm may rest
+  at 180); += and -= count from the setup's value: prefer them for bones (elbow_r.rotation-=40), or read the setup
+  first (aia show <doc> <bone>, or aia keys <doc> <clip>, which gives each track's setup value).
+  A point is x,y in its layer's coordinates; a point without a name gets one when keyed.
 - What can be animated: a bone's x, y, rotation; a layer's x, y, rotation, scaleX, scaleY, opacity, visible; a
   switch's active (its variant, changing at the key); a part's fill, stroke, fillOpacity, strokeOpacity,
   strokeWidth, visible; a named point's x, y. Colors blend per channel.
 - --ease is the curve of the stretch leaving a key: linear, step (holds), ease-in, ease-out, ease-in-out, or
   x1,y1,x2,y2 (CSS's cubic-bezier). Ease out of a pose to make it settle; step for a cut.
-- aia keys <doc> <clip> lists the keys; aia key … --at t --delete [targets] takes some away; aia key … --pose <clip>
+- aia keys <doc> <clip> lists the keys; aia key … --at t --delete [targets] takes some away; aia key … --at t --to t2
+  [targets] moves them in time; aia key … --at t --ease ease-out [targets] (no values) changes their curve; aia key …
+  --at t --setup keys the setup's values of all the clip animates (back to rest); aia key … --pose <clip>
   copies what a pose sets as keys at t; aia clip <doc> <clip> --duration 2 --stretch changes the length, keys with it;
-  --loop loop (a cycle: make its last key equal its first) or pingpong.
+  --loop loop (a cycle: make its last key equal its first) or pingpong. aia clip <doc> lists scenes, puppet clips
+  and params.
+- In a scene, a pose is copied as keys: aia key puppet intro --at 2 --pose happy.
 
 Look at the motion, not one frame:
   aia render puppet --clip wave --times 0,0.15,0.3,0.45,0.6 --crop arm_r      (a strip of frames in one image)
   aia render puppet --clip wave --at 0.3 --bones · aia bounds puppet hand_r --clip wave --at 0.3
 
-Params scrub clips (Moho's smart bones). A param is a control the app, its AI or a slider sets; a clip that follows
-it is put at the time its value says, and what it changes from the setup adds on top of whatever else plays:
+Params scrub puppet clips (Moho's smart bones; Puppet mode only). A param is a control the app, its AI or a slider
+sets; a puppet clip that follows it is put at the time its value says, and what it changes from the setup adds on
+top of whatever else plays (aia drive makes the clip a puppet one if it is new):
   aia param puppet head_turn --min -1 --max 1 --default 0 --description "turns the head"
+  aia drive puppet head_right --by head_turn                    (0 → its start, 1 → its end)
   aia key puppet head_right --at 0.5 head.x+=10 nose.x+=14      (layers; an in-between: a 3/4 view)
   aia key puppet head_right --at 1 head.x+=18 nose.x+=30
-  aia drive puppet head_right --by head_turn                    (0 → its start, 1 → its end)
   aia drive puppet head_left --by head_turn=0..-1               (the other side, another clip)
-  aia param puppet mouth --options rest,a,o
+  aia param puppet viseme --options rest,a,o                    (not "mouth": the switch has that id; ids are shared)
+  aia drive puppet viseme_o --by viseme=o                       (an option shows its clip; visemes)
   aia key puppet viseme_o --at 1 mouth.active=mouth_o
-  aia drive puppet viseme_o --by mouth=o                        (an option shows its clip; visemes)
-  aia render puppet --param head_turn=0.5,mouth=o
+  aia render puppet --param head_turn=0.5,viseme=o
 Keep every param's rest at the start of the clips it drives, so the setup shows when nobody sets them. A clip that
-plays can key a param (aia key puppet talk --at 0.2 mouth=o), so it reuses the expressions instead of repeating keys.
+plays can key a param (aia key puppet talk --at 0.2 viseme=o --puppet), so it reuses the expressions instead of
+repeating keys.
 
 What the store keeps right for you: renaming what a clip animates (an object, a point, a variant, a param) renames it
-in the clip; deleting it takes it out of the clip.`,
+in the clip; deleting it takes it out of the clip.
+
+Recipes: aia guide motion.`,
+  },
+
+  motion: {
+    title: 'Animation recipes: poses first, a walk cycle without sliding, a blink, visemes, a head turn',
+    text: `Poses first, then the in-betweens. Block the story in a few key poses (the extremes: the start, the
+highest, the lowest, the end), look at them as a strip, and only then add breakdowns between them. Keep the keys
+of one pose at one time for every part it moves, so the pose reads as one moment:
+  aia key puppet jump --at 0 hips.y+=0                         (a crouch comes next)
+  aia key puppet jump --at 0.25 hips.y+=30 knee_l.rotation=40 knee_r.rotation=40 --ease ease-out
+  aia key puppet jump --at 0.6 hips.y-=80 knee_l.rotation=5 knee_r.rotation=5 --ease ease-in-out
+  aia key puppet jump --at 1 --setup                           (lands back at rest)
+  aia render puppet --clip jump --times 0,0.25,0.6,1
+- Timing is spacing: keys close together are fast, far apart slow. Move a whole pose with --at t --to t2.
+- Overlap: a part that hangs (an arm, a tail, hair) reaches its pose a little after the body: key it 0.05–0.1 s later.
+- Ease out of a pose (ease-out on the key before) to settle into it; step for a cut or a hold.
+- A pose kept as a puppet clip (keys at its end) is reused: aia key puppet jump --at 0.25 --pose crouch.
+
+A walk cycle without sliding (a loop):
+  1. Make it loop: aia clip puppet walk --duration 1 --loop loop --puppet. Its last key must equal its first.
+  2. Four poses per step, two steps per cycle: contact (heel down, legs apart) at 0, down (weight on the front leg,
+     hips lowest) at 0.125, passing (the back leg swings under, hips highest) at 0.25, up at 0.375, and contact of
+     the other leg at 0.5; the second step mirrors the first, back to the first contact at 1.
+  3. No sliding: while a foot is down it must stay at the same place on the ground. In a walk in place, the planted
+     foot moves back at the speed the body would move forward: if a step is 120 px long and lasts 0.5 s, the planted
+     foot goes from x+60 to x-60 in those 0.5 s, linear (no ease, or it slides back and forth).
+  4. Measure, do not guess: aia bounds puppet foot_l --clip walk --at 0 and --at 0.25 give where the foot is; the
+     planted foot's bottom must keep its y (on the ground) and move evenly in x.
+  5. Look at a strip of the whole cycle: aia render puppet --clip walk --times 0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1
+- Hips bob twice per cycle (down at each contact's weight, up at each passing); arms swing opposite to the legs, a
+  little late (overlap).
+
+A blink (a puppet clip an app plays now and then):
+  aia key puppet blink --at 0.06 lid.upper_lid+=0,12 --puppet   (closed: a point group moved down)
+  aia key puppet blink --at 0.12 lid.upper_lid+=0,0             (open again; fast, 0.1–0.15 s in all)
+
+Visemes (lip sync, an enum param with one clip per mouth shape):
+  aia param puppet viseme --options rest,a,e,o,m        (a name of its own: the mouth switch is "mouth")
+  aia drive puppet viseme_a --by viseme=a
+  aia key puppet viseme_a --at 1 mouth.active=mouth_a
+  (one switch variant per shape, or the jaw and lips' points keyed: jaw.chin+=0,14)
+  Then a talking clip keys the param: aia key puppet talk --at 0.1 viseme=a --puppet, then --at 0.2 viseme=m …
+
+A head turn (a number param, both sides, in-betweens for a 3/4 view): see aia guide animation (Params). Keep the
+param's rest at 0 and both clips' starts at the setup, so nothing moves at rest.`,
   },
 };
 

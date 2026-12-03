@@ -7,8 +7,8 @@
 //   undo brings it back.
 
 import { childrenOf, findObject } from './document.js';
-import { channelOf, targetOf } from './pose.js';
-import { POINT_REF } from './points.js';
+import { ANIMATABLE, channelOf, evaluate, isScene, keysParams, restOf, setupValue, targetOf, trackValue, tracksOf } from './pose.js';
+import { POINT_REF, nextPointName } from './points.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -20,17 +20,13 @@ import { POINT_REF } from './points.js';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 
-/** @param {DocObject} clip @returns {Tracks} */
-const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
-
 /** What a target can animate, for a message. @param {Doc} doc @param {string} target */
 function animatableList(doc, target) {
   const found = targetOf(doc, target);
   if (!found) return '';
   if (found.type === 'point') return 'x, y';
   if (found.type === 'param') return 'value';
-  const props = ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'opacity', 'visible', 'active', 'fill', 'stroke', 'fillOpacity', 'strokeOpacity', 'strokeWidth'];
-  return props.filter((p) => channelOf(doc, target, p)).join(', ') || 'nothing';
+  return Object.keys(ANIMATABLE[found.type] ?? {}).filter((p) => channelOf(doc, target, p)).join(', ') || 'nothing';
 }
 
 /**
@@ -92,7 +88,9 @@ export function clipsError(doc) {
         const where = `clip ${clip.id}, ${target}.${property}`;
         const problem = channelError(doc, target, property);
         if (problem) return `${where}: ${problem}`;
-        if (driver && findObject(doc, target)?.type === 'param') return `${where}: a clip a param drives cannot key params`;
+        if (!keysParams(clip) && findObject(doc, target)?.type === 'param') {
+          return `${where}: ${isScene(clip) ? 'a scene keys no params (params are Puppet\'s; copy a pose as keys instead)' : 'a clip a param drives cannot key params'}`;
+        }
         for (const key of keys) {
           if (key.t > duration + 1e-9) return `${where}: a key at ${key.t} s is past the clip's end (duration ${duration})`;
           const bad = keyValueError(doc, target, property, key.value);
@@ -101,6 +99,7 @@ export function clipsError(doc) {
       }
     }
     if (!driver) continue;
+    if (isScene(clip)) return `clip ${clip.id} is a scene, and a param drives only puppet clips (usage "puppet")`;
     const param = findObject(doc, driver.param);
     if (param?.type !== 'param') return `clip ${clip.id} is driven by "${driver.param}", but there is no param with that id`;
     if (param.kind === 'enum') {
@@ -169,7 +168,8 @@ export function renamePointTrackOps(doc, old, next) {
 
 /**
  * The `set`s that mend the clips a batch left animating what it took away (an object or a point deleted, a variant a
- * key shows gone) or following a param it deleted: those tracks, keys and drivers go. What the batch sets on a clip
+ * key shows gone) or following a param it deleted or changed so the driver no longer fits (another kind, the option
+ * gone): those tracks, keys and drivers go, and undo brings them back. What the batch sets on a clip
  * itself is not mended (a typo is refused).
  * @param {Doc} before @param {Doc} after @param {Operation[]} ops the batch
  * @returns {Operation[]}
@@ -214,9 +214,12 @@ export function mendClips(before, after, ops) {
       }
       if (changed) props.tracks = kept;
     }
-    const driver = /** @type {{ param?: string } | undefined} */ (clip.driver);
-    if (driver?.param && !setDriver.has(clip.id) && findObject(after, driver.param)?.type !== 'param' && findObject(before, driver.param)?.type === 'param') {
-      props.driver = null;
+    const driver = /** @type {{ param?: string, equals?: string } | undefined} */ (clip.driver);
+    if (driver?.param && !setDriver.has(clip.id) && findObject(before, driver.param)?.type === 'param') {
+      const param = findObject(after, driver.param);
+      const options = Array.isArray(param?.options) ? param.options : [];
+      const fits = param?.type === 'param' && (param.kind === 'enum' ? driver.equals !== undefined && options.includes(driver.equals) : driver.equals === undefined);
+      if (!fits) props.driver = null;
     }
     if (Object.keys(props).length) mends.push({ op: 'set', target: clip.id, props });
   }
@@ -272,8 +275,7 @@ export function withoutKeys(tracks, t, which) {
     /** @type {Record<string, Key[]>} */
     const kept = {};
     for (const [property, keys] of Object.entries(properties)) {
-      const named = !which.length || which.includes(target) || which.includes(`${target}.${property}`);
-      const left = named ? keys.filter((k) => t !== undefined && !sameTime(k.t, t)) : keys;
+      const left = isNamed(which, target, property) ? keys.filter((k) => t !== undefined && !sameTime(k.t, t)) : keys;
       removed += keys.length - left.length;
       if (left.length) kept[property] = left;
     }
@@ -296,6 +298,139 @@ export function scaledTracks(tracks, factor) {
   );
 }
 
+/**
+ * Whether a track is one `which` names ("target.property" or a whole target; every track when it is empty).
+ * @param {string[]} which @param {string} target @param {string} property
+ */
+const isNamed = (which, target, property) => !which.length || which.includes(target) || which.includes(`${target}.${property}`);
+
+/**
+ * A clip's tracks with the keys at time `from` of the tracks `which` names moved to time `to`, each keeping its value
+ * and curve. A track that already has a key at `to` is refused (dropping one key on another would lose it).
+ * @param {Tracks} tracks @param {number} from @param {number} to @param {string[]} which
+ * @returns {{ tracks: Tracks, moved: number }}
+ */
+export function movedKeys(tracks, from, to, which) {
+  /** @type {Tracks} */
+  const out = {};
+  let moved = 0;
+  for (const [target, properties] of Object.entries(tracks)) {
+    /** @type {Record<string, Key[]>} */
+    const kept = {};
+    for (const [property, keys] of Object.entries(properties)) {
+      const at = isNamed(which, target, property) ? keys.findIndex((k) => sameTime(k.t, from)) : -1;
+      if (at < 0 || sameTime(from, to)) {
+        kept[property] = keys;
+        continue;
+      }
+      if (keys.some((k, i) => i !== at && sameTime(k.t, to))) throw new Error(`${target}.${property} already has a key at ${roundTime(to)} s: move or delete that one first`);
+      kept[property] = keys.map((k, i) => (i === at ? { ...k, t: roundTime(to) } : k)).sort((a, b) => a.t - b.t);
+      moved++;
+    }
+    out[target] = kept;
+  }
+  return { tracks: out, moved };
+}
+
+/**
+ * A clip's tracks with the curve leaving the keys at time t (of the tracks `which` names) changed.
+ * @param {Tracks} tracks @param {number} t @param {string[]} which @param {import('./pose.js').Ease} ease
+ * @returns {{ tracks: Tracks, changed: number }}
+ */
+export function easedKeys(tracks, t, which, ease) {
+  let changed = 0;
+  /** @type {Tracks} */
+  const out = {};
+  for (const [target, properties] of Object.entries(tracks)) {
+    out[target] = Object.fromEntries(
+      Object.entries(properties).map(([property, keys]) => [
+        property,
+        keys.map((k) => {
+          if (!isNamed(which, target, property) || !sameTime(k.t, t)) return k;
+          changed++;
+          const { ease: _old, ...key } = k;
+          return ease === 'linear' ? key : { ...key, ease };
+        }),
+      ]),
+    );
+  }
+  return { tracks: out, changed };
+}
+
+/**
+ * The value a clip itself gives a channel at time t (its keys from the setup's value, without params or other clips).
+ * @param {Doc} doc @param {DocObject} clip @param {string} target @param {string} property @param {number} t
+ */
+export function ownValue(doc, clip, target, property, t) {
+  const setup = setupValue(doc, target, property);
+  const keys = tracksOf(clip)[target]?.[property];
+  const channel = channelOf(doc, target, property);
+  return keys && channel ? trackValue(keys, t, channel.kind, setup) : setup;
+}
+
+/**
+ * What another clip (a pose) sets at its end, as keys to put in a clip (as `aia key --pose`). A scene takes no params.
+ * @param {Doc} doc @param {DocObject} pose @param {{ params?: boolean }} [options]
+ * @returns {{ target: string, property: string, value: unknown }[]}
+ */
+export function poseEntries(doc, pose, { params = true } = {}) {
+  const end = Number(pose.duration ?? 1);
+  return Object.entries(tracksOf(pose)).flatMap(([target, properties]) =>
+    Object.keys(properties)
+      .filter((property) => !!channelOf(doc, target, property) && (params || findObject(doc, target)?.type !== 'param'))
+      .map((property) => ({ target, property, value: ownValue(doc, pose, target, property, end) })),
+  );
+}
+
+/**
+ * The setup's values of everything a clip animates (a param's rest), as keys: back to the setup at a time.
+ * @param {Doc} doc @param {DocObject} clip
+ * @returns {{ target: string, property: string, value: unknown }[]}
+ */
+export function setupEntries(doc, clip) {
+  return Object.entries(tracksOf(clip)).flatMap(([target, properties]) =>
+    Object.keys(properties).filter((property) => !!channelOf(doc, target, property)).map((property) => ({ target, property, value: setupValue(doc, target, property) })),
+  );
+}
+
+/**
+ * Puppet: what the params moved from their rest add to each number seen at a moment, so what a tool keys there can
+ * hold the clip's own value (keyedBatch's offsets).
+ * @param {Doc} doc @param {import('./pose.js').Moment} moment
+ * @returns {import('./pose.js').Values}
+ */
+export function paramOffsets(doc, moment) {
+  if (!moment.params || !Object.keys(moment.params).length) return {};
+  const shown = evaluate(doc, moment);
+  const rest = evaluate(doc, { clip: moment.clip, t: moment.t });
+  /** @type {import('./pose.js').Values} */
+  const offsets = {};
+  for (const [target, props] of Object.entries(shown)) {
+    for (const [property, value] of Object.entries(props)) {
+      const base = rest[target]?.[property] ?? setupValue(doc, target, property);
+      if (typeof value === 'number' && typeof base === 'number' && value !== base) (offsets[target] ??= {})[property] = value - base;
+    }
+  }
+  return offsets;
+}
+
+/**
+ * The driver a clip gets when a param first drives it (the editor's «Driven by» and aia drive): a number param from
+ * its rest to its max (to its min when the rest is the max); an enum's last option that is not its rest.
+ * @param {DocObject} param
+ * @returns {{ param: string, from: number, to: number } | { param: string, equals: string }}
+ */
+export function defaultDriver(param) {
+  const rest = restOf(param);
+  if (param.kind === 'enum') {
+    const options = /** @type {string[]} */ (Array.isArray(param.options) ? param.options : []);
+    return { param: param.id, equals: [...options].reverse().find((o) => o !== rest) ?? options[0] ?? '' };
+  }
+  const from = Number(rest);
+  const max = Number(param.max ?? 1);
+  return { param: param.id, from, to: max === from ? Number(param.min ?? 0) : max };
+}
+
 /** Every time a clip has a key at, in order. @param {DocObject} clip @returns {number[]} */
 export function keyTimes(clip) {
   /** @type {number[]} */
@@ -304,4 +439,108 @@ export function keyTimes(clip) {
     for (const keys of Object.values(properties)) for (const k of keys) if (!times.some((t) => sameTime(t, k.t))) times.push(k.t);
   }
   return times.sort((a, b) => a - b);
+}
+
+/** Props of an object that are the editor's, not the drawing's: a tool's batch changes them in any mode. */
+const EDITOR_PROPS = new Set(['locked']);
+/** Where a layer turns: the setup's. A tool that moves it moves the layer too, to keep it in place: both are left out. */
+const PIVOT_PROPS = new Set(['originX', 'originY']);
+
+/**
+ * A batch the editor's tools wrote against the working document (the setup with the open clip's values: withValues
+ * in skeleton.js) in Animate or Puppet, turned into keys of that clip at time t, as v1's autokey: each animatable
+ * property it sets is keyed with the value it sets; a part's vertices that moved are keyed as their points (named
+ * first, as welding names them, when they have no name). What only manages the document goes through as it is
+ * (deleting, moving or renaming objects, the clips and params themselves, locking); what cannot be animated (drawing,
+ * rigging, adding or deleting points, the document's settings) is left out, and said in `ignored`.
+ * @param {Doc} setup the saved document @param {Doc} working @param {Operation[]} ops @param {string} clipId @param {number} t
+ * @param {{ offsets?: import('./pose.js').Values }} [options] offsets: what moved params add to the values seen
+ *   (Puppet), taken out of the numbers keyed, so a key holds the clip's own value
+ * @returns {{ ops: Operation[], keyed: string[], ignored: string[] }}
+ */
+export function keyedBatch(setup, working, ops, clipId, t, { offsets = {} } = {}) {
+  /** @type {Operation[]} */
+  const through = [];
+  /** @type {{ target: string, property: string, value: unknown }[]} */
+  const entries = [];
+  /** @type {Set<string>} */
+  const ignored = new Set();
+  /** @type {Map<string, import('./geometry.js').Vertex[]>} the setup's vertices of parts whose points get a name */
+  const named = new Map();
+  /** @param {string} target @param {string} property @param {unknown} value */
+  const key = (target, property, value) => {
+    const offset = offsets[target]?.[property];
+    const own = typeof value === 'number' && typeof offset === 'number' ? Math.round((value - offset) * 100) / 100 : value;
+    const at = entries.findIndex((e) => e.target === target && e.property === property);
+    if (at >= 0) entries[at].value = own;
+    else entries.push({ target, property, value: own });
+  };
+  for (const op of ops) {
+    const object = typeof op.target === 'string' ? findObject(setup, op.target) : undefined;
+    const animationOwn = op.op === 'create' ? op.type === 'clip' || op.type === 'param' : object?.type === 'clip' || object?.type === 'param';
+    if (animationOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
+      through.push(op);
+      continue;
+    }
+    if (op.op !== 'set' || !object || !op.props || typeof op.props !== 'object') {
+      ignored.add(op.op === 'create' ? `making ${op.type === 'path' ? 'shapes' : `${op.type} layers`}` : op.target === 'meta' ? 'the document’s settings' : String(op.op));
+      continue;
+    }
+    if (Object.keys(op.props).some((p) => PIVOT_PROPS.has(p))) {
+      ignored.add('moving the pivot');
+      continue;
+    }
+    /** @type {Record<string, unknown>} */
+    const editor = {};
+    for (const [property, value] of Object.entries(op.props)) {
+      if (EDITOR_PROPS.has(property)) editor[property] = value;
+      else if (property === 'vertices' && object.type === 'path') keyPoints(object, /** @type {any[]} */ (value));
+      else if (channelOf(setup, object.id, property)) key(object.id, property, value);
+      else ignored.add(property === 'vertices' || property === 'holes' ? 'reshaping' : property);
+    }
+    if (Object.keys(editor).length) through.push({ op: 'set', target: object.id, props: editor });
+  }
+
+  /** The points of a part that moved, keyed by name. @param {DocObject} part the setup's @param {any[]} next */
+  function keyPoints(part, next) {
+    const before = /** @type {any[]} */ (findObject(working, part.id)?.vertices ?? []);
+    const own = /** @type {import('./geometry.js').Vertex[]} */ (Array.isArray(part.vertices) ? part.vertices : []);
+    if (!Array.isArray(next) || next.length !== own.length) {
+      ignored.add('adding or deleting points');
+      return;
+    }
+    next.forEach((v, i) => {
+      const was = before[i];
+      if (!v || !was || (Math.abs(v.x - was.x) < 1e-6 && Math.abs(v.y - was.y) < 1e-6)) return;
+      // A shared point is its owner's: the key goes to that point.
+      const ref = own[i].ref;
+      if (typeof ref === 'string') {
+        key(ref, 'x', Math.round(v.x * 100) / 100);
+        key(ref, 'y', Math.round(v.y * 100) / 100);
+        return;
+      }
+      let name = (named.get(part.id) ?? own)[i].name;
+      if (!name) {
+        const vertices = named.get(part.id) ?? own.map((w) => ({ ...w }));
+        name = nextPointName({ ...part, vertices });
+        vertices[i] = { ...vertices[i], name };
+        named.set(part.id, vertices);
+      }
+      key(`${part.id}.${name}`, 'x', Math.round(v.x * 100) / 100);
+      key(`${part.id}.${name}`, 'y', Math.round(v.y * 100) / 100);
+    });
+  }
+
+  const clip = findObject(setup, clipId);
+  /** @type {Operation[]} */
+  const keyed = [];
+  if (clip && entries.length) {
+    keyed.push(...[...named].map(([target, vertices]) => ({ op: 'set', target, props: { vertices } })));
+    /** @type {Record<string, unknown>} */
+    const props = { tracks: withKeys(tracksOf(clip), t, entries) };
+    if (t > Number(clip.duration ?? 1) + 1e-9) props.duration = roundTime(t);
+    keyed.push({ op: 'set', target: clipId, props });
+  }
+  const keyedNames = [...new Set(entries.map((e) => `${e.target}.${e.property}`))];
+  return { ops: [...through, ...keyed], keyed: keyedNames, ignored: [...ignored] };
 }

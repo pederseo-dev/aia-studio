@@ -139,7 +139,18 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 
 /* ---------- Workspace ---------- */
 
-#space { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); }
+/* As v1's: Layers, the canvas and the right panel; in Animate and Puppet the timeline under Layers and the canvas,
+   from the left edge, and the right panel down to the bottom. */
+#space {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "layers canvas right" "time time right";
+}
+#layers-panel { grid-area: layers; }
+#canvas-area { grid-area: canvas; }
+#right-panel { grid-area: right; }
+#timeline { grid-area: time; }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 #layers-panel { border-right: 1px solid var(--border); }
 #right-panel { border-left: 1px solid var(--border); }
@@ -430,3 +441,92 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 #canvas[data-tool="addBone"], #canvas[data-tool="bindPoints"] { cursor: crosshair; }
 /* A bone tool's hint in the options bar: one line, cut with … (the whole text is its tooltip). */
 .bar-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; max-width: 360px; }
+
+/* ---------- Animate and Puppet (timeline.js, puppetPanels.js) ---------- */
+
+body:not([data-mode="puppet"]) .puppet-only { display: none !important; }
+body[data-mode="design"] .timeline-only { display: none !important; }
+#timeline { height: 240px; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
+.tl-empty { margin: auto; padding: 0 16px; color: var(--faint); text-align: center; }
+.tl-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 4px 8px 0; background: var(--background); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tl-tabs .tab { margin-bottom: -1px; }
+.tl-tabs .tab-new { width: 22px; height: 22px; margin: 0 0 2px 2px; }
+.tl-tabs .tab .rename { width: 110px; height: 20px; }
+.tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 8px; border-bottom: 1px solid var(--border); min-height: 32px; }
+/* The playback stays in the middle while the sides fit; the left side never shrinks under its controls. */
+.tl-bar .zone { display: flex; align-items: center; gap: 4px; }
+.tl-bar .zone.left { flex: 1 1 0; min-width: max-content; }
+.tl-bar .zone.center { flex: none; }
+.tl-bar .zone.right { flex: 1 1 0; justify-content: flex-end; }
+.tl-bar .tl-description { width: 200px; height: 22px; }
+.tl-bar .tl-time { min-width: 64px; margin: 0 10px 0 4px; font-variant-numeric: tabular-nums; color: var(--accent); }
+.tl-bar .tl-field { display: inline-flex; align-items: center; gap: 4px; color: var(--soft); margin-right: 8px; }
+.tl-bar .tl-field input { width: 58px; height: 22px; }
+.tl-bar select { height: 22px; }
+.tl-bar select option { background: var(--panel); color: var(--text); }
+.tl-rows { position: relative; flex: 1; overflow: auto; }
+.tl-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); height: 22px; border-bottom: 1px solid #0000001a; }
+.tl-name { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-right: 1px solid var(--border); background: var(--panel); position: sticky; left: 0; z-index: 2; min-width: 0; }
+.tl-name .tl-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-name .tl-value { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.tl-name.link { cursor: pointer; }
+.tl-name.link:hover .tl-label { color: var(--accent); }
+.tl-lane { position: relative; cursor: text; }
+.tl-ruler { position: sticky; top: 0; z-index: 3; background: var(--panel-2); height: 20px; }
+.tl-ruler .tl-name { background: var(--panel-2); }
+.tl-tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 10px; color: var(--soft); pointer-events: none; }
+.tl-tick::after { content: ''; position: absolute; left: 50%; top: 13px; height: 4px; border-left: 1px solid var(--faint); }
+.tl-end { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--faint); pointer-events: none; }
+.tl-row.tl-group .tl-name { font-weight: 600; }
+.tl-row.tl-channel .tl-name { padding-left: 22px; }
+.tl-row.unkeyed .tl-label { opacity: 0.5; }
+.tl-row.tl-all .tl-name { color: var(--soft); }
+.tl-hint { margin: 10px; color: var(--faint); }
+.tl-key { position: absolute; top: 50%; width: 10px; height: 10px; padding: 0; border: 1px solid #0009; border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg); background: #7bd88f; z-index: 1; }
+.tl-key:hover { border-color: #fff; }
+.tl-key.current { box-shadow: 0 0 0 2px var(--accent); }
+.tl-key.step { background: #f0c03a; }
+.tl-key.ease { background: #b197fc; }
+.tl-key.bezier { background: #74c0fc; }
+.tl-key.mixed { background: #f4f0ea; }
+.tl-key.all { background: #9a9187; width: 8px; height: 8px; }
+.tl-key.chosen { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+.tl-key { cursor: ew-resize; touch-action: none; }
+.tl-pin { border: 0; background: none; padding: 0 2px; color: var(--soft); font-size: 11px; line-height: 1; cursor: pointer; }
+.tl-pin:hover { color: var(--accent); }
+.tl-text { height: 22px; padding: 0 8px; white-space: nowrap; }
+.tl-bar .tl-pose { height: 22px; }
+.tl-chosen { white-space: nowrap; }
+#timeline:focus { outline: none; }
+.tl-span input { width: 52px; }
+.param .name.link { cursor: pointer; }
+.param .name.link:hover { color: var(--accent); }
+.param.selected .name { color: var(--accent); }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; z-index: 4; }
+
+/* Clips and Parameters: short lists over the Inspector. */
+#right-panel > #clips-section, #right-panel > #params-section { flex: 0 1 auto; max-height: 34%; }
+.list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
+.list .empty, .params .empty { padding: 6px 10px; margin: 0; color: var(--faint); }
+.list-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; cursor: default; }
+.list-row:hover { background: var(--panel-2); }
+.list-row.selected { background: var(--selection); }
+.list-row .kind { display: inline-flex; color: var(--soft); }
+.list-row .kind .ico { width: 16px; height: 16px; }
+.list-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row .driver { color: var(--accent); font-size: 11px; white-space: nowrap; }
+.list-row .meta { color: var(--faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.list-row .rename, .param .rename { flex: 1; min-width: 0; height: 20px; }
+.params { overflow-y: auto; padding: 4px 10px 8px; }
+.param { padding: 4px 0 6px; border-bottom: 1px solid #0000001f; }
+.param-head { display: flex; align-items: center; gap: 6px; }
+.param-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.param-value { color: var(--faint); font-variant-numeric: tabular-nums; }
+.param.moved .param-value { color: var(--accent); }
+.param-head button.icon.small { width: 20px; height: 20px; }
+.param-head button.icon.small .ico { width: 13px; height: 13px; }
+.param-control { width: 100%; margin: 2px 0; }
+select.param-control { height: 22px; }
+select.param-control option { background: var(--panel); color: var(--text); }
+.param-drives { color: var(--faint); font-size: 11px; }
+body:not([data-mode="design"]) #options .draw-style { display: none !important; }

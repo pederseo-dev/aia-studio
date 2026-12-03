@@ -99,15 +99,25 @@ export function boneOnArtboard(doc, bone) {
 
 /**
  * The document as some animated values pose it (evaluate in pose.js gives them; turnValues turns a test pose into
- * them): a copy with those values, the vertices bound to a bone that moved moved in their layer, and the layers bound
- * to one with a delta their matrix applies (BONE_DELTA in transform.js). Shared points follow their owner's bone,
- * their handles turning with it; an animated point moves in the setup's space, then its bone moves it. A layer
- * without an origin that is transformed (in the setup or by the values) keeps the pivot it has in the setup. The same
- * document when nothing is animated. Take it before resolveDoc.
+ * them): the setup with those values (withValues), drawn as its bones move it (skinned). The same document when
+ * nothing is animated. Take it before resolveDoc.
  * @param {Doc} doc @param {Values} [values]
  * @returns {Doc}
  */
 export function posedDoc(doc, values) {
+  if (!values || !Object.keys(values).length) return doc;
+  return skinned(doc, withValues(doc, values));
+}
+
+/**
+ * The setup with some animated values in it: each object's animated properties, and each animated point where it is
+ * keyed (in its layer, before any bone moves it). It is the document the editor's tools edit in Animate and Puppet,
+ * so what they change is read against what is seen; a layer transformed without an origin gets the pivot it has in
+ * the setup. The same document when nothing is animated.
+ * @param {Doc} doc the setup @param {Values} [values]
+ * @returns {Doc}
+ */
+export function withValues(doc, values) {
   if (!values || !Object.keys(values).length) return doc;
   const rig = boneRigOf(doc);
   /** @type {Map<string, Record<string, unknown>>} the animated points of each part, by name */
@@ -119,24 +129,49 @@ export function posedDoc(doc, values) {
     if (!pointsOf.has(part)) pointsOf.set(part, {});
     /** @type {Record<string, unknown>} */ (pointsOf.get(part))[target.slice(dot + 1)] = v;
   }
-  /** @type {Map<string, DocObject>} */
-  const copies = new Map();
-  const posed = {
+  return {
     ...doc,
     objects: doc.objects.map((o) => {
       const own = values[o.id];
+      const points = pointsOf.get(o.id);
+      if (!own && !points) return o;
       const copy = own ? { ...o, ...own } : { ...o };
       // Its pivot would follow its posed content otherwise.
-      if (isLayer(o) && !originOf(o) && (isTransformed(o) || (own && isTransformed(copy)))) {
+      if (isLayer(o) && !originOf(o) && isTransformed(copy)) {
         const p = rig.pivot(o);
         Object.assign(copy, { originX: p.x, originY: p.y });
       }
-      const points = pointsOf.get(o.id);
       if (points) {
         copy.vertices = verticesOf(o).map((v) => {
           const at = v.name ? /** @type {{ x?: number, y?: number } | undefined} */ (points[v.name]) : undefined;
           return at ? { ...v, x: at.x ?? v.x, y: at.y ?? v.y } : v;
         });
+      }
+      return copy;
+    }),
+  };
+}
+
+/**
+ * How a working document (the setup with animated values: withValues, or a tool's preview of it) is drawn: the
+ * vertices bound to a bone that moved from the setup moved in their layer, and the layers bound to one with a delta
+ * their matrix applies (BONE_DELTA in transform.js). Shared points follow their owner's bone, their handles turning
+ * with it. A transformed layer without an origin keeps the pivot it has in the setup. A copy.
+ * @param {Doc} setup @param {Doc} working
+ * @returns {Doc}
+ */
+export function skinned(setup, working) {
+  const rig = boneRigOf(setup);
+  /** @type {Map<string, DocObject>} */
+  const copies = new Map();
+  const posed = {
+    ...working,
+    objects: working.objects.map((o) => {
+      const copy = { ...o };
+      if (isLayer(o) && !originOf(o) && isTransformed(o)) {
+        const before = rig.byId.get(o.id);
+        const p = before ? rig.pivot(before) : pivotOf(working, o);
+        Object.assign(copy, { originX: p.x, originY: p.y });
       }
       copies.set(o.id, copy);
       return copy;
@@ -203,7 +238,7 @@ function poseBoneLayer(posed, copies, layerRig, rig) {
   /** @type {Map<string, Matrix>} */
   const now = new Map();
   for (const bone of bones) {
-    const b = /** @type {DocObject} */ (copies.get(bone.id));
+    const b = copies.get(bone.id) ?? bone;
     const parent = b.parent ? now.get(b.parent) : undefined;
     const own = multiply(translate(Number(b.x ?? 0), Number(b.y ?? 0)), rotate(Number(b.rotation ?? 0)));
     now.set(b.id, parent ? multiply(parent, own) : own);
@@ -223,7 +258,8 @@ function poseBoneLayer(posed, copies, layerRig, rig) {
   // From each layer's coordinates to the bone layer's, posed.
   const posedOf = new Map([[layer.id, IDENTITY]]);
   for (const o of members) {
-    const copy = /** @type {DocObject} */ (copies.get(o.id));
+    const copy = copies.get(o.id);
+    if (!copy) continue;
     const inSetup = setupOf.get(/** @type {string} */ (o.parent));
     const inPose = posedOf.get(/** @type {string} */ (o.parent));
     if (!inSetup || !inPose) continue;

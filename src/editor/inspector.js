@@ -47,6 +47,11 @@ const OPACITY_OF = /** @type {Record<string, string>} */ ({ fill: 'fillOpacity',
 const SHOWN_WITH = new Set([...Object.values(COMPANIONS), ...Object.values(OPACITY_OF)]);
 /** A part's properties that are edited on the canvas, not in the Inspector (its points, holes, closing, pivot, hidden edges). */
 const HIDDEN_FOR_PARTS = new Set(['vertices', 'holes', 'closed', 'originX', 'hiddenEdges']);
+/** What is not flipped nor ordered: the document's settings, bones, clips and params. */
+const NOT_DRAWN = new Set(['meta', 'bone', 'clip', 'param']);
+/** A param's fields of each kind. */
+const NUMBER_PARAM = new Set(['min', 'max', 'default']);
+const ENUM_PARAM = new Set(['options', 'initial']);
 
 const MIXED = Symbol('mixed');
 
@@ -306,6 +311,25 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
     span.className = 'faint';
     span.textContent = mixed ? 'mixed' : `${value ?? 'The first one'} (pick it with ▾ in Layers)`;
     return row(labelOf(key), spec.help, span);
+  }
+  if (spec.type === 'names') {
+    // A list of names (an enum param's options), typed with commas.
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = mixed ? '' : Array.isArray(value) ? value.join(', ') : '';
+    input.placeholder = mixed ? 'mixed' : 'rest, a, e, o';
+    input.addEventListener('change', () => change(input.value.split(/[\s,]+/).filter(Boolean)));
+    return row(labelOf(key), spec.help, input);
+  }
+  if (key === 'initial' && targets.length === 1 && targets[0].values.type === 'param') {
+    // An enum param's rest: one of its options (the first when none is chosen).
+    const options = /** @type {string[]} */ (Array.isArray(targets[0].values.options) ? targets[0].values.options : []);
+    const choose = document.createElement('select');
+    choose.add(new Option(`The first (${options[0] ?? 'none'})`, ''));
+    for (const o of options) choose.add(new Option(o, o));
+    choose.value = typeof value === 'string' && options.includes(value) ? value : '';
+    choose.addEventListener('change', () => change(choose.value || null));
+    return row(labelOf(key), spec.help, choose);
   }
   if (spec.type === 'pointGroups') {
     const span = document.createElement('span');
@@ -586,19 +610,22 @@ export function renderInspector() {
       help.className = 'type-help';
       help.textContent = spec.help;
       parts.push(help);
-      const flippable = objects.length > 0 && !state.editing && objects.every((o) => o.type !== 'meta' && o.type !== 'bone');
+      const flippable = objects.length > 0 && !state.editing && objects.every((o) => !NOT_DRAWN.has(o.type));
       if (flippable) {
         const unlocked = objects.every((o) => !isLocked(o.id));
         parts.push(flipRow(unlocked), orderRow(unlocked));
       }
       for (const [name, property] of Object.entries(spec.properties)) {
         if (SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
+        // A param shows the fields of its kind: a number's range and rest, or an enum's options and rest.
+        if (typeOf(targets) === 'param' && (targets.some((t) => t.values.kind === 'enum') ? NUMBER_PARAM.has(name) : ENUM_PARAM.has(name))) continue;
         parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));
       }
       const only = objects.length === 1 ? objects[0] : null;
       if (only?.type === 'vector' && isTransformed(only)) parts.push(applyTransformRow(only));
     }
   }
-  parts.push(exportSection());
+  // Clips and params are not drawn: nothing to export of them alone.
+  if (!objects.some((o) => o.type === 'clip' || o.type === 'param')) parts.push(exportSection());
   panel.replaceChildren(...parts);
 }

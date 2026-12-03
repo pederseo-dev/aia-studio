@@ -1,8 +1,10 @@
 // The tool selector: one button per group showing the group's current tool (a click picks it), and a small arrow
-// that opens the group's menu with all its tools and their keys.
+// that opens the group's menu with all its tools and their keys. And the Design / Animate / Puppet switch.
 
 import { icon } from './icons.js';
-import { setTool, state } from './state.js';
+import { setMode, setTool, state } from './state.js';
+
+const modes = /** @type {HTMLElement} */ (document.getElementById('modes'));
 
 /** @typedef {import('./state.js').Tool} Tool */
 
@@ -77,10 +79,19 @@ export function setupToolbar() {
     }
     bar.append(wrap);
   }
+  for (const button of modes.querySelectorAll('button[data-mode]')) {
+    button.addEventListener('click', () => void setMode(/** @type {import('./state.js').Mode} */ (/** @type {HTMLElement} */ (button).dataset.mode)));
+  }
   renderToolbar();
 }
 
 export function renderToolbar() {
+  document.body.dataset.mode = state.mode;
+  for (const button of modes.querySelectorAll('button[data-mode]')) {
+    const on = /** @type {HTMLElement} */ (button).dataset.mode === state.mode;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-selected', String(on));
+  }
   for (const group of GROUPS) {
     if (group.tools.includes(/** @type {Tool} */ (state.tool))) current[group.id] = /** @type {Tool} */ (state.tool);
     const wrap = /** @type {HTMLElement} */ (bar.querySelector(`[data-group="${group.id}"]`));

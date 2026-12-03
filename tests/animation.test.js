@@ -14,7 +14,8 @@ import { applyOps } from '../src/core/operations.js';
 import { drawDocument, toSvg } from '../src/core/draw.js';
 import { resolveDoc } from '../src/core/points.js';
 import { ANIMATABLE, eased, evaluate, localTime, paramsAt, rigOf, trackValue } from '../src/core/pose.js';
-import { posedDoc } from '../src/core/skeleton.js';
+import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
+import { defaultDriver, easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
 import { namePoint } from '../src/core/weld.js';
@@ -135,10 +136,10 @@ test('a param scrubs the clips it drives, with in-betweens, both sides and enum 
     { op: 'create', type: 'param', id: 'turn', props: { min: -1, max: 1 } },
     { op: 'create', type: 'param', id: 'viseme', props: { kind: 'enum', options: ['rest', 'o'] } },
     // Right: 0 → 1 turns upper to 40 through 30 at the middle; left: 0 → -1 turns it to -20.
-    { op: 'create', type: 'clip', id: 'turn_right', props: { driver: { param: 'turn' }, tracks: { upper: { rotation: [{ t: 0.5, value: 30 }, { t: 1, value: 40 }] } } } },
-    { op: 'create', type: 'clip', id: 'turn_left', props: { driver: { param: 'turn', from: 0, to: -1 }, tracks: { upper: { rotation: [{ t: 1, value: -20 }] } } } },
-    { op: 'create', type: 'clip', id: 'say_o', props: { driver: { param: 'viseme', equals: 'o' }, tracks: { mouth: { active: [{ t: 1, value: 'mouth_o' }] } } } },
-    { op: 'create', type: 'clip', id: 'lift', props: { tracks: { upper: { rotation: [{ t: 1, value: 10 }] }, turn: { value: [{ t: 1, value: 1 }] } } } },
+    { op: 'create', type: 'clip', id: 'turn_right', props: { usage: 'puppet', driver: { param: 'turn' }, tracks: { upper: { rotation: [{ t: 0.5, value: 30 }, { t: 1, value: 40 }] } } } },
+    { op: 'create', type: 'clip', id: 'turn_left', props: { usage: 'puppet', driver: { param: 'turn', from: 0, to: -1 }, tracks: { upper: { rotation: [{ t: 1, value: -20 }] } } } },
+    { op: 'create', type: 'clip', id: 'say_o', props: { usage: 'puppet', driver: { param: 'viseme', equals: 'o' }, tracks: { mouth: { active: [{ t: 1, value: 'mouth_o' }] } } } },
+    { op: 'create', type: 'clip', id: 'lift', props: { usage: 'puppet', tracks: { upper: { rotation: [{ t: 1, value: 10 }] }, turn: { value: [{ t: 1, value: 1 }] } } } },
   ]);
   assert.deepEqual(evaluate(doc), {}, 'every param at its rest: the setup');
   assert.equal(evaluate(doc, { params: { turn: 0.5 } }).upper.rotation, 30);
@@ -166,9 +167,12 @@ test('clips are checked: their tracks, values, times and drivers', () => {
   bad({ tracks: { mouth: { active: [{ t: 1, value: 'lip' }] } } }, /must be a layer inside mouth/);
   bad({ tracks: { 'palm.c': { x: [{ t: 1, value: 1 }] } } }, /no named point palm.c/);
   bad({ tracks: { hand: { opacity: [{ t: 1, value: 2 }] } } }, /at most 1/);
-  bad({ driver: { param: 'nope' } }, /no param with that id/);
-  bad({ driver: { param: 'p', equals: 'o' } }, /number param/);
-  bad({ driver: { param: 'p' }, tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /cannot key params/);
+  bad({ usage: 'puppet', driver: { param: 'nope' } }, /no param with that id/);
+  bad({ usage: 'puppet', driver: { param: 'p', equals: 'o' } }, /number param/);
+  bad({ usage: 'puppet', driver: { param: 'p' }, tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /cannot key params/);
+  // A scene (Animate, to export) plays only its keys: no driver, no params.
+  bad({ driver: { param: 'p' } }, /is a scene, and a param drives only puppet clips/);
+  bad({ tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /a scene keys no params/);
 });
 
 /** @type {string} */
@@ -193,6 +197,7 @@ test('the store keeps clips coherent: renames follow, what is deleted leaves the
         type: 'clip',
         id: 'wave',
         props: {
+          usage: 'puppet',
           driver: { param: 'turn' },
           tracks: { lower: { rotation: [{ t: 1, value: 90 }] }, 'palm.a': { x: [{ t: 1, value: 280 }] }, mouth: { active: [{ t: 1, value: 'mouth_o' }] } },
         },
@@ -269,7 +274,7 @@ test('aia keys clips by name: bones, points, variants, colors, params; lists, de
   const doc = async () => (await store.get(id, 'ai')).document;
   assert.match(await ok(`clip ${id}`), /no clips or params yet/);
   const keyed = await ok(`key ${id} wave --at 0.5 lower.rotation=-60 upper.rotation+=15 palm.2+=0,10 mouth.active=mouth_o lip.fill=#ff0000 --ease ease-out`);
-  assert.match(keyed, /Made the clip wave/);
+  assert.match(keyed, /Made the scene wave/);
   assert.match(keyed, /palm\.palm_1 310,120/);
   assert.match(keyed, /Named palm\.palm_1/);
   const wave = find(await doc(), 'wave');
@@ -293,8 +298,8 @@ test('aia keys clips by name: bones, points, variants, colors, params; lists, de
   await ok(`key ${id} reach --at 1 upper.rotation=-30`);
   await ok(`key ${id} wave --at 1 --pose reach`);
   assert.equal(find(await doc(), 'wave').tracks.upper.rotation.at(-1).value, -30);
-  assert.match(await ok(`clip ${id} wave --duration 3 --stretch --loop pingpong`), /wave: 3 s, pingpong; keys at 1, 2, 3/);
-  await fails(`clip ${id} wave --duration 1`, /past the clip's end/);
+  assert.match(await ok(`clip ${id} wave --duration 3 --stretch --loop pingpong`), /wave \(scene\): 3 s, pingpong; keys at 1, 2, 3/);
+  await fails(`clip ${id} wave --duration 1`, /keys up to 3 s: add --stretch/);
   assert.match(await ok(`clip ${id} wave --delete`), /Deleted the clip wave/);
 });
 
@@ -336,9 +341,153 @@ test('aia params and drives: number spans, enum options, the rest warned, render
   assert.ok(strip.image);
   assert.match(strip.text, /a strip of 3 frames \(0, 0\.5, 1 s\)/);
   assert.match((await aia.run(`render ${id} --at 1`)).text, /say which with --clip/);
+  // A scene (Animate) plays only its keys: no params, no drivers.
+  assert.match((await aia.run(`render ${id} --clip wave --param turn=1`)).text, /wave is a scene: it plays only its keys/);
+  assert.match((await aia.run(`drive ${id} wave --by turn`)).text, /is a scene .* aia clip rig wave --puppet/);
+  assert.match((await aia.run(`key ${id} wave --at 1 turn=1`)).text, /a scene keys no params/);
+  assert.match((await aia.run(`key ${id} talk --at 1 turn=1`)).text, /would be a scene.* add --puppet/);
+  assert.match((await ok(`key ${id} talk --at 1 turn=1 --puppet`)).text, /Made the puppet clip talk/);
+  assert.match((await ok(`clip ${id}`)).text, /Scenes, Animate \(1\):\n  wave \(scene\)[\s\S]*Puppet clips \(5\):/);
   assert.match((await aia.run(`render ${id} --clip wave --times 0,1 --grid`)).text, /not on a strip/);
   assert.match((await aia.run(`render ${id} --param nope=1`)).text, /no param "nope"/);
   assert.match((await ok(`drive ${id} say_o --none`)).text, /follows no param now/);
   assert.match((await ok(`param ${id} turn --delete`)).text, /turn_right, turn_left, odd no longer follow it/);
   assert.equal(find(await doc(), 'turn_right').driver, undefined);
+});
+
+test('a tool’s batch in Animate is keyed into the open clip at the playhead; what cannot be animated has no effect', () => {
+  const doc = made([...RIG, { op: 'create', type: 'clip', id: 'wave', props: { tracks: { lower: { rotation: [{ t: 1, value: 90 }] } } } }]);
+  // The tools see the clip's values at the playhead (the working document) and write against it.
+  const working = resolveDoc(withValues(doc, evaluate(doc, { clip: 'wave', t: 0.5 })));
+  assert.equal(find(working, 'lower').rotation, 45);
+  const palm = find(working, 'palm');
+  const moved = palm.vertices.map((/** @type {any} */ v, /** @type {number} */ i) => (i === 2 ? { ...v, x: v.x + 5 } : v));
+  const { ops, keyed, ignored } = keyedBatch(doc, working, [
+    { op: 'set', target: 'lower', props: { rotation: 60 } },
+    { op: 'set', target: 'palm', props: { vertices: moved } },
+    { op: 'set', target: 'hand', props: { x: 10, locked: true } },
+    { op: 'set', target: 'palm', props: { x: 7, originX: 300 } },
+    { op: 'create', type: 'path', id: 'nail', parent: 'hand', props: { vertices: square(0, 0, 5) } },
+    { op: 'set', target: 'upper', props: { length: 50 } },
+  ], 'wave', 0.5);
+  assert.deepEqual(keyed.sort(), ['hand.x', 'lower.rotation', 'palm.palm_1.x', 'palm.palm_1.y']);
+  assert.deepEqual(ignored.sort(), ['length', 'making shapes', 'moving the pivot'], 'the pivot is the setup’s, with the move that keeps the layer in place');
+  const after = applyOps(schema, doc, ops).document;
+  assert.deepEqual(find(after, 'wave').tracks.lower.rotation, [{ t: 0.5, value: 60 }, { t: 1, value: 90 }]);
+  assert.equal(find(after, 'palm').vertices[2].name, 'palm_1', 'a moved point without a name gets one');
+  assert.equal(find(after, 'wave').tracks['palm.palm_1'].x[0].value, 315);
+  assert.equal(find(after, 'hand').locked, true, 'locking is the editor’s: it goes through');
+  assert.equal(find(after, 'hand').x, undefined, 'the setup is not moved');
+  assert.equal(find(after, 'nail'), undefined);
+  // A shared point keys the point it shares (its owner's), as aia key does.
+  const shared = made([...RIG, { op: 'create', type: 'path', id: 'nail', parent: 'hand', props: { vertices: [{ ref: 'palm.a' }, { x: 0, y: 0 }, { x: 5, y: 5 }] } }, { op: 'create', type: 'clip', id: 'wave' }]);
+  const seenShared = resolveDoc(shared);
+  const nail = find(seenShared, 'nail').vertices.map((/** @type {any} */ v, /** @type {number} */ i) => (i === 0 ? { ...v, x: v.x + 4 } : v));
+  assert.deepEqual(keyedBatch(shared, seenShared, [{ op: 'set', target: 'nail', props: { vertices: nail } }], 'wave', 0.5).keyed, ['palm.a.x', 'palm.a.y']);
+  // Adding or deleting points is Design's; with offsets (Puppet's moved params), the clip's own value is keyed.
+  assert.deepEqual(keyedBatch(doc, working, [{ op: 'set', target: 'palm', props: { vertices: palm.vertices.slice(1) } }], 'wave', 0.5).ignored, ['adding or deleting points']);
+  const offset = keyedBatch(doc, working, [{ op: 'set', target: 'lower', props: { rotation: 60 } }], 'wave', 0.5, { offsets: /** @type {any} */ ({ lower: { rotation: 20 } }) });
+  assert.equal(find(applyOps(schema, doc, offset.ops).document, 'wave').tracks.lower.rotation[0].value, 40);
+  // The canvas draws the working document as the bones move it, as posedDoc does.
+  assert.deepEqual(toSvg(skinned(doc, working)), toSvg(doc, { pose: evaluate(doc, { clip: 'wave', t: 0.5 }) }));
+});
+
+test('keys move, change their curve, and are copied from a pose or the setup: the core and aia key', async () => {
+  const tracks = { lower: { rotation: [{ t: 0.5, value: -60, ease: /** @type {any} */ ('ease-out') }, { t: 1, value: 0 }] }, upper: { rotation: [{ t: 0.5, value: 10 }] } };
+  const one = movedKeys(tracks, 0.5, 0.8, ['lower.rotation']);
+  assert.equal(one.moved, 1);
+  assert.deepEqual(one.tracks.lower.rotation, [{ t: 0.8, value: -60, ease: 'ease-out' }, { t: 1, value: 0 }]);
+  assert.deepEqual(one.tracks.upper.rotation, [{ t: 0.5, value: 10 }]);
+  assert.equal(movedKeys(tracks, 0.5, 0.25, []).moved, 2);
+  assert.throws(() => movedKeys(tracks, 0.5, 1, []), /already has a key at 1 s/);
+  const curved = easedKeys(tracks, 0.5, ['lower'], 'linear');
+  assert.equal(curved.changed, 1);
+  assert.deepEqual(curved.tracks.lower.rotation[0], { t: 0.5, value: -60 });
+  assert.deepEqual(easedKeys(tracks, 1, [], [0.3, 1.6, 0.6, 1]).tracks.lower.rotation[1].ease, [0.3, 1.6, 0.6, 1]);
+
+  const doc = made([
+    ...RIG,
+    { op: 'create', type: 'param', id: 'nod' },
+    { op: 'create', type: 'clip', id: 'reach', props: { usage: 'puppet', duration: 2, tracks: { upper: { rotation: [{ t: 1, value: -40 }] }, nod: { value: [{ t: 2, value: 1 }] } } } },
+  ]);
+  const reach = find(doc, 'reach');
+  assert.equal(ownValue(doc, reach, 'upper', 'rotation', 0.5), -20);
+  assert.deepEqual(poseEntries(doc, reach), [{ target: 'upper', property: 'rotation', value: -40 }, { target: 'nod', property: 'value', value: 1 }]);
+  assert.deepEqual(poseEntries(doc, reach, { params: false }).map((e) => e.target), ['upper']);
+  assert.deepEqual(setupEntries(doc, reach), [{ target: 'upper', property: 'rotation', value: 0 }, { target: 'nod', property: 'value', value: 0 }]);
+
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r.text;
+  };
+  const get = async () => find((await store.get(id, 'ai')).document, 'wave');
+  await ok(`key ${id} wave --at 0.5 lower.rotation=-60 upper.rotation=20`);
+  assert.match(await ok(`key ${id} wave --at 0.5 --to 0.8 lower`), /Moved 1 key from 0\.5 to 0\.8 s/);
+  assert.deepEqual((await get()).tracks.lower.rotation, [{ t: 0.8, value: -60 }]);
+  assert.match(await ok(`key ${id} wave --at 0.8 --ease step`), /Changed the curve of 1 key at 0\.8 s/);
+  assert.equal((await get()).tracks.lower.rotation[0].ease, 'step');
+  assert.match(await ok(`key ${id} wave --at 1 --setup`), /Keyed at 1 s/);
+  assert.deepEqual([(await get()).tracks.lower.rotation.at(-1).value, (await get()).tracks.upper.rotation.at(-1).value], [0, 0]);
+  const moved = await aia.run(`key ${id} wave --at 0.8 --to 1`);
+  assert.ok(!moved.ok);
+  assert.match(moved.text, /already has a key at 1 s/);
+  const both = await aia.run(`key ${id} wave --at 0.8 --to 0.9 --setup`);
+  assert.ok(!both.ok);
+  assert.match(both.text, /does not go with --pose, --setup or --delete/);
+  // Times are said to the millisecond, so one read back finds its key.
+  assert.match(await ok(`key ${id} wave --at 0.125 upper.rotation=5`), /Keyed at 0\.125 s/);
+  assert.match(await ok(`key ${id} wave --at 0.125 --to 0.25`), /Moved 1 key from 0\.125 to 0\.25 s/);
+  const taken = await aia.run(`param ${id} mouth`);
+  assert.ok(!taken.ok);
+  assert.match(taken.text, /share one set of ids\): name the param otherwise/);
+  const past = await aia.run(`key ${id} wave --at 0.8 --to 5`);
+  assert.ok(!past.ok);
+  assert.match(past.text, /make it longer first/);
+});
+
+test('the guide has the animation recipes, and its key commands run', async () => {
+  const aia = createAia({ store, schema });
+  assert.match((await aia.run('guide motion')).text, /walk cycle without sliding[\s\S]*planted\s+foot/);
+  assert.match((await aia.run('guide')).text, /motion/);
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  for (const line of [`clip ${id} jump --duration 1 --puppet`, `key ${id} jump --at 0.25 upper.rotation=40 --ease ease-out`, `key ${id} jump --at 1 --setup`, `key ${id} jump --at 0.25 --to 0.3`]) {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+  }
+});
+
+test('a param changed so a driver no longer fits frees the clip; undo brings the driver back', async () => {
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, [...RIG, { op: 'create', type: 'param', id: 'turn' }, { op: 'create', type: 'clip', id: 'tr', props: { usage: 'puppet', driver: { param: 'turn', from: 0, to: 1 }, tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } }], { origin: 'ai' });
+  const get = async () => find((await store.get(id, 'user')).document, 'tr');
+  await store.apply(id, [{ op: 'set', target: 'turn', props: { kind: 'enum', options: ['a', 'b'] } }], { origin: 'user' });
+  assert.equal((await get()).driver ?? null, null);
+  await store.undo(id, 'user');
+  assert.deepEqual((await get()).driver, { param: 'turn', from: 0, to: 1 });
+});
+
+test('the default driver, the params’ offsets, and the editor drawing a moment as the runtime does', () => {
+  const doc = made([
+    ...RIG,
+    { op: 'create', type: 'param', id: 'half', props: { min: 0.5, max: 1 } },
+    { op: 'create', type: 'param', id: 'mood', props: { kind: 'enum', options: ['calm', 'sad'] } },
+    { op: 'create', type: 'clip', id: 'lean', props: { usage: 'puppet', driver: { param: 'half', from: 0.5, to: 1 }, tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } },
+    { op: 'create', type: 'clip', id: 'bend', props: { usage: 'puppet', duration: 2, tracks: { lower: { rotation: [{ t: 2, value: -40 }] }, 'palm.a': { x: [{ t: 2, value: 280 }] } } } },
+  ]);
+  assert.deepEqual(defaultDriver(find(doc, 'half')), { param: 'half', from: 0.5, to: 1 }, 'from the rest, kept in the range');
+  assert.deepEqual(defaultDriver(find(doc, 'mood')), { param: 'mood', equals: 'sad' });
+  assert.deepEqual(paramOffsets(doc, { clip: 'bend', t: 1, params: { half: 0.75 } }), { upper: { rotation: 15 } });
+  assert.deepEqual(paramOffsets(doc, { clip: 'bend', t: 1 }), {});
+  // The editor's working document, drawn as the bones move it, is what the runtime and aia render draw.
+  const moment = { clip: 'bend', t: 1, params: { half: 0.75 } };
+  const values = evaluate(doc, moment);
+  const editor = toSvg(skinned(doc, resolveDoc(withValues(doc, values))));
+  const runtime = toSvg(doc, { pose: values });
+  assert.equal(editor, runtime);
 });

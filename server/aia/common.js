@@ -24,7 +24,7 @@ export class AiaError extends Error {}
 /** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
 const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value

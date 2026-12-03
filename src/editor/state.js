@@ -2,15 +2,18 @@
 // changes; every change to a document goes through `run` (a batch of operations on the server), `undo` or `redo`.
 
 import { api } from './api.js';
-import { findObject } from '../core/document.js';
+import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
-import { turnValues } from '../core/pose.js';
+import { evaluate, isScene, setupValue, turnValues } from '../core/pose.js';
+import { posedDoc, skinned, withValues } from '../core/skeleton.js';
+import { keyedBatch, paramOffsets } from '../core/clips.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
  * @typedef {import('../core/operations.js').Operation} Operation
  * @typedef {{ id: string, name: string }} Tab
+ * @typedef {'design' | 'animate' | 'puppet'} Mode
  * @typedef {'select' | 'move' | 'scale' | 'rotate' | 'pen' | 'rect' | 'ellipse' | 'shape' | 'edge' | 'shapeSelect' | 'addBone' | 'manipulate' | 'reparent' | 'bindLayer' | 'bindPoints'} Tool
  */
 
@@ -21,7 +24,11 @@ export const state = {
   tabs: [],
   /** @type {string | null} */
   active: null,
-  /** @type {Doc | null} the active document as the editor sees it: shared points resolved (see core/points.js) */
+  /**
+   * @type {Doc | null} the active document as the editor's tools see it: shared points resolved (see core/points.js);
+   * in Animate and Puppet, with the open clip's values at the playhead (the working document: core/skeleton.js'
+   * withValues), so what a tool changes is read against what is seen, and keyed (see `run`)
+   */
   document: null,
   /** @type {Doc | null} the active document exactly as it is saved */
   saved: null,
@@ -45,6 +52,20 @@ export const state = {
   turns: {},
   /** @type {string[]} the points Bind Points picked, as "part:index" (or "part:index:hole") */
   bindPicked: [],
+  /**
+   * Design works on the setup; Animate on scenes (timelines to export, only keys); Puppet on what an app plays live
+   * (puppet clips, poses and params), as v1's three modes.
+   * @type {Mode}
+   */
+  mode: /** @type {Mode} */ ('design'),
+  /** @type {string | null} the clip open in the timeline: a scene in Animate, a puppet clip (or none) in Puppet */
+  clip: null,
+  /** @type {number} the playhead, in seconds inside the open clip */
+  time: 0,
+  /** @type {boolean} the open clip is playing */
+  playing: false,
+  /** @type {Record<string, number | string>} Puppet: the params' values from the sliders (never saved; the others rest) */
+  params: {},
 };
 
 /** @type {Set<() => void>} */
@@ -71,10 +92,17 @@ export function notify(text) {
 /** @param {import('./api.js').DocumentState} result */
 function take(result) {
   state.saved = result.document;
-  state.document = resolveDoc(result.document);
+  state.document = workingDoc();
   state.canUndo = result.canUndo;
   state.canRedo = result.canRedo;
   setSelection(state.selection.filter((id) => findObject(result.document, id)));
+  // The open clip and the params' values belong to what is still there.
+  if (state.clip && findObject(result.document, state.clip)?.type !== 'clip') {
+    state.clip = null;
+    state.playing = false;
+  }
+  state.params = Object.fromEntries(Object.entries(state.params).filter(([id]) => findObject(result.document, id)?.type === 'param'));
+  state.document = workingDoc();
   const tab = state.tabs.find((t) => t.id === state.active);
   if (tab) tab.name = String(result.document.meta.name ?? tab.id);
 }
@@ -142,11 +170,26 @@ export function open(id) {
     if (state.active !== id) {
       state.turns = {};
       state.bindPicked = [];
+      state.clip = null;
+      state.time = 0;
+      state.playing = false;
+      state.params = {};
     }
     state.active = id;
     setSelection([]);
     take(result);
+    // Opening a document never writes into it: Animate shows its first scene, if it has one.
+    if (state.mode === 'animate' && !state.clip) state.clip = firstScene();
   });
+}
+
+/** The first scene of the active document. */
+const firstScene = () => state.document?.objects.find((o) => o.type === 'clip' && isScene(o))?.id ?? null;
+
+/** Whether a clip belongs to a mode: scenes to Animate, puppet clips to Puppet. @param {string | null} id @param {Mode} mode */
+function clipOfMode(id, mode) {
+  const clip = id && state.document ? findObject(state.document, id) : undefined;
+  return clip?.type === 'clip' && (mode === 'animate' ? isScene(clip) : mode === 'puppet' && !isScene(clip));
 }
 
 /** @param {string} id */
@@ -187,16 +230,32 @@ export async function deleteDocument(id) {
 
 /**
  * Applies a batch to the active document. The tools write it against `state.document` (shared vertices with x, y);
- * the store settles it for the saved document (see settleOps in core/points.js).
+ * the store settles it for the saved document (see settleOps in core/points.js). In Animate and Puppet the batch is
+ * keyed into the open clip at the playhead (keyedBatch in core/clips.js, as v1's autokey): what cannot be animated
+ * has no effect there, and a notice says so.
  * @param {Operation[]} ops
  * @param {{ note?: string, select?: string | string[] | null }} [options] select: what to select after it applies
  */
 export function run(ops, { note, select } = {}) {
   const id = state.active;
   if (!id) return Promise.resolve();
+  /** @type {string} */
+  let notice = '';
+  if (state.mode !== 'design' && state.saved && state.document) {
+    const keyed = keyedBatch(state.saved, state.document, ops, state.clip ?? '', state.time, { offsets: state.mode === 'puppet' ? paramOffsets(state.saved, moment()) : {} });
+    const where = state.mode === 'animate' ? 'Animate' : 'Puppet';
+    if (keyed.keyed.length && !state.clip) notice = state.mode === 'animate' ? 'Make or open a scene to animate (+ over the timeline).' : 'Open a clip on the right to key it: without one, the canvas shows the parameters’ blend.';
+    else if (keyed.ignored.length) notice = `In ${where}, ${keyed.ignored.join(', ')} ${keyed.ignored.length === 1 ? 'has' : 'have'} no effect: ${keyed.keyed.length ? 'the rest was keyed' : 'that is Design’s'}.`;
+    ops = keyed.ops;
+    if (keyed.keyed.length && state.clip) note = `Key ${state.clip} at ${Math.round(state.time * 100) / 100} s: ${keyed.keyed.join(', ')}`;
+    if (!ops.length) return guarded(async () => {
+      throw new Error(notice || `In ${where}, that has no effect.`);
+    });
+  }
   return guarded(async () => {
     sending++;
     const result = await api.ops(id, ops, note).finally(() => sending--);
+    if (notice) state.notice = notice;
     take(result);
     if (select !== undefined) setSelection(Array.isArray(select) ? select : select ? [select] : []);
   });
@@ -264,6 +323,120 @@ export function pickPoints(keys, main) {
  * @param {import('../core/document.js').Doc} doc
  */
 export const testPose = (doc) => (state.tool === 'manipulate' && state.trying ? turnValues(doc, state.turns) : undefined);
+
+/** The moment the working document shows: Animate, the scene; Puppet, the clip (or none) with the params. */
+const moment = () => (state.mode === 'animate' ? { clip: state.clip, t: state.time } : { clip: state.clip, t: state.time, params: state.params });
+
+/**
+ * The document the tools work on (see `state.document`): the saved one with its shared points resolved; in Animate
+ * and Puppet, with the values the open clip and the params give at the playhead.
+ * @returns {Doc | null}
+ */
+function workingDoc() {
+  const saved = state.saved;
+  if (!saved) return null;
+  return resolveDoc(state.mode === 'design' ? saved : withValues(saved, evaluate(saved, moment())));
+}
+
+
+/**
+ * The document as the canvas draws it, from one the tools see (state.document, or a drag's preview of it): in Design,
+ * posed while Manipulate Bones tries; in Animate and Puppet, as the bones move what is bound to them.
+ * @param {Doc} doc
+ */
+export function shownDoc(doc) {
+  if (state.mode === 'design') return posedDoc(doc, testPose(doc));
+  return state.saved ? skinned(state.saved, doc) : doc;
+}
+
+/**
+ * Moves the playhead without telling the panels (playing and scrubbing redraw only the canvas and the timeline).
+ * @param {number} t
+ */
+export function atTime(t) {
+  state.time = Math.max(0, t);
+  state.document = workingDoc();
+}
+
+/**
+ * Design, Animate or Puppet. Animate opens the first scene, or makes an empty one when there is none (as v1's and
+ * Rive's «Timeline 1»), so there is always a timeline to animate on; Puppet starts with no clip open (the params'
+ * blend) unless the open one is a puppet clip.
+ * @param {Mode} mode
+ */
+export async function setMode(mode) {
+  if (mode === state.mode) return;
+  state.mode = mode;
+  state.playing = false;
+  // Animate and Puppet show what plays; editing points and the tools are Design's.
+  state.editing = null;
+  state.points = [];
+  state.trying = false;
+  if (!clipOfMode(state.clip, mode)) {
+    state.clip = mode === 'animate' ? firstScene() : null;
+    state.time = 0;
+  }
+  state.document = workingDoc();
+  changed();
+  const doc = state.document;
+  if (mode === 'animate' && !state.clip && doc) {
+    await newScene();
+  }
+}
+
+/** Makes a puppet clip and opens it. */
+export async function newPuppetClip() {
+  const doc = state.document;
+  if (!doc) return;
+  const id = idFromName('clip_1', (x) => !!findObject(doc, x));
+  await run([{ op: 'create', type: 'clip', id, props: { usage: 'puppet' } }], { note: `New clip ${id}` });
+  if (state.document && findObject(state.document, id)) openClip(id);
+}
+
+/** Makes an empty scene (5 s, as v1's and Rive's «Timeline 1») and opens it. */
+export async function newScene() {
+  const doc = state.document;
+  if (!doc) return;
+  const id = idFromName('scene_1', (x) => !!findObject(doc, x));
+  await run([{ op: 'create', type: 'clip', id, props: { usage: 'scene', duration: 5 } }], { note: `New scene ${id}` });
+  if (state.mode === 'animate' && clipOfMode(id, 'animate')) openClip(id);
+}
+
+/** Opens a clip in the timeline, at its start. @param {string | null} id */
+export function openClip(id) {
+  state.clip = id;
+  state.time = 0;
+  state.playing = false;
+  state.document = workingDoc();
+  changed();
+}
+
+/** Moves the playhead (seconds inside the open clip). @param {number} t */
+export function setTime(t) {
+  atTime(t);
+  changed();
+}
+
+/**
+ * A param's value from its slider (only in the view: never saved); undefined puts it back at its rest.
+ * @param {string} id @param {number | string | undefined} value
+ */
+export function setParam(id, value) {
+  if (value === undefined) delete state.params[id];
+  else state.params[id] = value;
+  state.document = workingDoc();
+  changed();
+}
+
+/** Every param back at its rest. */
+export function resetParams() {
+  state.params = {};
+  state.document = workingDoc();
+  changed();
+}
+
+/** Tells every panel that the state changed (for what changes outside the functions here, as playing). */
+export const refresh = () => changed();
 
 /** @param {string | null} id */
 export function select(id) {

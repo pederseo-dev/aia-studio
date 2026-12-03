@@ -21,11 +21,11 @@
 
 import { findObject, idFromName } from '../core/document.js';
 import { apply, holesOf, multiply, round2, verticesOf } from '../core/geometry.js';
-import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, posedDoc, reparentManyOps, turnsTogether, unbindOps } from '../core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, reparentManyOps, turnsTogether, unbindOps } from '../core/skeleton.js';
 import { invert, isLayer, worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
-import { isHidden, isLocked, notify, onChange, run, select, selectMany, state, testPose } from './state.js';
+import { isHidden, isLocked, notify, onChange, run, select, selectMany, shownDoc, state } from './state.js';
 import { drag, element, screen, toDoc } from './view.js';
 
 /**
@@ -48,9 +48,6 @@ const POINT_HIT = 7; // screen px, how near a point Bind Points takes it
 /** Whether a bone tool is on. */
 const boneTool = () => BONE_TOOLS.includes(state.tool);
 
-/** The document as the canvas shows it: posed while Manipulate Bones tries. @param {Doc} doc */
-const seen = (doc) => posedDoc(doc, testPose(doc));
-
 /**
  * The bone layer in use: the selected one, or the one the selected object is in.
  * @param {Doc} doc
@@ -71,7 +68,7 @@ const pickedBones = (doc) => state.selection.map((id) => findObject(doc, id)).fi
  */
 function shownBones(doc) {
   const active = activeBoneLayer(doc);
-  const posed = seen(doc);
+  const posed = shownDoc(doc);
   /** @type {PlacedBone[]} */
   const placed = [];
   for (const layer of posed.objects) {
@@ -189,7 +186,7 @@ function manipulateDown(event, at) {
   /** How much each turning bone turns when the grabbed one turns by `delta`. @param {number} delta */
   const deltas = (delta) => turnsTogether(doc, turning, bone.id, delta);
   const parent = parentBone(doc, bone);
-  const toLayer = invert(worldOf(seen(doc), layer.id));
+  const toLayer = invert(worldOf(shownDoc(doc), layer.id));
   // Angles in the bone layer's own coordinates, so a flipped bone layer turns the way the pointer goes.
   const angle = (/** @type {Point} */ p) => angleTo(apply(toLayer, joint), apply(toLayer, p));
   const from = angle(at);
@@ -457,7 +454,7 @@ function pointOfKey(key) {
  * @param {Doc} doc @param {DocObject} layer
  */
 function pointsOnArtboard(doc, layer) {
-  const posed = seen(doc);
+  const posed = shownDoc(doc);
   const m = worldOf(posed, layer.id);
   return ownPointsOf(doc, layer).map((p) => {
     const part = /** @type {DocObject} */ (findObject(posed, p.part));
@@ -568,7 +565,8 @@ export function boneOptions() {
   if (state.tool === 'addBone') return { hint: 'Drag to add a bone (from the tip of the picked one: chained). Click a bone to pick it.', actions: proximity };
   if (state.tool === 'manipulate') {
     /** @type {BarAction[]} */
-    const actions = [{ icon: 'manipulate', text: 'Try', title: 'On: dragging turns bones in a test pose that is never saved, to see what is bound follow them. Off: dragging adjusts the setup', onClick: toggleTrying, on: state.trying }];
+    // Try is Design's: in Animate and Puppet turning a bone keys it.
+    const actions = state.mode === 'design' ? [{ icon: 'manipulate', text: 'Try', title: 'On: dragging turns bones in a test pose that is never saved, to see what is bound follow them. Off: dragging adjusts the setup', onClick: toggleTrying, on: state.trying }] : [];
     if (state.trying) actions.push({ icon: 'rotate', text: 'Reset', title: 'Put every bone back where the setup has it (Esc)', onClick: () => void resetPose(), disabled: !Object.keys(state.turns).length });
     return { hint: state.trying ? 'Test pose: not saved.' : 'Drag a bone to turn it; its joint to move it; its tip for direction and length.', actions: [...actions, ...proximity] };
   }
@@ -677,7 +675,7 @@ function paint(overlay, doc) {
     overlay.append(element('circle', { cx: handled.tip.x, cy: handled.tip.y, r: screen(5), class: `handle bone-handle${state.tool === 'addBone' ? ' chain' : ''}` }));
   }
   // Bind Layer: what the picked bone moves, outlined in its color; the picked layers, dashed.
-  const posed = seen(doc);
+  const posed = shownDoc(doc);
   /** @param {string} id @param {string} kind @param {string} [color] */
   const outline = (id, kind, color) => {
     const g = document.querySelector(`#canvas .content [data-id="${id}"]`);

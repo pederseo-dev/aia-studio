@@ -1,13 +1,14 @@
-// `aia` commands for animation (decision 14 in docs/rebuild.md): clips (a pose is a clip with keys at one moment),
-// their keys, params and the clips they drive. Looking at a moment is `render` and `bounds` with --clip, --at,
+// `aia` commands for animation (decision 14 in docs/rebuild.md): clips, which are scenes (Animate: a timeline to
+// export, only keys) or puppet clips (Puppet: short animations and poses an app plays live), their keys, params and
+// the puppet clips they drive. Looking at a moment is `render` and `bounds` with --clip, --at,
 // --times and --param (output.js), through the same evaluator as the editor and the runtime.
 
 import { findObject } from '../../src/core/document.js';
 import { verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
-import { channelError, keyTimes, keyValueError, roundTime, scaledTracks, withKeys, withoutKeys } from '../../src/core/clips.js';
-import { ANIMATABLE, channelOf, drivenTime, easeError, evaluate, paramsAt, restOf, setupValue, targetOf, trackValue } from '../../src/core/pose.js';
+import { channelError, defaultDriver, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../../src/core/clips.js';
+import { ANIMATABLE, channelOf, drivenTime, easeError, evaluate, isScene, keysParams, paramsAt, restOf, setupValue, targetOf, trackValue, tracksOf, turnValues } from '../../src/core/pose.js';
 import { vertexOps } from '../../src/core/weld.js';
 import { AiaError, ok } from './common.js';
 
@@ -23,13 +24,11 @@ import { AiaError, ok } from './common.js';
  */
 
 /** @param {number} n */
-const short = (n) => String(Math.round(n * 100) / 100 || 0);
+const short = (n) => String(Math.round(n * 1000) / 1000 || 0);
 
 /** A value as the answers say it. @param {unknown} v */
 const said = (v) => (typeof v === 'number' ? short(v) : v === null ? 'none' : String(v));
 
-/** @param {DocObject} clip @returns {Tracks} */
-const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
 
 /** --ease: a curve's name or x1,y1,x2,y2. @param {string | true | undefined} value @returns {Ease | undefined} */
 function easeFlag(value) {
@@ -50,7 +49,7 @@ function timeFlag(value, flag) {
   return n;
 }
 
-/** What a clip is, in a line: "wave: 1.2 s, loop; driven by turn 0 → 1; keys at 0, 0.6, 1.2; animates arm.rotation". @param {DocObject} clip */
+/** What a clip is, in a line: "wave (puppet clip): 1.2 s, loop; driven by turn 0 → 1; keys at 0, 0.6, 1.2; animates arm.rotation". @param {DocObject} clip */
 export function clipLine(clip) {
   const driver = /** @type {{ param: string, from?: number, to?: number, equals?: string } | undefined} */ (clip.driver);
   const drive = driver ? `; driven by ${driver.param}${driver.equals !== undefined ? ` = ${driver.equals}` : ` ${short(driver.from ?? 0)} → ${short(driver.to ?? 1)}`}` : '';
@@ -58,7 +57,7 @@ export function clipLine(clip) {
   const animates = Object.entries(tracksOf(clip)).flatMap(([target, props]) => Object.keys(props).map((p) => `${target}.${p}`));
   const what = animates.length ? `; keys at ${times.map(short).join(', ')}; animates ${animates.join(', ')}` : '; no keys yet';
   const about = typeof clip.description === 'string' && clip.description ? ` "${clip.description}"` : '';
-  return `${clip.id}: ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${drive}${what}${about}`;
+  return `${clip.id} (${isScene(clip) ? 'scene' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${drive}${what}${about}`;
 }
 
 /** What a param is, in a line, with the clips it drives. @param {Doc} doc @param {DocObject} param */
@@ -208,16 +207,21 @@ export function animationCommands(ctx) {
 
   return {
     clip: {
-      usage: 'aia clip <doc> [<clip> [--duration s [--stretch]] [--loop once|loop|pingpong] [--description "…"] | <clip> --delete]',
-      summary: 'Lists the clips and params; makes a clip (an animation or a pose) or changes its length and loop',
+      usage: 'aia clip <doc> [<clip> [--scene | --puppet] [--duration s [--stretch]] [--loop once|loop|pingpong] [--description "…"] | <clip> --delete]',
+      summary: 'Lists the scenes, puppet clips and params; makes a clip or changes its length and loop',
       details:
-        'A clip holds keys over time (aia key); a pose is a clip with keys at one moment (usually at its end, t = 1).\n' +
-        'Time 0 is the setup: a track with no key at 0 starts from the setup. Clips are not drawn and not layers.\n' +
+        'A clip holds keys over time (aia key). Time 0 is the setup: a track with no key at 0 starts from the setup.\n' +
+        'Clips are not drawn and not layers. A clip is one of two things:\n' +
+        '  --scene (the default): a timeline of Animate mode, to export as video, Lottie or SVG. It plays the setup and\n' +
+        '  its own keys, nothing else (no params; copy a pose into it with aia key --pose).\n' +
+        '  --puppet: a clip of Puppet mode, that an app or its AI plays live (wave, blink, idle), or a pose (keys at one\n' +
+        '  moment, usually t = 1) that a param scrubs (aia drive). It can key params.\n' +
         '--duration is its length in seconds; with --stretch the keys stretch with it (otherwise a key past the new end\n' +
         'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth. --description says\n' +
         'what it does in a few words (the app’s AI reads it). A clip a param scrubs: aia drive.\n' +
         'Without a clip it lists every clip and param.\n' +
-        'Example: aia clip puppet wave --duration 1.2 --loop loop --description "waves with the right hand"',
+        'Example: aia clip puppet wave --puppet --duration 1.2 --loop loop --description "waves with the right hand";\n' +
+        'aia clip puppet intro --duration 6',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const clipId = args.positional[1];
@@ -225,8 +229,12 @@ export function animationCommands(ctx) {
         if (!clipId) {
           const clips = doc.objects.filter((o) => o.type === 'clip');
           const params = doc.objects.filter((o) => o.type === 'param');
-          if (!clips.length && !params.length) return ok(`${id} has no clips or params yet. Make one: aia clip ${id} <clip>, or key one at once: aia key ${id} <clip> --at 1 <bone>.rotation=30.`);
-          return ok([`Clips (${clips.length}):`, ...clips.map((c) => `  ${clipLine(c)}`), `Params (${params.length}):`, ...params.map((p) => `  ${paramLine(doc, p)}`)].join('\n'));
+          if (!clips.length && !params.length) return ok(`${id} has no clips or params yet. Make a scene to export: aia key ${id} <scene> --at 1 <bone>.rotation=30; a puppet clip: add --puppet.`);
+          const scenes = clips.filter(isScene);
+          const puppet = clips.filter((c) => !isScene(c));
+          return ok(
+            [`Scenes, Animate (${scenes.length}):`, ...scenes.map((c) => `  ${clipLine(c)}`), `Puppet clips (${puppet.length}):`, ...puppet.map((c) => `  ${clipLine(c)}`), `Params, Puppet (${params.length}):`, ...params.map((p) => `  ${paramLine(doc, p)}`)].join('\n'),
+          );
         }
         const clip = findObject(doc, clipId);
         if (clip && clip.type !== 'clip') throw new AiaError(`"${clipId}" is ${takenBy(clip)}, not a clip (layers, parts, bones, clips and params share one set of ids)`);
@@ -237,11 +245,16 @@ export function animationCommands(ctx) {
         }
         /** @type {Record<string, unknown>} */
         const props = {};
+        if (args.flags.scene && args.flags.puppet) throw new AiaError('A clip is a --scene or a --puppet clip, not both');
+        if (args.flags.scene) props.usage = 'scene';
+        if (args.flags.puppet) props.usage = 'puppet';
         if (args.flags.duration !== undefined) {
           const d = timeFlag(args.flags.duration, '--duration');
           if (d < 0.01) throw new AiaError('--duration must be at least 0.01 s');
           props.duration = d;
           if (args.flags.stretch !== undefined && clip) props.tracks = scaledTracks(tracksOf(clip), d / Number(clip.duration ?? 1));
+          const last = clip ? (keyTimes(clip).at(-1) ?? 0) : 0;
+          if (args.flags.stretch === undefined && last > d + 1e-9) throw new AiaError(`${clipId} has keys up to ${short(last)} s: add --stretch to squeeze them into ${short(d)} s, or move or delete them first (aia key ${id} ${clipId} --at ${short(last)} --to … | --delete)`);
         } else if (args.flags.stretch !== undefined) throw new AiaError('--stretch goes with --duration: the keys stretch to the new length');
         if (args.flags.loop !== undefined) {
           if (!['once', 'loop', 'pingpong'].includes(String(args.flags.loop))) throw new AiaError('--loop is once, loop or pingpong');
@@ -257,7 +270,7 @@ export function animationCommands(ctx) {
     },
 
     key: {
-      usage: 'aia key <doc> <clip> --at t <target.property=value>… [--ease curve] | --at t --delete [target…] | --at t --pose <clip>',
+      usage: 'aia key <doc> <clip> --at t <target.property=value>… [--ease curve] [--puppet] | --at t --delete [target…] | --at t --to t2 [target…] | --at t --ease curve [target…] | --at t --pose <clip> | --at t --setup',
       summary: 'Keys values at a moment of a clip (made if missing): bones, layers, points, colors, a switch’s variant',
       details:
         'Each word keys one value at time t (seconds), in absolute values as the setup stores them:\n' +
@@ -267,13 +280,17 @@ export function animationCommands(ctx) {
         '                            it gets a name, as welding does); face.upper_lid+=0,6 moves a point group\n' +
         '  mouth.active=mouth_o      a switch’s variant (first: the first one); it changes at the key\n' +
         '  lip.fill=#c04040          a part’s fill or stroke (none), fillOpacity, strokeOpacity, strokeWidth, visible\n' +
-        '  turn=0.5                  a param (in a clip that plays, not one a param drives)\n' +
+        '  turn=0.5                  a param (only in a puppet clip that plays, not in one a param drives)\n' +
         '--ease sets the curve of the stretch leaving these keys: linear (default), step (holds until the next key),\n' +
         'ease-in, ease-out, ease-in-out, or x1,y1,x2,y2 (a CSS cubic-bezier). A key at a time that has one replaces it.\n' +
         'A track with no key at 0 starts from the setup. A key past the clip’s end makes it longer (said in the answer).\n' +
         '--delete takes away the keys at t (of the targets or target.property named; all of them when none is named);\n' +
-        'without --at, every key of those. --pose <clip> copies what another clip (a pose) sets at its end as keys at t.\n' +
-        'The clip is made if it is not there. Look at it: aia render <doc> --clip <clip> --times 0,0.25,0.5,0.75,1.\n' +
+        'without --at, every key of those. --to t2 moves the keys at t to t2 (of the targets named, or all), each with its\n' +
+        'value and curve. --ease alone (no values) changes the curve of the keys at t. --pose <clip> copies what another\n' +
+        'clip (a pose) sets at its end as keys at t (a scene leaves its params out). --setup keys the setup’s value of\n' +
+        'everything the clip animates at t (back to the rest).\n' +
+        'The clip is made if it is not there: a scene (Animate, to export), or a puppet clip with --puppet.\n' +
+        'Look at it: aia render <doc> --clip <clip> --times 0,0.25,0.5,0.75,1.\n' +
         'Example: aia key puppet wave --at 0.3 elbow_r.rotation=-60 hand_r.rotation+=20 --ease ease-out',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -294,35 +311,64 @@ export function animationCommands(ctx) {
           return ok(`Deleted ${removed} key${removed === 1 ? '' : 's'}. ${clipLine(/** @type {DocObject} */ (findObject(after, clipId)))}`);
         }
         if (t === undefined) throw new AiaError('--at says when, in seconds: aia key <doc> <clip> --at 0.5 arm.rotation=30');
+        const plain = words.filter((w) => !w.includes('='));
+        if (args.flags.to !== undefined || (ease !== undefined && words.length === plain.length && args.flags.pose === undefined && !args.flags.setup)) {
+          if (!existing) throw new AiaError(`${id} has no clip "${clipId}"`);
+          if (args.flags.to !== undefined && (args.flags.pose !== undefined || args.flags.setup || args.flags.delete)) throw new AiaError('--to moves keys: it does not go with --pose, --setup or --delete (one at a time)');
+          if (plain.length !== words.length) throw new AiaError('--to and --ease alone take targets (arm, arm.rotation), not values');
+          /** @type {Tracks} */
+          let next;
+          let count;
+          let what;
+          if (args.flags.to !== undefined) {
+            const to = timeFlag(args.flags.to, '--to');
+            if (to > Number(existing.duration ?? 1) + 1e-9) throw new AiaError(`${clipId} is ${short(Number(existing.duration ?? 1))} s long: make it longer first (aia clip ${id} ${clipId} --duration ${short(to)})`);
+            try {
+              ({ tracks: next, moved: count } = movedKeys(tracks, t, to, words));
+            } catch (error) {
+              throw new AiaError(/** @type {Error} */ (error).message);
+            }
+            what = `Moved ${count} key${count === 1 ? '' : 's'} from ${short(t)} to ${short(to)} s`;
+          } else {
+            ({ tracks: next, changed: count } = easedKeys(tracks, t, words, /** @type {Ease} */ (ease)));
+            what = `Changed the curve of ${count} key${count === 1 ? '' : 's'} at ${short(t)} s`;
+          }
+          if (!count) return ok(`Nothing to change: ${clipId} has no keys at ${short(t)} s${words.length ? ` of ${words.join(', ')}` : ''}.`);
+          const { document: after } = await store.apply(id, [{ op: 'set', target: clipId, props: { tracks: next } }], { origin: ORIGIN, note: `${what} in ${clipId}` });
+          return ok(`${what}. ${clipLine(/** @type {DocObject} */ (findObject(after, clipId)))}`);
+        }
         /** @type {Map<string, Vertex[]>} */
         const changes = new Map();
         /** @type {Entry[]} */
         const entries = words.flatMap((w) => entriesOf(doc, w, changes));
-        if (args.flags.pose !== undefined) {
-          const pose = needClip(doc, id, String(args.flags.pose));
-          const end = Number(pose.duration ?? 1);
-          for (const [target, props] of Object.entries(tracksOf(pose))) {
-            for (const [property, keys] of Object.entries(props)) {
-              const channel = channelOf(doc, target, property);
-              if (!channel || entries.some((e) => e.target === target && e.property === property)) continue;
-              entries.push({ target, property, value: trackValue(keys, end, channel.kind, setupValue(doc, target, property)) });
-            }
-          }
+        const scene = existing ? isScene(existing) : !args.flags.puppet;
+        /** @param {Entry[]} more */
+        const add = (more) => entries.push(...more.filter((m) => !entries.some((e) => e.target === m.target && e.property === m.property)));
+        if (args.flags.pose !== undefined) add(poseEntries(doc, needClip(doc, id, String(args.flags.pose)), { params: existing ? keysParams(existing) : !scene }));
+        if (args.flags.setup) {
+          if (!existing) throw new AiaError(`${id} has no clip "${clipId}"`);
+          add(setupEntries(doc, existing));
         }
-        if (!entries.length) throw new AiaError('Say what to key: target.property=value… (arm.rotation=30), or --pose <clip>');
+        if (!entries.length) throw new AiaError(args.flags.setup ? `${clipId} animates nothing yet: key something first` : 'Say what to key: target.property=value… (arm.rotation=30), or --pose <clip>');
         const driver = /** @type {any} */ (existing?.driver);
-        if (driver && entries.some((e) => findObject(doc, e.target)?.type === 'param')) throw new AiaError(`${clipId} is driven by ${driver.param}, so it cannot key params`);
+        const withParams = entries.some((e) => findObject(doc, e.target)?.type === 'param');
+        if (driver && withParams) throw new AiaError(`${clipId} is driven by ${driver.param}, so it cannot key params`);
+        if (scene && withParams) {
+          throw new AiaError(`${clipId} ${existing ? 'is' : 'would be'} a scene, and a scene keys no params (they are Puppet's): copy a pose as keys with --pose <clip>, or ${existing ? `make it a puppet clip: aia clip ${id} ${clipId} --puppet` : 'add --puppet'}`);
+        }
+        if (existing && args.flags.puppet && scene) throw new AiaError(`${clipId} is a scene: make it a puppet clip with aia clip ${id} ${clipId} --puppet`);
         const duration = Number(existing?.duration ?? 1);
         /** @type {Record<string, unknown>} */
         const props = { tracks: withKeys(tracks, t, entries, ease) };
         if (t > duration + 1e-9) props.duration = roundTime(t);
+        if (!existing && args.flags.puppet) props.usage = 'puppet';
         /** @type {Operation[]} */
         const ops = [...vertexOps(changes), existing ? { op: 'set', target: clipId, props } : { op: 'create', type: 'clip', id: clipId, props }];
         const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Key ${clipId} at ${short(t)} s` });
         const named = [...changes].flatMap(([part, vs]) => vs.filter((v, i) => v.name && v.name !== verticesOf(/** @type {DocObject} */ (findObject(doc, part)))[i]?.name).map((v) => `${part}.${v.name}`));
         const keyed = keyedText(doc, entries);
         const notes = [
-          existing ? '' : `Made the clip ${clipId}.`,
+          existing ? '' : `Made the ${args.flags.puppet ? 'puppet clip' : 'scene'} ${clipId}${args.flags.puppet ? '' : ' (Animate, to export; --puppet makes a puppet clip)'}.`,
           props.duration !== undefined ? `${clipId} is ${short(t)} s long now (the key was past its end).` : '',
           named.length ? `Named ${named.join(', ')} (keys follow points by name).` : '',
         ].filter(Boolean);
@@ -353,7 +399,7 @@ export function animationCommands(ctx) {
 
     param: {
       usage: 'aia param <doc> <param> [--min a --max b --default c | --options a,b,c [--initial a]] [--description "…"] | <param> --delete',
-      summary: 'Makes or changes a param (a control such as head_turn or mouth) that scrubs the clips it drives',
+      summary: 'Puppet: makes or changes a param (a control such as head_turn or mouth) that scrubs the clips it drives',
       details:
         'A param does nothing by itself: aia drive makes a clip follow it (Moho’s smart bones). A number param goes from\n' +
         '--min to --max (0 to 1 by default) and rests at --default; an enum (--options rest,a,e,o) rests at --initial\n' +
@@ -366,7 +412,7 @@ export function animationCommands(ctx) {
         const paramId = need(args, 1, 'the param');
         const doc = (await store.get(id, ORIGIN)).document;
         const param = findObject(doc, paramId);
-        if (param && param.type !== 'param') throw new AiaError(`"${paramId}" is ${takenBy(param)}, not a param (ids are shared)`);
+        if (param && param.type !== 'param') throw new AiaError(`"${paramId}" is ${takenBy(param)}, not a param (layers, parts, bones, clips and params share one set of ids): name the param otherwise, like ${paramId}_shape or viseme`);
         if (args.flags.delete) {
           if (!param) throw new AiaError(`${id} has no param "${paramId}"`);
           const drives = doc.objects.filter((c) => c.type === 'clip' && /** @type {any} */ (c.driver)?.param === paramId).map((c) => c.id);
@@ -400,13 +446,14 @@ export function animationCommands(ctx) {
 
     drive: {
       usage: 'aia drive <doc> <clip> --by <param>[=from..to | =option] | <clip> --none',
-      summary: 'Makes a param scrub a clip (Moho’s smart bones): its value puts the clip at a time',
+      summary: 'Puppet: makes a param scrub a puppet clip (Moho’s smart bones): its value puts the clip at a time',
       details:
         'With a number param, --by head_turn puts the clip at 0 when the param rests (its default) and at its end when\n' +
         'the param is at its max; --by head_turn=0..-1 says the span (the other side of a turn: a second clip). Keys in\n' +
         'between are in-betweens (a 3/4 view at the middle). With an enum param, --by mouth=o puts the clip at its end\n' +
         'when the param is o (visemes: one clip per option, each keying mouth.active). What a driven clip changes from\n' +
-        'the setup adds on top of the clip that plays. --none makes it play only. The clip is made if it is not there.\n' +
+        'the setup adds on top of the clip that plays. --none makes it play only. The clip is made if it is not there\n' +
+        '(a puppet clip); a scene is never driven.\n' +
         'Try it: aia render <doc> --param head_turn=0.5.\n' +
         'Example: aia drive puppet head_right --by head_turn; aia drive puppet head_left --by head_turn=0..-1',
       run: async (args) => {
@@ -415,6 +462,9 @@ export function animationCommands(ctx) {
         const doc = (await store.get(id, ORIGIN)).document;
         const clip = findObject(doc, clipId);
         if (clip && clip.type !== 'clip') throw new AiaError(`"${clipId}" is ${takenBy(clip)}, not a clip (ids are shared)`);
+        if (clip && isScene(clip) && !args.flags.none) {
+          throw new AiaError(`${clipId} is a scene (Animate, to export), and params drive only puppet clips: make it one first, aia clip ${id} ${clipId} --puppet`);
+        }
         if (args.flags.none) {
           if (args.flags.by !== undefined) throw new AiaError('Say --by <param> or --none, not both');
           if (!clip) throw new AiaError(`${id} has no clip "${clipId}"`);
@@ -441,8 +491,7 @@ export function animationCommands(ctx) {
           driver = { param: paramId, equals: span };
         } else {
           const rest = Number(restOf(param));
-          let from = rest;
-          let to = Number(param.max ?? 1) !== rest ? Number(param.max ?? 1) : Number(param.min ?? 0);
+          let { from, to } = /** @type {{ from: number, to: number }} */ (defaultDriver(param));
           if (span !== undefined) {
             const m = /^(-?[\d.]+)\.\.(-?[\d.]+)$/.exec(span);
             if (!m || !Number.isFinite(Number(m[1])) || !Number.isFinite(Number(m[2]))) throw new AiaError(`--by ${by}: the span is from..to, like --by ${paramId}=0..1 or =0..-1`);
@@ -452,7 +501,7 @@ export function animationCommands(ctx) {
           if (from !== rest) notes.push(`${paramId} rests at ${short(rest)}, not ${short(from)}: there ${clipId} is not at its start, so the setup does not show with every param at rest.`);
           driver = { param: paramId, from, to };
         }
-        const op = clip ? { op: 'set', target: clipId, props: { driver } } : { op: 'create', type: 'clip', id: clipId, props: { driver } };
+        const op = clip ? { op: 'set', target: clipId, props: { driver } } : { op: 'create', type: 'clip', id: clipId, props: { usage: 'puppet', driver } };
         const { document: after } = await store.apply(id, [op], { origin: ORIGIN, note: `${clipId} follows ${paramId}` });
         const made = /** @type {DocObject} */ (findObject(after, clipId));
         const keys = keyTimes(made).length ? '' : `\nKey what it changes at its end: aia key ${id} ${clipId} --at ${short(Number(made.duration ?? 1))} <bone>.rotation=…`;
@@ -492,6 +541,8 @@ export function momentFlags(doc, flags) {
   if (clip && flags.at === undefined && flags.times === undefined) times = [Number(findObject(doc, clip)?.duration ?? 1)];
   /** @type {Record<string, number | string>} */
   const params = {};
+  const scene = clip ? findObject(doc, clip) : undefined;
+  if (flags.param !== undefined && scene && isScene(scene)) throw new AiaError(`${clip} is a scene: it plays only its keys, with no params (params are Puppet's)`);
   if (flags.param !== undefined) {
     if (typeof flags.param !== 'string') throw new AiaError('--param takes params and values: --param head_turn=0.5,mouth=o');
     for (const item of flags.param.split(',').map((s) => s.trim()).filter(Boolean)) {
@@ -519,11 +570,7 @@ export function momentFlags(doc, flags) {
  */
 export function momentValues(doc, moment, t, turns) {
   const values = moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
-  for (const [bone, degrees] of Object.entries(turns ?? {})) {
-    const now = values[bone]?.rotation ?? setupValue(doc, bone, 'rotation');
-    values[bone] = { ...values[bone], rotation: Number(now) + degrees };
-  }
-  return values;
+  return turnValues(doc, turns, values) ?? values;
 }
 
 /**

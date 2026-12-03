@@ -1,8 +1,15 @@
 {
   "name": "clip",
-  "description": "A clip, as Moho's actions: keys of animatable properties over time. It lives at the root of the document, is never drawn and is not a layer. A pose is a clip with its keys at one moment (usually t = 1). Time 0 is the setup: a track with no key at 0 starts from the setup's value. Played (the timeline, the runtime, aia render --clip), it goes from the setup through its keys; with a driver, a param scrubs it instead (as Moho's smart bones), and what it changes from the setup adds on top of whatever else is animated.",
-  "help": "A clip: keys over time (a pose is a clip with keys at one moment).",
+  "description": "A clip: keys of animatable properties over time. It lives at the root of the document, is never drawn and is not a layer. Time 0 is the setup: a track with no key at 0 starts from the setup's value. Its usage says what it is for. A scene (Animate mode) is a long timeline to export (video, Lottie, SVG): it plays the setup and its own keys, nothing else. A puppet clip (Puppet mode, as Moho's actions) is a short animation an app or its AI plays live (wave, blink), or a pose (keys at one moment, usually t = 1); a puppet clip can key params, and with a driver a param scrubs it (as Moho's smart bones): what it changes from the setup adds on top of whatever else plays.",
+  "help": "A clip: a scene to export (Animate) or a puppet clip or pose (Puppet).",
   "properties": {
+    "usage": {
+      "type": "choice",
+      "values": ["scene", "puppet"],
+      "default": "scene",
+      "description": "scene: a timeline of Animate mode, to export; it plays only its keys (no params or drivers). puppet: a clip or pose of Puppet mode, that an app plays live; it can key params and be driven by one.",
+      "help": "scene (Animate, to export) or puppet (Puppet: clips, poses, params)."
+    },
     "duration": {
       "type": "number",
       "default": 1,
@@ -27,13 +34,13 @@
       "type": "driver",
       "default": null,
       "nullable": true,
-      "description": "The param that scrubs it, as Moho's smart bones: { \"param\": \"head_turn\", \"from\": 0, \"to\": 1 } puts the clip at time 0 when the param is at from and at its end when it is at to (from may be bigger than to, for the other side of a turn); { \"param\": \"mouth\", \"equals\": \"o\" } puts it at its end when an enum param is \"o\" and at 0 otherwise. from and to are 0 and 1 when left out. What a driven clip changes from the setup adds on top of the clip that plays. null = no param drives it: it only plays.",
+      "description": "Puppet clips only: the param that scrubs it, as Moho's smart bones: { \"param\": \"head_turn\", \"from\": 0, \"to\": 1 } puts the clip at time 0 when the param is at from and at its end when it is at to (from may be bigger than to, for the other side of a turn); { \"param\": \"mouth\", \"equals\": \"o\" } puts it at its end when an enum param is \"o\" and at 0 otherwise. from and to are 0 and 1 when left out. What a driven clip changes from the setup adds on top of the clip that plays. null = no param drives it: it only plays.",
       "help": "The param that scrubs it (as a Moho smart bone). Empty = none."
     },
     "tracks": {
       "type": "tracks",
       "default": {},
-      "description": "The keys: { target: { property: [ { \"t\": 0.5, \"value\": 30, \"ease\": \"ease-out\" } ] } }, times in seconds from 0 to duration, in order, values absolute as in the setup. A target is an object's id (a bone: x, y, rotation; a layer: x, y, rotation, scaleX, scaleY, opacity, visible, and a switch's active; a part: fill, stroke, fillOpacity, strokeOpacity, strokeWidth, visible), a named point of its own (\"jaw.chin\": x, y, in its layer's coordinates; its handles move with it; a shared point is animated on its owner) or a param (value). ease is the curve of the stretch leaving the key: linear (default), step (holds until the next key), ease-in, ease-out, ease-in-out or [x1, y1, x2, y2] (a CSS cubic-bezier). Colors blend per channel; visible and active change at the next key.",
+      "description": "The keys: { target: { property: [ { \"t\": 0.5, \"value\": 30, \"ease\": \"ease-out\" } ] } }, times in seconds from 0 to duration, in order, values absolute as in the setup. A target is an object's id (a bone: x, y, rotation; a layer: x, y, rotation, scaleX, scaleY, opacity, visible, and a switch's active; a part: fill, stroke, fillOpacity, strokeOpacity, strokeWidth, visible), a named point of its own (\"jaw.chin\": x, y, in its layer's coordinates; its handles move with it; a shared point is animated on its owner) or, in a puppet clip, a param (value). ease is the curve of the stretch leaving the key: linear (default), step (holds until the next key), ease-in, ease-out, ease-in-out or [x1, y1, x2, y2] (a CSS cubic-bezier). Colors blend per channel; visible and active change at the next key.",
       "help": "The keys, by target and property."
     }
   }

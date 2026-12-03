@@ -1,6 +1,6 @@
 {
   "name": "param",
-  "description": "A param: a high-level control (\"head_turn\", \"happiness\", \"mouth\") that the app, its AI or the editor's sliders set. It lives at the root of the document and does nothing by itself: clips with a driver naming it follow it (a Moho smart bone made explicit). Its value is not stored; a clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum).",
+  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"mouth\") that the app, its AI or the editor's sliders set. It lives at the root of the document and does nothing by itself: puppet clips with a driver naming it follow it (a Moho smart bone made explicit). Its value is not stored; a puppet clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum).",
   "help": "A control (head_turn, mouth) that scrubs the clips it drives.",
   "properties": {
     "kind": {

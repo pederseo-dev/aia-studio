@@ -7,7 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="stylesheet" href="/src/editor/styles.css" />
   </head>
-  <body>
+  <body data-mode="design">
     <header id="header">
       <!-- Row 1: main menu, logo and the tabs of the open documents -->
       <div id="tabs-row">
@@ -38,7 +38,9 @@
         <div id="options" class="options" aria-label="Options of the selection"></div>
         <div class="bar-end">
         <div id="modes" role="tablist" aria-label="Mode">
-          <button type="button" role="tab" aria-selected="true" class="active">Design</button>
+          <button type="button" role="tab" data-mode="design" aria-selected="true" class="active" title="Design: draw and rig the character (the setup)">Design</button>
+          <button type="button" role="tab" data-mode="animate" aria-selected="false" title="Animate: scenes on a timeline, to export as video, Lottie or SVG">Animate</button>
+          <button type="button" role="tab" data-mode="puppet" aria-selected="false" title="Puppet: what an app or its AI plays live (clips, poses and parameters)">Puppet</button>
         </div>
         </div>
       </div>
@@ -73,6 +75,25 @@
       </section>
 
       <aside id="right-panel" class="panel">
+        <!-- Puppet: the clips (animations and poses an app plays live) and the params (src/editor/puppetPanels.js) -->
+        <section id="clips-section" class="section puppet-only" data-panel="clips">
+          <div class="header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="clip-list"><span class="chevron" data-icon="chevron"></span><h2>Clips</h2></button>
+            <span class="spacer"></span>
+            <button id="clip-new" type="button" class="icon" title="New clip: a short animation an app or its AI plays (wave, blink, idle), or a pose (keys at one moment) a parameter scrubs" aria-label="New clip" data-icon="add"></button>
+            <button id="clip-delete" type="button" class="icon" title="Delete the open clip (undo brings it back)" aria-label="Delete the open clip" data-icon="delete"></button>
+          </div>
+          <ul id="clip-list" class="list" role="listbox" aria-label="Clips"></ul>
+        </section>
+        <section id="params-section" class="section puppet-only" data-panel="params">
+          <div class="header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="param-list"><span class="chevron" data-icon="chevron"></span><h2>Parameters</h2></button>
+            <span class="spacer"></span>
+            <button id="params-reset" type="button" class="icon" title="Every param back at its rest" aria-label="Reset the params" data-icon="reset"></button>
+            <button id="param-new" type="button" class="icon" title="New param: a control (head_turn, mouth) that scrubs the clips it drives" aria-label="New param" data-icon="add"></button>
+          </div>
+          <div id="param-list" class="params"></div>
+        </section>
         <section id="inspector-section" class="section" data-panel="inspector">
           <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="inspector"><span class="chevron" data-icon="chevron"></span><h2>Inspector</h2></button><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
           <div id="inspector" class="inspector"></div>
@@ -86,6 +107,8 @@
           <pre id="json" class="json" aria-label="The document as it is saved"></pre>
         </section>
       </aside>
+      <!-- Animate and Puppet: the open scene's or clip's timeline, under Layers and the canvas (src/editor/timeline.js) -->
+      <section id="timeline" class="timeline-only" aria-label="Timeline" tabindex="-1"></section>
     </main>
 
     <dialog id="new-dialog">
