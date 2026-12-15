@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{
- *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child' | 'bone' | 'tracks' | 'driver' | 'names',
+ *   type: 'string' | 'number' | 'boolean' | 'color' | 'asset' | 'vertices' | 'holes' | 'pointGroups' | 'edges' | 'choice' | 'child' | 'bone' | 'tracks' | 'stops' | 'names',
  *   default: unknown, nullable?: boolean, min?: number, max?: number, values?: string[],
  *   description: string, help: string,
  * }} PropertySpec
@@ -95,8 +95,8 @@ export function valueError(spec, value) {
       return typeof value === 'string' && ID.test(value) ? null : 'must be the id of a bone of its bone layer, like "arm_l"';
     case 'tracks':
       return tracksError(value);
-    case 'driver':
-      return driverError(value);
+    case 'stops':
+      return stopsError(value);
     case 'names':
       if (!Array.isArray(value) || value.some((n) => typeof n !== 'string' || !ID.test(n))) return 'must be a list of names, like ["rest", "a", "o"] (lowercase letters, digits and _)';
       return new Set(value).size === value.length ? null : 'has a name twice';
@@ -135,18 +135,23 @@ function tracksError(value) {
   return null;
 }
 
-/** A clip's driver: { param, from?, to? } or { param, equals }. @param {unknown} value */
-function driverError(value) {
-  const example = 'must be { "param": "head_turn", "from": 0, "to": 1 } or { "param": "mouth", "equals": "o" }';
-  if (!isRecord(value)) return example;
-  const { param, from, to, equals, ...rest } = value;
-  if (Object.keys(rest).length) return `has unknown fields: ${Object.keys(rest).join(', ')} (fields: param, from, to, equals)`;
-  if (typeof param !== 'string' || !ID.test(param)) return `needs the param's id: ${example}`;
-  for (const [name, n] of [['from', from], ['to', to]]) {
-    if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n))) return `${name} must be a number`;
+/** A param's stops: [ { at: a value or an option, pose: a pose's id or null } ], each pair once. @param {unknown} value */
+function stopsError(value) {
+  const example = 'must be a list like [ { "at": 0, "pose": null }, { "at": 1, "pose": "smile" } ]';
+  if (!Array.isArray(value)) return example;
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (const [i, stop] of value.entries()) {
+    if (!isRecord(stop)) return `stop ${i} ${example}`;
+    const { at, pose, ...rest } = stop;
+    if (Object.keys(rest).length) return `stop ${i} has unknown fields: ${Object.keys(rest).join(', ')} (fields: at, pose)`;
+    const number = typeof at === 'number' && Number.isFinite(at);
+    if (!number && !(typeof at === 'string' && ID.test(at))) return `stop ${i}: at must be a value (a number param) or an option (an enum), like 1 or "o"`;
+    if (pose !== null && !(typeof pose === 'string' && ID.test(pose))) return `stop ${i}: pose must be a pose's id, or null for the setup`;
+    const key = JSON.stringify([at, pose]);
+    if (seen.has(key)) return `stop ${i} repeats the stop at ${at} with ${pose ?? 'the setup'}`;
+    seen.add(key);
   }
-  if (equals !== undefined && (typeof equals !== 'string' || !ID.test(equals))) return 'equals must be an option of the param, like "o"';
-  if (equals !== undefined && (from !== undefined || to !== undefined)) return 'takes equals (an enum param) or from and to (a number param), not both';
   return null;
 }
 

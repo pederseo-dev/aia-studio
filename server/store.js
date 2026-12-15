@@ -15,6 +15,7 @@ import { assetMime, assetName, freeAssetName, readImage, usedAssets } from '../s
 import { ASSET_FILE } from '../src/core/schema.js';
 import { applyOps } from '../src/core/operations.js';
 import { settleBatch } from '../src/core/settle.js';
+import { withoutDrivers } from '../src/core/clips.js';
 
 /**
  * @typedef {import('../src/core/document.js').Doc} Doc
@@ -54,7 +55,8 @@ export function createStore({ folder, schema }) {
   /** @param {string} id @returns {Promise<Doc>} */
   async function read(id) {
     try {
-      return JSON.parse(await fs.readFile(documentFile(id), 'utf8'));
+      // A document saved before decision 15 is read with its params' stops instead of clip drivers.
+      return withoutDrivers(JSON.parse(await fs.readFile(documentFile(id), 'utf8')));
     } catch (e) {
       if (e.code === 'ENOENT') throw new StoreError(`There is no document "${id}"`, 404);
       throw e;

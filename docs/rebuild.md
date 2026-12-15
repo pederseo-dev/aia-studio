@@ -495,7 +495,8 @@ rules born from audit patches. **Changed on 2026-12-03** (the user, after trying
 modes, so a clip says what it is for (`usage`), and a scene plays only its keys (see «Three modes» below).
 - **One asset, the clip** (`type: "clip"`, «Clips» in the UI, as Moho's actions): `duration` (seconds), `loop`
   (`once` / `loop` / `pingpong`), `description` and `tracks`. **A pose is a clip** with its keys at one moment; there is
-  no pose type. Clips (and params) are objects at the root of the flat list, never drawn and never in Layers.
+  no pose type. (Since 2026-12-15 a pose says so with `usage: "pose"`, so Puppet lists it apart: see «Poses in
+  Puppet» after step 5.) Clips (and params) are objects at the root of the flat list, never drawn and never in Layers.
 - **Tracks, from v1:** `{ object: { property: [ { t, value, ease } ] } }`, values absolute as in the setup. The curve
   goes in the key and applies to the stretch leaving it: `linear` (default), `step`, `ease-in`, `ease-out`,
   `ease-in-out` or `[x1, y1, x2, y2]` (a CSS cubic-bezier, so it carries over to CSS, Lottie and Rive). After the last
@@ -810,9 +811,94 @@ modes, so a clip says what it is for (`usage`), and a scene plays only its keys 
     - no ease on the stretch from the setup without a key at 0;
     - a point group is keyed as one track per point;
     - no command makes a group or a switch.
-  - The tools' handles at skinned positions (step 3) and v1's Poses list.
+  - The tools' handles at skinned positions (step 3) and v1's Poses list (done on 2026-12-15, below).
 - **Checks:** 213 tests and the typecheck pass. Checked in the browser: the mode switch, a scene made by Animate,
   «Driven by», renaming a param (the driver follows), and the timeline's focus.
+
+**Poses in Puppet (2026-12-15, asked by the user):** v1's Puppet had Clips → Poses → Parameters, and the poses
+mixed in with the clips confused. The model stays (a pose is a clip, a param drives it directly); a clip only says
+what it is for with a third `usage`, `"pose"` (the user's choice over telling them apart by their keys or their
+driver, so a pose never jumps lists while it is made):
+- **Schema and core:** `usage` is `scene`, `puppet` or `pose`; `isPose` in `core/pose.js`. A pose works as a puppet
+  clip (keys params when nothing drives it, takes a driver).
+- **Editor:** a **Poses** section between Clips and Parameters (+ makes `pose_1`, 🗑 deletes the open one); each row
+  says which param moves it («no param yet»). A pose opens with the playhead at its end, where its keys go. Clips
+  lists only the clips that play. ◆ Pose… lists poses first. The timeline's + makes another of what is open.
+- **AI:** `aia clip <doc> <pose> --pose` makes one (or turns a clip into one); `aia clip <doc>` lists «Poses, Puppet»
+  apart; `aia drive` makes a new clip a pose. `--pose` takes a word only when one follows (`aia key … --pose <clip>`
+  as before). The guide says poses.
+- **Connecting a param (same day, after the user tried it):** the only way was «Driven by» in the timeline with the
+  pose open, and the Parameters panel said only «drives no clip yet», so the user found no way to connect one; a
+  param turned into an enum with no options could drive nothing and said nothing. Now, as v1's, each param lists
+  under its slider the poses it drives (a click opens one; a number param's span, an enum's option to choose; × lets
+  it go) and «+ Connect a pose…» lists the free poses first, then the clips (not one that keys params). An enum with
+  no options says to type them in the Inspector, and «Driven by» refuses it with the same notice. A clip still
+  follows one param.
+
+### 15. Params blend poses: stops on a fader, a pad and an enum (2026-12-15)
+
+Agreed with the user after trying Puppet. Changes the param side of decision 14. Decision 14 had each clip name
+the param that drives it (`driver: { param, from, to }`), so a head turn was two clips with `0…1` and `0…-1`, and the
+param panel could not show what each value does. In v1 the user remembered a fader `pose1 ──── pose2`: sliding
+toward one end shows more of that pose, 100 % at the end. That is now the model:
+- **A param holds its stops:** `stops: [{ "at": 1, "pose": "turn_right" }, { "at": 0, "pose": null }]`. `null` is the
+  setup. Each pose is a clip with `usage: "pose"`, read at its end. Clips no longer have `driver`.
+  - **Number (fader):** between two neighbor values the two poses blend by nearness: at 0.25 between `smile` (0) and
+    `frown` (1), 75 % smile and 25 % frown. Before the first stop and past the last, the end stop holds. Several stops
+    may share a value, and then their poses add. `smile ●──● frown` is two stops at the ends, and
+    `turn_left ●── setup ──● turn_right` has the setup in the middle. Another stop (a 3/4 view at 0.5) is an in-between.
+  - **Enum:** a stop per option (`"at": "o"`), with no blend: the option shows its poses at 100 %.
+  - **Pad (2D, step 3):** a joystick over a grid of poses (3 × 3 by default, the setup at the middle). The point blends
+    the 4 poses around it (bilinear, as Live2D's keyforms on two params). A grid point with no pose is the setup.
+    Chosen over free points because with a grid, what shows at each place can be foreseen.
+- **Blending:** a pose at weight w adds w × its difference from the setup to numbers and to each color channel. What
+  is discrete (a switch's variant, visible) takes the pose's value at w ≥ 0.5, unless the played clip keys it. A pose
+  may sit in several params: each adds.
+- **Order of the evaluator:** setup → the played clip → the params (the played clip's keys, else the outside value,
+  else the rest) → each param's stops add their poses. A scene stops after the played clip, as before.
+- **Clips that play are not blended by params.** Blending clips (a wave over the idle, the blink on top, fades) is the
+  live layer of part 7. Puppet clips can still key params (a talk clip keying `viseme`). Poses cannot.
+- **▶ Live in Puppet (step 4)**, as v1's: clips become buttons that play, the params and pads move on top, nothing is
+  saved, and the canvas does not edit. Fades between clips stay in part 7.
+- **Documents with drivers** (only local test documents, the format is unreleased) are converted when read. A driven
+  clip becomes a pose at a stop: number drivers at their `to`, with the setup at their `from`, and enum drivers at their
+  option. Old history steps that set a driver can no longer be undone.
+
+**In steps:**
+1. **Core and AI:** the schema (`stops`; `driver` gone), the evaluator, the checks and mending (a renamed pose is
+   followed; a deleted pose or option takes its stops away, and undo brings them back), the conversion, `aia param …
+   --stop`, `aia drive` gone, the guide, and tests.
+2. **Editor, the fader:** each param shows its bar with the poses at their stops. To add one, move the slider to a
+   value and pick a pose (or make a new one there). Stops can be dragged and removed. «Driven by» leaves the timeline.
+3. **The pad:** `kind: "pad"` in the core, `aia` and the editor.
+4. **▶ Live** in Puppet.
+
+**Step 1, core and AI (2026-12-15):**
+- **Core:**
+  - `param.stops` is checked in the schema (`stopsError`) and against the document (`stopsProblem`).
+  - `poseWeights` and the evaluator's blend live in `src/core/pose.js`.
+  - `withStop`, `withoutDrivers` and the mending live in `src/core/clips.js`.
+  - `store.read` converts old drivers.
+- **aia:**
+  - `aia param` has `--stop value=pose,…` (a missing pose is made) and `--unstop pose|value,…`.
+  - `aia drive` is gone, and `render` says each pose's weight.
+- **The editor was kept working** with a first fader, ahead of step 2:
+  - Under each slider, each pose's name sits at its stop. A click opens the pose at that value, and × takes it out.
+  - «+ Pose at …» puts a pose made before (Poses, +) at the value the slider has now. The user asked to keep it
+    simple, so the bar makes no poses and puts no setup: the setup comes with a number param's first pose.
+  - An enum lists its options' poses.
+  - The Poses list says where each pose shows (`← turn 1`).
+  - `driverControls` left the timeline.
+- **Checks:**
+  - 215 tests pass.
+  - Tried in the browser:
+    - the turn fader blends down / setup / up;
+    - a pose put at an enum option shows when that option is picked;
+    - × takes a stop out, and undo brings it back.
+  - The user's document with drivers is read with stops. Every old `0 → 1` driver sits at 1, so those poses add up there.
+
+**Step 2 closed with step 1 (same day):** the user wants the bar simple, so stops are not dragged (to move a pose, put it
+at another value: a pose sits once per param).
 
 ## Open topics
 

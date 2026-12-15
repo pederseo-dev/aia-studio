@@ -7,8 +7,8 @@
 // - a switch left showing a layer the batch took away (deleted, or moved out) shows its first one again;
 // - what was bound to a bone the batch deleted is bound to its parent bone (or to none), and what it moved out of
 //   its bone layer is unbound;
-// - a clip that animated what the batch took away (an object, a point, a switch's variant) or followed a param it
-//   deleted drops that track, key or driver.
+// - a clip that animated what the batch took away (an object, a point, a switch's variant) drops that track or key,
+//   and a param's stop whose pose or option the batch took away (or that no longer fits its range) goes.
 
 import { findObject } from './document.js';
 import { originOf, round2 } from './geometry.js';

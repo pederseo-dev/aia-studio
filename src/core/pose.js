@@ -1,17 +1,17 @@
-// Animation (decision 14 in docs/rebuild.md): what a document looks like at a moment of a clip, with some params.
-// One evaluator for the editor, `aia render`, the runtime and, later, the export:
+// Animation (decisions 14 and 15 in docs/rebuild.md): what a document looks like at a moment of a clip, with some
+// params. One evaluator for the editor, `aia render`, the runtime and, later, the export:
 //
 //   setup → the played clip at t (absolute values; its param tracks set those params)
 //         → the params (the played clip's, else the outside value, else the param's rest)
-//         → each clip a param drives, at the time its param puts it, adds its difference from the setup
+//         → each param's stops: the poses around its value add their difference from the setup, by their weight
 //
 // A scene (usage "scene", Animate mode) stops after the first line: it plays the setup and its own keys, nothing
-// else, so what is seen is what is exported. Params and drivers are Puppet's.
+// else, so what is seen is what is exported. Params and poses are Puppet's.
 //
 // A clip's tracks are { target: { property: [ { t, value, ease } ] } }. Time 0 is the setup, as in Moho: a track with
 // no key at 0 starts from the setup's value. The curve of a key applies to the stretch leaving it. Numbers (and a
 // point's x, y) interpolate and add; colors do it per channel; what is discrete (visible, a switch's active) changes
-// at the next key, and from a driven clip only where the played clip has no track on it.
+// at the next key, and from a pose at weight 0.5 or more, only where the played clip has no track on it.
 //
 // evaluate gives the animated values ({ target: { property: value } }); posedDoc (skeleton.js) gives the document
 // with them, the bones moving what is bound to them.
@@ -246,31 +246,63 @@ export function trackValue(keys, t, kind, setup) {
   return between(kind, a.value, b.value, eased(a.ease, (t - a.t) / (b.t - a.t)));
 }
 
-/** Whether a clip is a scene (Animate: only its keys), not a puppet clip. @param {DocObject} clip */
+/** Whether a clip is a scene (Animate: only its keys), not a puppet clip or a pose. @param {DocObject} clip */
 export const isScene = (clip) => (clip.usage ?? 'scene') === 'scene';
 
-/** A clip can key params: a puppet clip that plays (not a scene, nor a clip a param drives). @param {DocObject} clip */
-export const keysParams = (clip) => !isScene(clip) && !clip.driver;
+/** Whether a clip is a pose: a Puppet still shape a param scrubs (Puppet lists them apart from its clips). @param {DocObject} clip */
+export const isPose = (clip) => clip.usage === 'pose';
+
+/** A clip can key params: a puppet clip that plays (not a scene, nor a pose, which params blend). @param {DocObject} clip */
+export const keysParams = (clip) => clip.usage === 'puppet';
 
 /** @param {DocObject} clip @returns {Tracks} */
 export const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
 
 /**
- * Where a param puts the clip it drives: 0 at its `from` (its rest), the clip's end at its `to`.
- * @param {DocObject} clip @param {DocObject} param @param {unknown} value
+ * @typedef {{ at: number | string, pose: string | null }} Stop
  */
-export function drivenTime(clip, param, value) {
-  const driver = /** @type {{ from?: number, to?: number, equals?: string }} */ (clip.driver);
-  const d = Number(clip.duration ?? 1);
-  if (param.kind === 'enum') return value === driver.equals ? d : 0;
-  const [from, to] = [Number(driver.from ?? 0), Number(driver.to ?? 1)];
+
+/** A param's stops. @param {DocObject} param @returns {Stop[]} */
+export const stopsOf = (param) => /** @type {Stop[]} */ (Array.isArray(param.stops) ? param.stops : []);
+
+/**
+ * How much of each pose a param shows at a value (decision 15): an enum, the poses of its option at 1; a number param,
+ * the stops at the two values around it, by nearness (before the first stop and past the last, that stop holds). A
+ * stop with no pose (the setup) shows nothing, and poses at one value share its weight.
+ * @param {DocObject} param @param {unknown} value
+ * @returns {Map<string, number>} pose id → weight (0 to 1), only the poses that show
+ */
+export function poseWeights(param, value) {
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  const stops = stopsOf(param);
+  /** @param {number | string} at @param {number} w */
+  const add = (at, w) => {
+    if (w <= 0) return;
+    for (const s of stops) if (s.at === at && s.pose) out.set(s.pose, (out.get(s.pose) ?? 0) + w);
+  };
+  if (param.kind === 'enum') {
+    add(/** @type {string} */ (value), 1);
+    return out;
+  }
+  const values = [...new Set(stops.map((s) => s.at).filter((a) => typeof a === 'number'))].sort((a, b) => a - b);
+  if (!values.length) return out;
   const v = Number(value);
-  const f = from === to ? (v >= from ? 1 : 0) : (v - from) / (to - from);
-  return Math.min(1, Math.max(0, f)) * d;
+  if (!(v > values[0])) add(values[0], 1);
+  else if (!(v < /** @type {number} */ (values.at(-1)))) add(/** @type {number} */ (values.at(-1)), 1);
+  else {
+    let i = 0;
+    while (values[i + 1] <= v) i++;
+    const [lo, hi] = [values[i], values[i + 1]];
+    const w = (v - lo) / (hi - lo);
+    add(lo, 1 - w);
+    add(hi, w);
+  }
+  return out;
 }
 
 /**
- * What is animated at a moment: the played clip at t, the params, and what the clips they drive add.
+ * What is animated at a moment: the played clip at t, the params, and the poses their stops blend in.
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Values}
  */
@@ -293,36 +325,38 @@ export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
     }
     if (isScene(played.clip)) return values;
   }
-  for (const driven of rig.driven) {
-    if (driven === played) continue;
-    const param = rig.params.get(driven.param);
-    if (!param) continue;
-    const value = paramValue(param, driven.param in keyedParams ? keyedParams[driven.param] : params[driven.param]);
-    const local = drivenTime(driven.clip, param, value);
-    for (const track of driven.tracks) {
-      if (track.isParam) continue;
-      const v = trackValue(track.keys, local, track.kind, track.setup);
-      if (v === track.setup) continue;
-      const own = (values[track.target] ??= {});
-      const now = track.property in own ? own[track.property] : track.setup;
-      own[track.property] = added(track.kind, now, v, track.setup, playedOwn.has(`${track.target} ${track.property}`));
+  for (const [id, param] of rig.params) {
+    if (!stopsOf(param).length) continue;
+    const value = paramValue(param, id in keyedParams ? keyedParams[id] : params[id]);
+    for (const [poseId, w] of poseWeights(param, value)) {
+      const pose = rig.clips.get(poseId);
+      if (!pose || pose === played) continue;
+      const end = Number(pose.clip.duration ?? 1);
+      for (const track of pose.tracks) {
+        if (track.isParam) continue;
+        const v = trackValue(track.keys, end, track.kind, track.setup);
+        if (v === track.setup) continue;
+        const own = (values[track.target] ??= {});
+        const now = track.property in own ? own[track.property] : track.setup;
+        own[track.property] = added(track.kind, now, v, track.setup, w, playedOwn.has(`${track.target} ${track.property}`));
+      }
     }
   }
   return values;
 }
 
 /**
- * What a driven clip's value makes of what is there: numbers and colors add its difference from the setup; what is
- * discrete takes it, unless the played clip keys it.
- * @param {Kind} kind @param {unknown} now @param {unknown} v @param {unknown} setup @param {boolean} keyed
+ * What a pose's value at weight w makes of what is there: numbers and colors add w times its difference from the
+ * setup; what is discrete takes it from w 0.5, unless the played clip keys it.
+ * @param {Kind} kind @param {unknown} now @param {unknown} v @param {unknown} setup @param {number} w @param {boolean} keyed
  */
-function added(kind, now, v, setup, keyed) {
-  if (kind === 'number' && typeof now === 'number' && typeof v === 'number' && typeof setup === 'number') return now + v - setup;
+function added(kind, now, v, setup, w, keyed) {
+  if (kind === 'number' && typeof now === 'number' && typeof v === 'number' && typeof setup === 'number') return now + (v - setup) * w;
   if (kind === 'color' && typeof now === 'string' && typeof v === 'string' && typeof setup === 'string') {
     const [n, c, s] = [channels(now), channels(v), channels(setup)];
-    return hex(n.map((x, i) => x + c[i] - s[i]));
+    return hex(n.map((x, i) => x + (c[i] - s[i]) * w));
   }
-  return keyed ? now : v;
+  return keyed || w < 0.5 ? now : v;
 }
 
 /**
@@ -352,15 +386,15 @@ export function paramsAt(doc, { clip = null, t = 0, params = {} } = {}) {
 
 /**
  * @typedef {{ target: string, property: string, kind: Kind, setup: unknown, keys: Key[], isParam: boolean }} RigTrack
- * @typedef {{ clip: DocObject, tracks: RigTrack[], param?: string }} RigClip
- * @typedef {{ clips: Map<string, RigClip>, driven: RigClip[], params: Map<string, DocObject> }} Rig
+ * @typedef {{ clip: DocObject, tracks: RigTrack[] }} RigClip
+ * @typedef {{ clips: Map<string, RigClip>, params: Map<string, DocObject> }} Rig
  */
 
 /** @type {WeakMap<Doc, Rig>} */
 const RIGS = new WeakMap();
 
 /**
- * The clips with their tracks resolved (each one's kind and setup value), the driven ones and the params, found once
+ * The clips with their tracks resolved (each one's kind and setup value) and the params, found once
  * per document object: a document is never changed in place (operations give a new one), so each frame of the same
  * document only walks this.
  * @param {Doc} doc @returns {Rig}
@@ -369,7 +403,7 @@ export function rigOf(doc) {
   const known = RIGS.get(doc);
   if (known) return known;
   /** @type {Rig} */
-  const rig = { clips: new Map(), driven: [], params: new Map() };
+  const rig = { clips: new Map(), params: new Map() };
   for (const o of doc.objects) if (o.type === 'param') rig.params.set(o.id, o);
   for (const clip of doc.objects) {
     if (clip.type !== 'clip') continue;
@@ -382,11 +416,7 @@ export function rigOf(doc) {
         tracks.push({ target, property, kind: channel.kind, setup: setupValue(doc, target, property), keys, isParam: rig.params.has(target) });
       }
     }
-    const driver = /** @type {{ param?: unknown } | null | undefined} */ (clip.driver);
-    /** @type {RigClip} */
-    const entry = { clip, tracks, ...(typeof driver?.param === 'string' ? { param: driver.param } : {}) };
-    rig.clips.set(clip.id, entry);
-    if (entry.param && !isScene(clip)) rig.driven.push(entry);
+    rig.clips.set(clip.id, { clip, tracks });
   }
   RIGS.set(doc, rig);
   return rig;

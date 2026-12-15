@@ -11,8 +11,8 @@
 // × deletes its track. Scale keys makes a new Length stretch the keys.
 
 import { findObject } from '../core/document.js';
-import { ANIMATABLE, EASES, easeError, isScene, keysParams, localTime, paramsAt, setupValue, tracksOf } from '../core/pose.js';
-import { defaultDriver, easedKeys, keyTimes, movedKeys, ownValue, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
+import { ANIMATABLE, EASES, easeError, isPose, isScene, keysParams, localTime, paramsAt, setupValue, tracksOf } from '../core/pose.js';
+import { easedKeys, keyTimes, movedKeys, ownValue, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { icon } from './icons.js';
 import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, state } from './state.js';
 import { renameInline } from './rename.js';
@@ -137,66 +137,6 @@ function keySelection(clip) {
   });
   if (!entries.length) return notify(`${objects.map((o) => o?.id).join(', ')}: nothing to key yet; change a value (Inspector or a tool) to key it`);
   return keyAtPlayhead(clip, entries, objects.length === 1 ? String(objects[0]?.id) : `${objects.length} objects`);
-}
-
-/**
- * Puppet: «Driven by», the param a clip follows (as aia drive): none (it plays), a number param's span (its rest to
- * its max at first) or an enum's option.
- * @param {Doc} doc @param {DocObject} clip @returns {HTMLElement[]}
- */
-function driverControls(doc, clip) {
-  const driver = /** @type {{ param: string, from?: number, to?: number, equals?: string } | null | undefined} */ (clip.driver);
-  const params = doc.objects.filter((o) => o.type === 'param');
-  const by = /** @type {HTMLSelectElement} */ (el('select'));
-  by.title = 'The param this clip follows: its value scrubs the clip (none: the clip plays)';
-  by.add(new Option('none (plays)', ''));
-  for (const p of params) by.add(new Option(p.id, p.id));
-  by.value = driver?.param ?? '';
-  /** @param {object | null} next @param {string} note */
-  const save = (next, note) => void run([{ op: 'set', target: clip.id, props: { driver: next } }], { note });
-  by.addEventListener('change', () => {
-    const param = findObject(doc, by.value);
-    if (!param) return save(null, `${clip.id} plays (no driver)`);
-    if (Object.keys(tracksOf(clip)).some((target) => findObject(doc, target)?.type === 'param')) {
-      notify(`${clip.id} keys params, and a driven clip cannot: delete those tracks first`);
-      return renderTimeline();
-    }
-    save(defaultDriver(param), `${clip.id} driven by ${param.id}`);
-  });
-  const label = el('label', 'tl-field', 'Driven by ');
-  label.append(by);
-  /** @type {HTMLElement[]} */
-  const out = [label];
-  const param = driver ? findObject(doc, driver.param) : undefined;
-  if (driver && param?.kind === 'enum') {
-    const equals = /** @type {HTMLSelectElement} */ (el('select'));
-    equals.title = `The option of ${param.id} that shows this clip (at its end)`;
-    for (const o of /** @type {string[]} */ (param.options ?? [])) equals.add(new Option(o, o));
-    equals.value = driver.equals ?? '';
-    equals.addEventListener('change', () => save({ param: driver.param, equals: equals.value }, `${clip.id} at ${driver.param} = ${equals.value}`));
-    const at = el('label', 'tl-field', '= ');
-    at.append(equals);
-    out.push(at);
-  } else if (driver && param) {
-    /** @param {'from' | 'to'} end */
-    const field = (end) => {
-      const input = /** @type {HTMLInputElement} */ (el('input'));
-      input.type = 'number';
-      input.step = 'any';
-      input.value = short(Number(driver[end] ?? (end === 'from' ? 0 : 1)));
-      input.title = end === 'from' ? `${param.id}’s value at the clip’s start (its rest, so the setup shows at rest)` : `${param.id}’s value at the clip’s end`;
-      input.addEventListener('change', () => {
-        const n = Number(input.value);
-        if (!Number.isFinite(n)) return renderTimeline();
-        save({ param: driver.param, from: Number(driver.from ?? 0), to: Number(driver.to ?? 1), [end]: n }, `${clip.id} driven by ${driver.param} ${end} ${short(n)}`);
-      });
-      return input;
-    };
-    const span = el('label', 'tl-field tl-span', '');
-    span.append(field('from'), ' … ', field('to'));
-    out.push(span);
-  }
-  return out;
 }
 
 /** Deletes the picked key (Del, or Delete key). */
@@ -428,10 +368,11 @@ function tabs(doc, clip) {
   }
   const add = /** @type {HTMLButtonElement} */ (el('button', 'icon tab-new'));
   add.type = 'button';
-  add.title = animate ? 'New scene' : 'New clip';
+  const pose = !animate && !!clip && isPose(clip);
+  add.title = animate ? 'New scene' : pose ? 'New pose' : 'New clip';
   add.setAttribute('aria-label', add.title);
   add.innerHTML = icon('add');
-  add.addEventListener('click', () => void (animate ? newScene() : newPuppetClip()));
+  add.addEventListener('click', () => void (animate ? newScene() : newPuppetClip(pose ? 'pose' : 'puppet')));
   row.append(add);
   return row;
 }
@@ -524,7 +465,7 @@ export function renderTimeline() {
     description.placeholder = 'What it does (for the app’s AI)';
     description.title = 'What the clip does, in a few words: the app’s AI reads it to choose when to play it';
     description.addEventListener('change', () => void run([{ op: 'set', target: clip.id, props: { description: description.value } }], { note: `${clip.id} description` }));
-    left.append(...driverControls(doc, clip), description);
+    left.append(description);
   }
   center.append(
     button('prevKey', 'Previous key, or the start (,)', () => stepKey(-1)),
@@ -544,10 +485,13 @@ export function renderTimeline() {
   right.append(...chosenTools(clip, tracks));
   right.append(textButton('◆ Key', 'Key the selection at the playhead: what it already animates or, when nothing yet, a bone’s rotation and a layer’s position and rotation', () => void keySelection(clip)));
   const saved = /** @type {Doc} */ (state.saved);
-  const poses = saved.objects.filter((o) => o.type === 'clip' && !isScene(o) && o.id !== clip.id && Object.keys(tracksOf(o)).length);
+  // Poses first, then the puppet clips (what each sets at its end).
+  const poses = saved.objects
+    .filter((o) => o.type === 'clip' && !isScene(o) && o.id !== clip.id && Object.keys(tracksOf(o)).length)
+    .sort((a, b) => Number(isPose(b)) - Number(isPose(a)));
   if (poses.length) {
     const pose = /** @type {HTMLSelectElement} */ (el('select', 'tl-pose'));
-    pose.title = 'Key at the playhead what a pose (a puppet clip) sets at its end' + (isScene(clip) ? ' (a scene leaves its params out)' : '');
+    pose.title = 'Key at the playhead what a pose (or a puppet clip) sets at its end' + (isScene(clip) ? ' (a scene leaves its params out)' : '');
     pose.add(new Option('◆ Pose…', ''));
     for (const p of poses) pose.add(new Option(p.id, p.id));
     pose.addEventListener('change', () => {

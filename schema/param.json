@@ -1,7 +1,7 @@
 {
   "name": "param",
-  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"mouth\") that the app, its AI or the editor's sliders set. It lives at the root of the document and does nothing by itself: puppet clips with a driver naming it follow it (a Moho smart bone made explicit). Its value is not stored; a puppet clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum).",
-  "help": "A control (head_turn, mouth) that scrubs the clips it drives.",
+  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"viseme\") that the app, its AI or the editor's sliders set. It lives at the root of the document. Its stops say which poses show at which values: a number param (a fader) blends the two poses around its value by nearness (smile at 0, frown at 1: at 0.25, 75 % smile and 25 % frown); an enum shows the poses of its option. Its value is not stored; a puppet clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum), so keep the setup (pose null, or no stop) at the rest.",
+  "help": "A control (head_turn, viseme) that blends poses: its stops say which pose shows at which value.",
   "properties": {
     "kind": {
       "type": "choice",
@@ -40,6 +40,12 @@
       "nullable": true,
       "description": "The option of an enum param when nobody sets it: its rest. null = the first option.",
       "help": "Its option when nobody sets it. Empty = the first."
+    },
+    "stops": {
+      "type": "stops",
+      "default": [],
+      "description": "Which poses show at which values: [ { \"at\": -1, \"pose\": \"turn_left\" }, { \"at\": 0, \"pose\": null }, { \"at\": 1, \"pose\": \"turn_right\" } ]. pose is a clip with usage \"pose\", or null for the setup. A number param's at is a value from min to max: between two neighbor values their poses blend by nearness, and before the first or past the last stop that stop holds. An enum's at is one of its options, its poses shown at 100 %. Several stops at one value add their poses.",
+      "help": "Which pose shows at which value (none: the setup)."
     },
     "description": {
       "type": "string",

@@ -505,7 +505,8 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .tl-playhead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; z-index: 4; }
 
 /* Clips and Parameters: short lists over the Inspector. */
-#right-panel > #clips-section, #right-panel > #params-section { flex: 0 1 auto; max-height: 34%; }
+#right-panel > #clips-section, #right-panel > #poses-section { flex: 0 1 auto; max-height: 22%; }
+#right-panel > #params-section { flex: 0 1 auto; max-height: 38%; }
 .list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
 .list .empty, .params .empty { padding: 6px 10px; margin: 0; color: var(--faint); }
 .list-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; cursor: default; }
@@ -529,4 +530,25 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 select.param-control { height: 22px; }
 select.param-control option { background: var(--panel); color: var(--text); }
 .param-drives { color: var(--faint); font-size: 11px; }
+.param-drives.warn { color: var(--accent); }
+select.param-connect { width: 100%; height: 22px; margin-top: 4px; font-size: 11px; }
+select.param-connect option { background: var(--panel); color: var(--text); }
+/* A fader's stops: each pose's name under its place on the slider (decision 15). */
+.param-stops { position: relative; height: 20px; margin: 0 6px; font-size: 11px; }
+.param-stops.enum { position: static; height: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.param-stops.empty { height: auto; margin: 0; color: var(--faint); }
+.param-stops .stop { position: absolute; top: 0; display: inline-flex; align-items: center; gap: 1px; padding: 1px 3px; border-radius: 4px;
+  background: #00000033; white-space: nowrap; max-width: 60%; }
+.param-stops .stop.mid { transform: translateX(-50%); }
+.param-stops .stop.end { transform: translateX(-100%); }
+.param-stops.enum .stop { position: static; transform: none; max-width: none; }
+.param-stops .stop::before { content: ''; position: absolute; top: -4px; width: 1px; height: 4px; background: var(--faint); }
+.param-stops .stop.start::before { left: 0; }
+.param-stops .stop.mid::before { left: 50%; }
+.param-stops .stop.end::before { right: 0; }
+.param-stops.enum .stop::before { display: none; }
+.param-stops .stop .label { overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--accent); }
+.param-stops .stop.setup .label { color: var(--faint); cursor: default; }
+.param-stops .stop .out { border: 0; background: none; color: var(--faint); padding: 0 2px; cursor: pointer; font-size: 11px; line-height: 1; }
+.param-stops .stop .out:hover { color: var(--text); }
 body:not([data-mode="design"]) #options .draw-style { display: none !important; }

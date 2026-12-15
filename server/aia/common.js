@@ -24,6 +24,9 @@ export class AiaError extends Error {}
 /** Flags whose value may be left out (--grid or --grid 50): they take the next word only when it is a number. */
 const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 
+/** Flags whose value may be left out (aia clip … --pose, or aia key … --pose <clip>): they take the next word unless it is a flag. */
+const OPTIONAL_WORD_FLAGS = new Set(['pose']);
+
 const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup']);
 
 /**
@@ -79,6 +82,7 @@ export function parseArgs(words) {
       const name = word.slice(2);
       if (BOOLEAN_FLAGS.has(name)) args.flags[name] = true;
       else if (OPTIONAL_NUMBER_FLAGS.has(name)) args.flags[name] = i + 1 < words.length && /^-?[\d.]+$/.test(words[i + 1]) ? words[++i] : true;
+      else if (OPTIONAL_WORD_FLAGS.has(name)) args.flags[name] = i + 1 < words.length && !words[i + 1].startsWith('--') ? words[++i] : true;
       else {
         if (i + 1 >= words.length) throw new AiaError(`--${name} needs a value`);
         args.flags[name] = words[++i];

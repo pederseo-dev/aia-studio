@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
-import { evaluate, isScene, setupValue, turnValues } from '../core/pose.js';
+import { evaluate, isPose, isScene, setupValue, turnValues } from '../core/pose.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramOffsets } from '../core/clips.js';
 
@@ -384,12 +384,12 @@ export async function setMode(mode) {
   }
 }
 
-/** Makes a puppet clip and opens it. */
-export async function newPuppetClip() {
+/** Makes a puppet clip, or a pose, and opens it. @param {'puppet' | 'pose'} [usage] */
+export async function newPuppetClip(usage = 'puppet') {
   const doc = state.document;
   if (!doc) return;
-  const id = idFromName('clip_1', (x) => !!findObject(doc, x));
-  await run([{ op: 'create', type: 'clip', id, props: { usage: 'puppet' } }], { note: `New clip ${id}` });
+  const id = idFromName(usage === 'pose' ? 'pose_1' : 'clip_1', (x) => !!findObject(doc, x));
+  await run([{ op: 'create', type: 'clip', id, props: { usage } }], { note: `New ${usage === 'pose' ? 'pose' : 'clip'} ${id}` });
   if (state.document && findObject(state.document, id)) openClip(id);
 }
 
@@ -405,7 +405,9 @@ export async function newScene() {
 /** Opens a clip in the timeline, at its start. @param {string | null} id */
 export function openClip(id) {
   state.clip = id;
-  state.time = 0;
+  // A pose opens at its end, where its keys go (time 0 is the setup).
+  const clip = id && state.document ? findObject(state.document, id) : undefined;
+  state.time = clip && isPose(clip) ? Number(clip.duration ?? 1) : 0;
   state.playing = false;
   state.document = workingDoc();
   changed();

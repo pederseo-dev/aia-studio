@@ -83,6 +83,7 @@ export const ICONS = {
   prevKey: stroke('<path d="M6 5.5v13"/><path d="m13 7-5 5 5 5 5-5z" fill="currentColor"/>'),
   nextKey: stroke('<path d="M18 5.5v13"/><path d="m11 7 5 5-5 5-5-5z" fill="currentColor"/>'),
   clip: stroke('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17"/><path d="m9 13.5 2 1.5 4-3" /><path d="M8 6 6.5 10M13 6l-1.5 4M18 6l-1.5 4"/>'),
+  pose: stroke('<circle cx="12" cy="4.8" r="2.2"/><path d="M12 7.2v7.3M12 14.5l-3.5 6M12 14.5l3.5 6M12 9.5 7 6.5M12 9.5l5 1.8"/>'),
   param: stroke('<path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2" fill="currentColor"/><circle cx="15" cy="16" r="2.2" fill="currentColor"/>'),
   reset: stroke('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4v4h4"/>'),
 };

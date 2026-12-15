@@ -1,13 +1,13 @@
-// The rules that keep clips and params coherent with the rest of the document (decision 14), checked and mended by
-// the store for every origin, as the points, switches and bones are:
+// The rules that keep clips and params coherent with the rest of the document (decisions 14 and 15), checked and
+// mended by the store for every origin, as the points, switches and bones are:
 // - a clip's track names an object or a named point of its own that can be animated, with values that fit, at times
-//   inside the clip; a driver names a param that exists, with equals for an enum and from / to for a number;
-// - renaming an object, a point or a param follows into the tracks and drivers;
-// - deleting what a track animates (or a switch's variant a key shows, or the param a clip follows) drops it, and
-//   undo brings it back.
+//   inside the clip; a param's stop names a pose (or null, the setup) at a value of its range or one of its options;
+// - renaming an object, a point, a param or a pose follows into the tracks and stops;
+// - deleting what a track animates (or a switch's variant a key shows) drops it, and a stop whose pose or option is
+//   gone (or that no longer fits the param) goes; undo brings them back.
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, channelOf, evaluate, isScene, keysParams, restOf, setupValue, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, channelOf, evaluate, isPose, isScene, keysParams, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 
 /**
@@ -82,14 +82,13 @@ export function clipsError(doc) {
   for (const clip of doc.objects) {
     if (clip.type !== 'clip') continue;
     const duration = Number(clip.duration ?? 1);
-    const driver = /** @type {{ param: string, from?: number, to?: number, equals?: string } | null | undefined} */ (clip.driver);
     for (const [target, properties] of Object.entries(tracksOf(clip))) {
       for (const [property, keys] of Object.entries(properties)) {
         const where = `clip ${clip.id}, ${target}.${property}`;
         const problem = channelError(doc, target, property);
         if (problem) return `${where}: ${problem}`;
         if (!keysParams(clip) && findObject(doc, target)?.type === 'param') {
-          return `${where}: ${isScene(clip) ? 'a scene keys no params (params are Puppet\'s; copy a pose as keys instead)' : 'a clip a param drives cannot key params'}`;
+          return `${where}: ${isScene(clip) ? 'a scene keys no params (params are Puppet\'s; copy a pose as keys instead)' : 'a pose keys no params (params blend poses; a puppet clip that plays can key them)'}`;
         }
         for (const key of keys) {
           if (key.t > duration + 1e-9) return `${where}: a key at ${key.t} s is past the clip's end (duration ${duration})`;
@@ -98,15 +97,43 @@ export function clipsError(doc) {
         }
       }
     }
-    if (!driver) continue;
-    if (isScene(clip)) return `clip ${clip.id} is a scene, and a param drives only puppet clips (usage "puppet")`;
-    const param = findObject(doc, driver.param);
-    if (param?.type !== 'param') return `clip ${clip.id} is driven by "${driver.param}", but there is no param with that id`;
-    if (param.kind === 'enum') {
-      const options = Array.isArray(param.options) ? param.options : [];
-      if (driver.equals === undefined) return `clip ${clip.id}: ${param.id} is an enum, so the driver says which option plays it: { "param": "${param.id}", "equals": "${options[0] ?? 'o'}" }`;
-      if (!options.includes(driver.equals)) return `clip ${clip.id}: "${driver.equals}" is not an option of ${param.id} (options: ${options.join(', ') || 'none'})`;
-    } else if (driver.equals !== undefined) return `clip ${clip.id}: ${param.id} is a number param, so the driver takes from and to, not equals`;
+  }
+  return stopsProblem(doc);
+}
+
+/**
+ * Why a param's stop does not fit the document, or null: its pose is a pose, its at a value of its range or one of
+ * its options.
+ * @param {Doc} doc @param {DocObject} param @param {import('./pose.js').Stop} stop
+ */
+function stopError(doc, param, stop) {
+  if (stop.pose !== null) {
+    const pose = findObject(doc, stop.pose);
+    if (!pose) return `there is no pose "${stop.pose}"`;
+    if (pose.type !== 'clip' || !isPose(pose)) return `${stop.pose} is not a pose (a clip with usage "pose")`;
+  }
+  if (param.kind === 'enum') {
+    const options = Array.isArray(param.options) ? param.options : [];
+    if (typeof stop.at !== 'string' || !options.includes(stop.at)) return `${JSON.stringify(stop.at)} is not an option of ${param.id} (options: ${options.join(', ') || 'none yet'})`;
+    return null;
+  }
+  const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
+  if (typeof stop.at !== 'number') return `${param.id} is a number param, so a stop is at a value, like 1, not "${stop.at}"`;
+  if (stop.at < Math.min(min, max) - 1e-9 || stop.at > Math.max(min, max) + 1e-9) return `${stop.at} is outside ${param.id}'s range (${min} to ${max})`;
+  return null;
+}
+
+/**
+ * What is wrong with the params' stops, or null.
+ * @param {Doc} doc
+ */
+export function stopsProblem(doc) {
+  for (const param of doc.objects) {
+    if (param.type !== 'param') continue;
+    for (const stop of stopsOf(param)) {
+      const problem = stopError(doc, param, stop);
+      if (problem) return `param ${param.id}, the stop at ${JSON.stringify(stop.at)}: ${problem}`;
+    }
   }
   return null;
 }
@@ -138,17 +165,17 @@ function renamedTracks(doc, tracks, from, to) {
 }
 
 /**
- * After an object is renamed (in place, as the rename operation does): what the clips animate and the param they
- * follow name it by its new id.
+ * After an object is renamed (in place, as the rename operation does): what the clips animate and the poses the
+ * params' stops show name it by its new id.
  * @param {Doc} doc @param {string} from @param {string} to
  */
 export function renameClipRefs(doc, from, to) {
-  for (const clip of doc.objects) {
-    if (clip.type !== 'clip') continue;
-    const tracks = renamedTracks(doc, tracksOf(clip), from, to);
-    if (tracks !== clip.tracks && clip.tracks) clip.tracks = tracks;
-    const driver = /** @type {{ param?: string } | undefined} */ (clip.driver);
-    if (driver?.param === from) clip.driver = { ...driver, param: to };
+  for (const o of doc.objects) {
+    if (o.type === 'clip') {
+      const tracks = renamedTracks(doc, tracksOf(o), from, to);
+      if (tracks !== o.tracks && o.tracks) o.tracks = tracks;
+    }
+    if (o.type === 'param' && stopsOf(o).some((s) => s.pose === from)) o.stops = stopsOf(o).map((s) => (s.pose === from ? { ...s, pose: to } : s));
   }
 }
 
@@ -168,9 +195,9 @@ export function renamePointTrackOps(doc, old, next) {
 
 /**
  * The `set`s that mend the clips a batch left animating what it took away (an object or a point deleted, a variant a
- * key shows gone) or following a param it deleted or changed so the driver no longer fits (another kind, the option
- * gone): those tracks, keys and drivers go, and undo brings them back. What the batch sets on a clip
- * itself is not mended (a typo is refused).
+ * key shows gone), and the params whose stops it left without their pose or no longer fitting (another kind, an option
+ * gone, a narrower range): those tracks, keys and stops go, and undo brings them back. What the batch sets on a clip's
+ * tracks or a param's stops itself is not mended (a typo is refused).
  * @param {Doc} before @param {Doc} after @param {Operation[]} ops the batch
  * @returns {Operation[]}
  */
@@ -178,19 +205,22 @@ export function mendClips(before, after, ops) {
   /** @type {Set<string>} */
   const setTracks = new Set();
   /** @type {Set<string>} */
-  const setDriver = new Set();
+  const setStops = new Set();
   for (const op of ops) {
-    if (op.op === 'create' && op.type === 'clip') {
-      setTracks.add(String(op.id));
-      setDriver.add(String(op.id));
-    }
+    if (op.op === 'create' && op.type === 'clip') setTracks.add(String(op.id));
+    if (op.op === 'create' && op.type === 'param') setStops.add(String(op.id));
     if (op.op !== 'set' || !op.props || typeof op.props !== 'object') continue;
     if ('tracks' in op.props) setTracks.add(String(op.target));
-    if ('driver' in op.props) setDriver.add(String(op.target));
+    if ('stops' in op.props) setStops.add(String(op.target));
   }
   /** @type {Operation[]} */
   const mends = [];
   for (const clip of after.objects) {
+    if (clip.type === 'param' && !setStops.has(clip.id)) {
+      const stops = stopsOf(clip);
+      const kept = stops.filter((stop) => !stopError(after, clip, stop));
+      if (kept.length !== stops.length) mends.push({ op: 'set', target: clip.id, props: { stops: kept } });
+    }
     if (clip.type !== 'clip') continue;
     /** @type {Record<string, unknown>} */
     const props = {};
@@ -213,13 +243,6 @@ export function mendClips(before, after, ops) {
         if (Object.keys(keptProps).length) kept[target] = keptProps;
       }
       if (changed) props.tracks = kept;
-    }
-    const driver = /** @type {{ param?: string, equals?: string } | undefined} */ (clip.driver);
-    if (driver?.param && !setDriver.has(clip.id) && findObject(before, driver.param)?.type === 'param') {
-      const param = findObject(after, driver.param);
-      const options = Array.isArray(param?.options) ? param.options : [];
-      const fits = param?.type === 'param' && (param.kind === 'enum' ? driver.equals !== undefined && options.includes(driver.equals) : driver.equals === undefined);
-      if (!fits) props.driver = null;
     }
     if (Object.keys(props).length) mends.push({ op: 'set', target: clip.id, props });
   }
@@ -415,20 +438,65 @@ export function paramOffsets(doc, moment) {
 }
 
 /**
- * The driver a clip gets when a param first drives it (the editor's «Driven by» and aia drive): a number param from
- * its rest to its max (to its min when the rest is the max); an enum's last option that is not its rest.
- * @param {DocObject} param
- * @returns {{ param: string, from: number, to: number } | { param: string, equals: string }}
+ * A param's stops with a pose put at a value (the editor's fader and aia param --stop): the pose leaves any other
+ * stop of the param first. A number param's first pose gets the setup at the rest too, when no stop is there, so the
+ * setup still shows at rest. `pose` null puts the setup there.
+ * @param {DocObject} param @param {number | string} at @param {string | null} pose
+ * @returns {import('./pose.js').Stop[]}
  */
-export function defaultDriver(param) {
+export function withStop(param, at, pose) {
+  const stops = stopsOf(param).filter((s) => !(pose !== null && s.pose === pose) && !(s.at === at && s.pose === pose));
+  stops.push({ at, pose });
   const rest = restOf(param);
-  if (param.kind === 'enum') {
-    const options = /** @type {string[]} */ (Array.isArray(param.options) ? param.options : []);
-    return { param: param.id, equals: [...options].reverse().find((o) => o !== rest) ?? options[0] ?? '' };
+  if (param.kind !== 'enum' && pose !== null && at !== rest && !stops.some((s) => s.at === rest)) stops.push({ at: /** @type {number} */ (rest), pose: null });
+  return sortedStops(stops);
+}
+
+/** Stops in order: by value (an enum's by its options' order), the setup first at one value. @param {import('./pose.js').Stop[]} stops */
+function sortedStops(stops) {
+  return [...stops].sort((a, b) => {
+    if (typeof a.at === 'number' && typeof b.at === 'number' && a.at !== b.at) return a.at - b.at;
+    if (a.at !== b.at) return String(a.at).localeCompare(String(b.at));
+    return (a.pose === null ? 0 : 1) - (b.pose === null ? 0 : 1);
+  });
+}
+
+/**
+ * A document saved before decision 15 with its params' stops: a clip a param drove (`driver`) becomes a pose at a stop,
+ * a number driver at its `to` with the setup at its `from`, an enum driver at its option. The same object when
+ * nothing has a driver (documents are read through this, and the next change saves the new shape).
+ * @param {Doc} doc @returns {Doc}
+ */
+export function withoutDrivers(doc) {
+  if (!doc.objects.some((o) => o.type === 'clip' && o.driver)) return doc;
+  const objects = doc.objects.map((o) => ({ ...o }));
+  const byId = new Map(objects.map((o) => [o.id, o]));
+  for (const clip of objects) {
+    const driver = /** @type {{ param?: string, from?: number, to?: number, equals?: string } | null | undefined} */ (clip.driver);
+    if (clip.type !== 'clip') continue;
+    delete clip.driver;
+    const param = driver?.param ? byId.get(driver.param) : undefined;
+    if (!driver || param?.type !== 'param' || clip.usage === 'scene' || clip.usage === undefined) continue;
+    clip.usage = 'pose';
+    // A pose keys no params.
+    const tracks = Object.entries(tracksOf(clip)).filter(([target]) => byId.get(target)?.type !== 'param');
+    if (tracks.length) clip.tracks = Object.fromEntries(tracks);
+    else delete clip.tracks;
+    /** @type {import('./pose.js').Stop[]} */
+    const stops = [...stopsOf(param)];
+    /** @param {number | string} at @param {string | null} pose */
+    const add = (at, pose) => {
+      if (!stops.some((s) => s.at === at && s.pose === pose)) stops.push({ at, pose });
+    };
+    if (param.kind === 'enum') {
+      if (typeof driver.equals === 'string') add(driver.equals, clip.id);
+    } else {
+      add(Number(driver.from ?? 0), null);
+      add(Number(driver.to ?? 1), clip.id);
+    }
+    param.stops = sortedStops(stops);
   }
-  const from = Number(rest);
-  const max = Number(param.max ?? 1);
-  return { param: param.id, from, to: max === from ? Number(param.min ?? 0) : max };
+  return { ...doc, objects };
 }
 
 /** Every time a clip has a key at, in order. @param {DocObject} clip @returns {number[]} */

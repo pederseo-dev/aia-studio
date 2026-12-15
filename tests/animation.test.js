@@ -13,9 +13,9 @@ import { newDocument } from '../src/core/document.js';
 import { applyOps } from '../src/core/operations.js';
 import { drawDocument, toSvg } from '../src/core/draw.js';
 import { resolveDoc } from '../src/core/points.js';
-import { ANIMATABLE, eased, evaluate, localTime, paramsAt, rigOf, trackValue } from '../src/core/pose.js';
+import { ANIMATABLE, eased, evaluate, localTime, paramsAt, poseWeights, rigOf, trackValue } from '../src/core/pose.js';
 import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
-import { defaultDriver, easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries } from '../src/core/clips.js';
+import { easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries, withStop, withoutDrivers } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
 import { namePoint } from '../src/core/weld.js';
@@ -130,33 +130,57 @@ test('a layer a bone moves turns by a clip around its own pivot, then the bone c
   assert.deepEqual(near(apply(worldOf(posed, 'hand'), find(posed, 'palm').vertices[0])), { x: 310, y: 90 });
 });
 
-test('a param scrubs the clips it drives, with in-betweens, both sides and enum options, on top of what plays', () => {
+test('a param blends the poses at its stops by nearness, both sides and enum options, on top of what plays', () => {
   const doc = made([
     ...RIG,
-    { op: 'create', type: 'param', id: 'turn', props: { min: -1, max: 1 } },
-    { op: 'create', type: 'param', id: 'viseme', props: { kind: 'enum', options: ['rest', 'o'] } },
-    // Right: 0 → 1 turns upper to 40 through 30 at the middle; left: 0 → -1 turns it to -20.
-    { op: 'create', type: 'clip', id: 'turn_right', props: { usage: 'puppet', driver: { param: 'turn' }, tracks: { upper: { rotation: [{ t: 0.5, value: 30 }, { t: 1, value: 40 }] } } } },
-    { op: 'create', type: 'clip', id: 'turn_left', props: { usage: 'puppet', driver: { param: 'turn', from: 0, to: -1 }, tracks: { upper: { rotation: [{ t: 1, value: -20 }] } } } },
-    { op: 'create', type: 'clip', id: 'say_o', props: { usage: 'puppet', driver: { param: 'viseme', equals: 'o' }, tracks: { mouth: { active: [{ t: 1, value: 'mouth_o' }] } } } },
+    // Right: 0 → 1 turns upper to 40 through 30 at 0.5 (a pose there, an in-between); left: -1 turns it to -20.
+    { op: 'create', type: 'clip', id: 'turn_right', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: 40 }] } } } },
+    { op: 'create', type: 'clip', id: 'turn_half', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } },
+    { op: 'create', type: 'clip', id: 'turn_left', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: -20 }] } } } },
+    { op: 'create', type: 'clip', id: 'say_o', props: { usage: 'pose', tracks: { mouth: { active: [{ t: 1, value: 'mouth_o' }] }, lip: { fill: [{ t: 1, value: '#ff0000' }] } } } },
+    {
+      op: 'create',
+      type: 'param',
+      id: 'turn',
+      props: { min: -1, max: 1, stops: [{ at: -1, pose: 'turn_left' }, { at: 0, pose: null }, { at: 0.5, pose: 'turn_half' }, { at: 1, pose: 'turn_right' }] },
+    },
+    { op: 'create', type: 'param', id: 'viseme', props: { kind: 'enum', options: ['rest', 'o'], stops: [{ at: 'o', pose: 'say_o' }] } },
     { op: 'create', type: 'clip', id: 'lift', props: { usage: 'puppet', tracks: { upper: { rotation: [{ t: 1, value: 10 }] }, turn: { value: [{ t: 1, value: 1 }] } } } },
   ]);
   assert.deepEqual(evaluate(doc), {}, 'every param at its rest: the setup');
   assert.equal(evaluate(doc, { params: { turn: 0.5 } }).upper.rotation, 30);
-  assert.equal(evaluate(doc, { params: { turn: 0.75 } }).upper.rotation, 35);
+  assert.equal(evaluate(doc, { params: { turn: 0.75 } }).upper.rotation, 35, 'half of each pose around it');
+  assert.equal(evaluate(doc, { params: { turn: 0.25 } }).upper.rotation, 15, 'half the setup, half turn_half');
   assert.equal(evaluate(doc, { params: { turn: -1 } }).upper.rotation, -20);
   assert.equal(evaluate(doc, { params: { turn: 5 } }).upper.rotation, 40, 'a param stays in its range');
+  assert.deepEqual([...poseWeights(find(doc, 'turn'), 0.75)], [['turn_half', 0.5], ['turn_right', 0.5]]);
   assert.equal(evaluate(doc, { params: { viseme: 'o' } }).mouth.active, 'mouth_o');
   assert.equal(evaluate(doc, { params: { viseme: 'rest' } }).mouth, undefined);
-  // A clip that plays keys the param, and the driven clip adds its difference from the setup on top of it.
+  // A clip that plays keys the param, and the poses add their difference from the setup on top of it.
   assert.equal(evaluate(doc, { clip: 'lift', t: 1 }).upper.rotation, 50);
   assert.equal(paramsAt(doc, { clip: 'lift', t: 0.5 }).turn, 0.5);
   assert.equal(evaluate(doc, { clip: 'lift', t: 1, params: { turn: -1 } }).upper.rotation, 50, 'what the clip keys wins over the outside');
-  // A driven clip that plays (to edit it in the timeline) is not added twice.
+  // A pose that plays (to edit it in the timeline) is not added twice.
   assert.equal(evaluate(doc, { clip: 'turn_right', t: 1, params: { turn: 1 } }).upper.rotation, 40);
 });
 
-test('clips are checked: their tracks, values, times and drivers', () => {
+test('a fader between two poses with no setup between: 100 % at each end, colors blend, a variant at half', () => {
+  const doc = made([
+    ...RIG,
+    { op: 'create', type: 'clip', id: 'sad', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: -10 }] }, lip: { fill: [{ t: 1, value: '#0000ff' }] } } } },
+    { op: 'create', type: 'clip', id: 'happy', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: 30 }] }, mouth: { active: [{ t: 1, value: 'mouth_o' }] } } } },
+    { op: 'create', type: 'param', id: 'mood', props: { stops: [{ at: 0, pose: 'sad' }, { at: 1, pose: 'happy' }] } },
+  ]);
+  assert.equal(evaluate(doc, { params: { mood: 0 } }).upper.rotation, -10, 'sad at 100 %');
+  assert.equal(evaluate(doc, { params: { mood: 1 } }).upper.rotation, 30, 'happy at 100 %');
+  const quarter = evaluate(doc, { params: { mood: 0.25 } });
+  assert.equal(quarter.upper.rotation, 0, '75 % sad, 25 % happy');
+  assert.equal(quarter.lip.fill, '#0000bf');
+  assert.equal(quarter.mouth?.active ?? null, null, 'a variant shows from half the weight');
+  assert.equal(evaluate(doc, { params: { mood: 0.5 } }).mouth.active, 'mouth_o');
+});
+
+test('clips and stops are checked: their tracks, values, times, poses and values', () => {
   const bad = (/** @type {any} */ props, /** @type {RegExp} */ message) =>
     assert.throws(() => made([...RIG, { op: 'create', type: 'param', id: 'p' }, { op: 'create', type: 'clip', id: 'c', props }]), message);
   bad({ tracks: { upper: { rotation: [{ t: 1, value: 1 }, { t: 0.5, value: 2 }] } } }, /time order/);
@@ -167,12 +191,19 @@ test('clips are checked: their tracks, values, times and drivers', () => {
   bad({ tracks: { mouth: { active: [{ t: 1, value: 'lip' }] } } }, /must be a layer inside mouth/);
   bad({ tracks: { 'palm.c': { x: [{ t: 1, value: 1 }] } } }, /no named point palm.c/);
   bad({ tracks: { hand: { opacity: [{ t: 1, value: 2 }] } } }, /at most 1/);
-  bad({ usage: 'puppet', driver: { param: 'nope' } }, /no param with that id/);
-  bad({ usage: 'puppet', driver: { param: 'p', equals: 'o' } }, /number param/);
-  bad({ usage: 'puppet', driver: { param: 'p' }, tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /cannot key params/);
-  // A scene (Animate, to export) plays only its keys: no driver, no params.
-  bad({ driver: { param: 'p' } }, /is a scene, and a param drives only puppet clips/);
+  bad({ usage: 'pose', tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /a pose keys no params/);
+  // A scene (Animate, to export) plays only its keys: no params.
   bad({ tracks: { p: { value: [{ t: 1, value: 1 }] } } }, /a scene keys no params/);
+  bad({ usage: 'puppet', driver: { param: 'p' } }, /unknown|driver/);
+  const stops = (/** @type {any} */ props, /** @type {RegExp} */ message) =>
+    assert.throws(() => made([...RIG, { op: 'create', type: 'clip', id: 'smile', props: { usage: 'pose' } }, { op: 'create', type: 'clip', id: 'wave', props: { usage: 'puppet' } }, { op: 'create', type: 'param', id: 'p', props }]), message);
+  stops({ stops: [{ at: 1, pose: 'nope' }] }, /there is no pose "nope"/);
+  stops({ stops: [{ at: 1, pose: 'wave' }] }, /wave is not a pose/);
+  stops({ stops: [{ at: 2, pose: 'smile' }] }, /outside p's range/);
+  stops({ stops: [{ at: 'o', pose: 'smile' }] }, /a number param, so a stop is at a value/);
+  stops({ kind: 'enum', options: ['rest', 'o'], stops: [{ at: 'a', pose: 'smile' }] }, /"a" is not an option of p/);
+  stops({ stops: [{ at: 1, pose: 'smile' }, { at: 1, pose: 'smile' }] }, /repeats the stop/);
+  stops({ stops: [{ at: 1 }] }, /pose must be a pose's id, or null/);
 });
 
 /** @type {string} */
@@ -191,39 +222,42 @@ test('the store keeps clips coherent: renames follow, what is deleted leaves the
     id,
     [
       ...RIG,
-      { op: 'create', type: 'param', id: 'turn' },
       {
         op: 'create',
         type: 'clip',
         id: 'wave',
         props: {
-          usage: 'puppet',
-          driver: { param: 'turn' },
+          usage: 'pose',
           tracks: { lower: { rotation: [{ t: 1, value: 90 }] }, 'palm.a': { x: [{ t: 1, value: 280 }] }, mouth: { active: [{ t: 1, value: 'mouth_o' }] } },
         },
       },
+      { op: 'create', type: 'param', id: 'turn', props: { kind: 'enum', options: ['rest', 'o'], stops: [{ at: 'o', pose: 'wave' }] } },
     ],
     { origin: 'ai' },
   );
-  const renamed = await store.apply(id, [{ op: 'rename', target: 'palm', id: 'paw' }, { op: 'rename', target: 'mouth_o', id: 'mouth_open' }, { op: 'rename', target: 'turn', id: 'head_turn' }], { origin: 'user' });
-  const wave = find(renamed.document, 'wave');
+  const renamed = await store.apply(id, [{ op: 'rename', target: 'palm', id: 'paw' }, { op: 'rename', target: 'mouth_o', id: 'mouth_open' }, { op: 'rename', target: 'wave', id: 'smile' }], { origin: 'user' });
+  const wave = find(renamed.document, 'smile');
   assert.deepEqual(Object.keys(wave.tracks).sort(), ['lower', 'mouth', 'paw.a']);
   assert.equal(wave.tracks.mouth.active[0].value, 'mouth_open');
-  assert.equal(wave.driver.param, 'head_turn');
+  assert.deepEqual(find(renamed.document, 'turn').stops, [{ at: 'o', pose: 'smile' }], 'a renamed pose is followed in the stops');
   // Renaming a point (as the editor and aia name do) follows too.
   const named = namePoint(resolveDoc(renamed.document), { part: 'paw', index: 0 }, 'thumb');
   const point = await store.apply(id, named.ops, { origin: 'user' });
-  assert.ok(find(point.document, 'wave').tracks['paw.thumb']);
-  // Deleting what is animated drops its tracks and keys, and the driver of a deleted param.
-  const gone = await store.apply(id, [{ op: 'delete', target: 'hand' }, { op: 'delete', target: 'mouth_open' }, { op: 'delete', target: 'head_turn' }], { origin: 'user' });
-  const left = find(gone.document, 'wave');
-  assert.deepEqual(left.tracks, { lower: { rotation: [{ t: 1, value: 90 }] } });
-  assert.equal(left.driver, undefined);
+  assert.ok(find(point.document, 'smile').tracks['paw.thumb']);
+  // Deleting what is animated drops its tracks and keys; an option gone takes its stops away.
+  const gone = await store.apply(id, [{ op: 'delete', target: 'hand' }, { op: 'delete', target: 'mouth_open' }, { op: 'set', target: 'turn', props: { options: ['rest', 'a'] } }], { origin: 'user' });
+  assert.deepEqual(find(gone.document, 'smile').tracks, { lower: { rotation: [{ t: 1, value: 90 }] } });
+  assert.equal(find(gone.document, 'turn').stops, undefined);
   const back = await store.undo(id, 'user');
-  assert.deepEqual(Object.keys(find(back.document, 'wave').tracks).sort(), ['lower', 'mouth', 'paw.thumb']);
-  assert.equal(find(back.document, 'wave').driver.param, 'head_turn');
-  // A typo in what a batch keys itself is refused, not dropped.
-  await assert.rejects(store.apply(id, [{ op: 'set', target: 'wave', props: { tracks: { nose: { x: [{ t: 1, value: 1 }] } } } }], { origin: 'ai' }), /there is no object "nose"/);
+  assert.deepEqual(Object.keys(find(back.document, 'smile').tracks).sort(), ['lower', 'mouth', 'paw.thumb']);
+  assert.deepEqual(find(back.document, 'turn').stops, [{ at: 'o', pose: 'smile' }]);
+  // Deleting a pose takes it out of the stops; undo brings it back.
+  const noPose = await store.apply(id, [{ op: 'delete', target: 'smile' }], { origin: 'user' });
+  assert.equal(find(noPose.document, 'turn').stops, undefined);
+  assert.deepEqual(find((await store.undo(id, 'user')).document, 'turn').stops, [{ at: 'o', pose: 'smile' }]);
+  // A typo in what a batch keys itself is refused, not dropped; so is a stop it sets on a pose that is not there.
+  await assert.rejects(store.apply(id, [{ op: 'set', target: 'smile', props: { tracks: { nose: { x: [{ t: 1, value: 1 }] } } } }], { origin: 'ai' }), /there is no object "nose"/);
+  await assert.rejects(store.apply(id, [{ op: 'set', target: 'turn', props: { stops: [{ at: 'o', pose: 'smiel' }] } }], { origin: 'ai' }), /there is no pose "smiel"/);
 });
 
 test('a frame of a rig is quick: the clip and the params evaluated and the document drawn', () => {
@@ -303,7 +337,7 @@ test('aia keys clips by name: bones, points, variants, colors, params; lists, de
   assert.match(await ok(`clip ${id} wave --delete`), /Deleted the clip wave/);
 });
 
-test('aia params and drives: number spans, enum options, the rest warned, render and bounds at a moment', async () => {
+test('aia params and their stops: poses made at values, enum options, the rest warned, render and bounds at a moment', async () => {
   const aia = createAia({ store, schema });
   const { id } = await store.create({ name: 'Rig' });
   await store.apply(id, RIG, { origin: 'ai' });
@@ -314,45 +348,65 @@ test('aia params and drives: number spans, enum options, the rest warned, render
     return r;
   };
   const doc = async () => (await store.get(id, 'ai')).document;
-  assert.match((await ok(`param ${id} turn --min -1 --max 1 --default 0`)).text, /number -1 to 1, rest 0/);
-  assert.match((await ok(`drive ${id} turn_right --by turn`)).text, /driven by turn 0 → 1/);
-  assert.match((await ok(`drive ${id} turn_left --by turn=0..-1`)).text, /driven by turn 0 → -1/);
-  assert.match((await ok(`drive ${id} odd --by turn=0.5..1`)).text, /rests at 0, not 0\.5/);
+  assert.match((await ok(`param ${id} turn --min -1 --max 1 --default 0`)).text, /number -1 to 1, rest 0; no poses yet[\s\S]*--stop 1=<pose>/);
+  const stopped = (await ok(`param ${id} turn --stop 1=turn_right,-1=turn_left`)).text;
+  assert.match(stopped, /stops -1 turn_left, 0 setup, 1 turn_right/, 'the setup goes at the rest with the first pose');
+  assert.match(stopped, /Made the poses turn_right, turn_left: key what each shows at its end/);
+  assert.equal(find(await doc(), 'turn_right').usage, 'pose');
   await ok(`key ${id} turn_right --at 1 upper.rotation=40`);
-  const failed = await aia.run(`key ${id} turn_right --at 1 turn=1`);
-  assert.match(failed.text, /cannot key params/);
-  await ok(`param ${id} mouth_shape --options rest,o`);
-  assert.match((await aia.run(`drive ${id} say_o --by mouth_shape`)).text, /say which option/);
-  await ok(`drive ${id} say_o --by mouth_shape=o`);
+  await ok(`key ${id} turn_left --at 1 upper.rotation=-20`);
+  assert.match((await aia.run(`key ${id} turn_right --at 1 turn=1`)).text, /a pose keys no params/);
+  // A pose sits once in a param: --stop moves it; --unstop takes it out.
+  assert.match((await ok(`param ${id} turn --stop 0.5=turn_right`)).text, /stops -1 turn_left, 0 setup, 0\.5 turn_right\./);
+  assert.match((await ok(`param ${id} turn --stop 1=turn_right`)).text, /stops -1 turn_left, 0 setup, 1 turn_right\./);
+  assert.match((await aia.run(`param ${id} turn --stop 2=turn_right`)).text, /2 is outside turn's range/);
+  assert.match((await aia.run(`param ${id} turn --stop 1=wave_x --stop`)).text, /--stop needs a value/);
+  await ok(`key ${id} wave --at 1 lower.rotation=90`);
+  assert.match((await aia.run(`param ${id} turn --stop 1=wave`)).text, /wave is a scene, not a pose/);
+  await ok(`param ${id} mouth_shape --options rest,o --stop o=say_o`);
   await ok(`key ${id} say_o --at 1 mouth.active=mouth_o`);
-  assert.deepEqual(find(await doc(), 'say_o').driver, { param: 'mouth_shape', equals: 'o' });
-  assert.match((await ok(`clip ${id}`)).text, /turn: number -1 to 1, rest 0; drives turn_right, turn_left, odd/);
-  // Looking at a moment: params put the clips they drive at a time, and bounds measures it.
+  assert.deepEqual(find(await doc(), 'mouth_shape').stops, [{ at: 'o', pose: 'say_o' }]);
+  assert.match((await aia.run(`param ${id} mouth_shape --stop a=say_o`)).text, /"a" is not an option of mouth_shape/);
+  assert.match((await ok(`clip ${id}`)).text, /turn: number -1 to 1, rest 0; stops -1 turn_left, 0 setup, 1 turn_right/);
+  // The rest showing a pose is warned.
+  assert.match((await ok(`param ${id} turn --stop 0=turn_right`)).text, /At its rest \(0\) turn shows turn_right, so the setup does not show/);
+  await ok(`param ${id} turn --stop 1=turn_right`);
+  // Looking at a moment: params blend the poses at their stops, and bounds measures it.
   const rendered = await ok(`render ${id} --param turn=0.5,mouth_shape=o`);
   assert.ok(rendered.image);
-  assert.match(rendered.text, /params turn 0\.5 \(turn_right at 0\.5 s, turn_left at 0 s, odd at 0 s\), mouth_shape o \(say_o at 1 s\)/);
+  assert.match(rendered.text, /params turn 0\.5 \(turn_right 50 %\), mouth_shape o \(say_o 100 %\)/);
   const still = (await ok(`bounds ${id} palm`)).text;
   const turned = (await ok(`bounds ${id} palm --param turn=1`)).text;
   assert.notEqual(still, turned);
   assert.match((await ok(`bounds ${id} mouth`)).text, /mouth: box 500/, 'the rest variant shows, with the lip');
   assert.match((await ok(`bounds ${id} mouth --param mouth_shape=o`)).text, /mouth: draws nothing/, 'the o variant (empty) shows');
-  await ok(`key ${id} wave --at 1 lower.rotation=90`);
   const strip = await ok(`render ${id} --clip wave --times 0,0.5,1 --crop palm`);
   assert.ok(strip.image);
   assert.match(strip.text, /a strip of 3 frames \(0, 0\.5, 1 s\)/);
   assert.match((await aia.run(`render ${id} --at 1`)).text, /say which with --clip/);
-  // A scene (Animate) plays only its keys: no params, no drivers.
+  // A scene (Animate) plays only its keys: no params.
   assert.match((await aia.run(`render ${id} --clip wave --param turn=1`)).text, /wave is a scene: it plays only its keys/);
-  assert.match((await aia.run(`drive ${id} wave --by turn`)).text, /is a scene .* aia clip rig wave --puppet/);
   assert.match((await aia.run(`key ${id} wave --at 1 turn=1`)).text, /a scene keys no params/);
   assert.match((await aia.run(`key ${id} talk --at 1 turn=1`)).text, /would be a scene.* add --puppet/);
   assert.match((await ok(`key ${id} talk --at 1 turn=1 --puppet`)).text, /Made the puppet clip talk/);
-  assert.match((await ok(`clip ${id}`)).text, /Scenes, Animate \(1\):\n  wave \(scene\)[\s\S]*Puppet clips \(5\):/);
+  // aia clip lists poses apart and makes one with --pose.
+  assert.match((await ok(`clip ${id}`)).text, /Scenes, Animate \(1\):\n  wave \(scene\)[\s\S]*Puppet clips \(1\):\n  talk \(puppet clip\)[\s\S]*Poses, Puppet \(3\):\n  turn_right \(pose\)/);
+  assert.match((await ok(`clip ${id} smile --pose`)).text, /Made the clip smile \(pose\)/);
+  assert.equal(find(await doc(), 'smile').usage, 'pose');
+  assert.match((await ok(`clip ${id} smile --puppet --duration 2`)).text, /smile \(puppet clip\): 2 s/);
+  assert.match((await aia.run(`clip ${id} smile --pose --scene`)).text, /one of --scene, --puppet or --pose/);
+  assert.match((await aia.run(`clip ${id} --pose smile`)).text, /--pose goes after the clip/);
+  assert.match((await aia.run(`key ${id} wave --at 1 --pose`)).text, /--pose takes the pose/);
   assert.match((await aia.run(`render ${id} --clip wave --times 0,1 --grid`)).text, /not on a strip/);
   assert.match((await aia.run(`render ${id} --param nope=1`)).text, /no param "nope"/);
-  assert.match((await ok(`drive ${id} say_o --none`)).text, /follows no param now/);
-  assert.match((await ok(`param ${id} turn --delete`)).text, /turn_right, turn_left, odd no longer follow it/);
-  assert.equal(find(await doc(), 'turn_right').driver, undefined);
+  // A pose made a puppet clip leaves the stops; --unstop takes a pose out; deleting the param keeps its poses.
+  await ok(`clip ${id} turn_left --puppet`);
+  assert.match((await ok(`param ${id} turn`)).text, /stops 0 setup, 1 turn_right$/);
+  assert.match((await ok(`param ${id} turn --unstop turn_right`)).text, /stops 0 setup\./);
+  assert.match((await aia.run(`param ${id} turn --unstop nothing`)).text, /turn has no stop with nothing/);
+  assert.match((await ok(`param ${id} mouth_shape --delete`)).text, /Its poses stay: say_o/);
+  assert.ok(find(await doc(), 'say_o'));
+  assert.match((await aia.run(`drive ${id} say_o --by turn`)).text, /drive/i, 'aia drive is gone');
 });
 
 test('a tool’s batch in Animate is keyed into the open clip at the playhead; what cannot be animated has no effect', () => {
@@ -462,26 +516,57 @@ test('the guide has the animation recipes, and its key commands run', async () =
   }
 });
 
-test('a param changed so a driver no longer fits frees the clip; undo brings the driver back', async () => {
+test('a param changed so a stop no longer fits takes it away; undo brings it back', async () => {
   const { id } = await store.create({ name: 'Rig' });
-  await store.apply(id, [...RIG, { op: 'create', type: 'param', id: 'turn' }, { op: 'create', type: 'clip', id: 'tr', props: { usage: 'puppet', driver: { param: 'turn', from: 0, to: 1 }, tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } }], { origin: 'ai' });
-  const get = async () => find((await store.get(id, 'user')).document, 'tr');
+  const stops = [{ at: 0, pose: null }, { at: 1, pose: 'tr' }];
+  await store.apply(id, [...RIG, { op: 'create', type: 'clip', id: 'tr', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } }, { op: 'create', type: 'param', id: 'turn', props: { stops } }], { origin: 'ai' });
+  const get = async () => find((await store.get(id, 'user')).document, 'turn');
   await store.apply(id, [{ op: 'set', target: 'turn', props: { kind: 'enum', options: ['a', 'b'] } }], { origin: 'user' });
-  assert.equal((await get()).driver ?? null, null);
+  assert.equal((await get()).stops, undefined);
   await store.undo(id, 'user');
-  assert.deepEqual((await get()).driver, { param: 'turn', from: 0, to: 1 });
+  assert.deepEqual((await get()).stops, stops);
+  await store.apply(id, [{ op: 'set', target: 'turn', props: { max: 0.5 } }], { origin: 'user' });
+  assert.deepEqual((await get()).stops, [{ at: 0, pose: null }], 'a narrower range leaves out the stops past it');
 });
 
-test('the default driver, the params’ offsets, and the editor drawing a moment as the runtime does', () => {
+test('a document with clip drivers (before decision 15) is read with stops', async () => {
+  const old = {
+    aia: 1,
+    meta: { name: 'Old' },
+    objects: [
+      { id: 'turn', type: 'param', parent: null, min: -1, max: 1 },
+      { id: 'mouth_shape', type: 'param', parent: null, kind: 'enum', options: ['rest', 'o'] },
+      { id: 'right', type: 'clip', parent: null, usage: 'puppet', driver: { param: 'turn' } },
+      { id: 'left', type: 'clip', parent: null, usage: 'pose', driver: { param: 'turn', from: 0, to: -1 } },
+      { id: 'say_o', type: 'clip', parent: null, usage: 'puppet', driver: { param: 'mouth_shape', equals: 'o' } },
+      { id: 'intro', type: 'clip', parent: null },
+    ],
+  };
+  const upgraded = withoutDrivers(/** @type {any} */ (old));
+  assert.deepEqual(find(upgraded, 'turn').stops, [{ at: -1, pose: 'left' }, { at: 0, pose: null }, { at: 1, pose: 'right' }]);
+  assert.deepEqual(find(upgraded, 'mouth_shape').stops, [{ at: 'o', pose: 'say_o' }]);
+  assert.equal(find(upgraded, 'right').usage, 'pose');
+  assert.ok(upgraded.objects.every((/** @type {any} */ o) => !('driver' in o)));
+  assert.equal(withoutDrivers(upgraded), upgraded, 'nothing to do: the same document');
+  // The store reads it so.
+  const { id } = await store.create({ name: 'Old' });
+  await fs.writeFile(path.join(folder, id, 'document.json'), JSON.stringify({ ...old, meta: { name: 'Old' } }));
+  assert.deepEqual(find((await store.get(id, 'ai')).document, 'turn').stops, [{ at: -1, pose: 'left' }, { at: 0, pose: null }, { at: 1, pose: 'right' }]);
+});
+
+test('a stop put at a value, the params’ offsets, and the editor drawing a moment as the runtime does', () => {
   const doc = made([
     ...RIG,
-    { op: 'create', type: 'param', id: 'half', props: { min: 0.5, max: 1 } },
+    { op: 'create', type: 'clip', id: 'lean', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } },
+    { op: 'create', type: 'param', id: 'half', props: { min: 0.5, max: 1, stops: [{ at: 0.5, pose: null }, { at: 1, pose: 'lean' }] } },
     { op: 'create', type: 'param', id: 'mood', props: { kind: 'enum', options: ['calm', 'sad'] } },
-    { op: 'create', type: 'clip', id: 'lean', props: { usage: 'puppet', driver: { param: 'half', from: 0.5, to: 1 }, tracks: { upper: { rotation: [{ t: 1, value: 30 }] } } } },
     { op: 'create', type: 'clip', id: 'bend', props: { usage: 'puppet', duration: 2, tracks: { lower: { rotation: [{ t: 2, value: -40 }] }, 'palm.a': { x: [{ t: 2, value: 280 }] } } } },
   ]);
-  assert.deepEqual(defaultDriver(find(doc, 'half')), { param: 'half', from: 0.5, to: 1 }, 'from the rest, kept in the range');
-  assert.deepEqual(defaultDriver(find(doc, 'mood')), { param: 'mood', equals: 'sad' });
+  // withStop: the first pose of a number param brings the setup at the rest; a pose sits once (it moves).
+  const fresh = /** @type {any} */ ({ id: 'p', type: 'param', min: -1, max: 1, default: 0 });
+  assert.deepEqual(withStop(fresh, 1, 'lean'), [{ at: 0, pose: null }, { at: 1, pose: 'lean' }]);
+  assert.deepEqual(withStop({ ...fresh, stops: [{ at: 0, pose: null }, { at: 1, pose: 'lean' }] }, -1, 'lean'), [{ at: -1, pose: 'lean' }, { at: 0, pose: null }]);
+  assert.deepEqual(withStop(find(doc, 'mood'), 'sad', 'lean'), [{ at: 'sad', pose: 'lean' }], 'an enum gets no setup stop');
   assert.deepEqual(paramOffsets(doc, { clip: 'bend', t: 1, params: { half: 0.75 } }), { upper: { rotation: 15 } });
   assert.deepEqual(paramOffsets(doc, { clip: 'bend', t: 1 }), {});
   // The editor's working document, drawn as the bones move it, is what the runtime and aia render draw.
