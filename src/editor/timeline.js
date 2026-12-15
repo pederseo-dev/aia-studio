@@ -44,6 +44,8 @@ const ROWS = {
   path: [['Fill', ['fill']], ['Stroke', ['stroke']], ['Fill opacity', ['fillOpacity']], ['Stroke opacity', ['strokeOpacity']], ['Stroke width', ['strokeWidth']], ['Visible', ['visible']]],
 };
 
+/** A pad's rows: its point. @type {[string, string[]][]} */
+const PAD_ROWS = [['Point', ['x', 'y']]];
 
 /**
  * The channels of an object: its rows, then (for a part) one row for each of its points the clip animates.
@@ -51,7 +53,7 @@ const ROWS = {
  * @returns {Channel[]}
  */
 function channelsOf(object, tracks) {
-  const rows = ROWS[object.type] ?? [...ROWS.layer, ...(object.type === 'switch' ? ROWS.switch : [])];
+  const rows = object.type === 'param' && object.kind === 'pad' ? PAD_ROWS : (ROWS[object.type] ?? [...ROWS.layer, ...(object.type === 'switch' ? ROWS.switch : [])]);
   /** @type {Channel[]} */
   const channels = rows.filter(([, props]) => props.every((p) => ANIMATABLE[object.type]?.[p])).map(([label, props]) => ({ label, target: object.id, props }));
   if (object.type === 'path') {
@@ -119,7 +121,9 @@ function channelEntries(clip, channel) {
   const doc = /** @type {Doc} */ (state.saved);
   // A param keys what its slider shows (the clip's own value when the slider is at rest).
   const slider = state.params[channel.target];
-  return channel.props.map((property) => ({ target: channel.target, property, value: slider ?? ownValue(doc, clip, channel.target, property, state.time) }));
+  /** @param {string} property */
+  const set = (property) => (slider !== null && typeof slider === 'object' ? slider[/** @type {'x' | 'y'} */ (property)] : slider);
+  return channel.props.map((property) => ({ target: channel.target, property, value: set(property) ?? ownValue(doc, clip, channel.target, property, state.time) }));
 }
 
 /** ◆ Key: the selection at the playhead, what each already animates or, when nothing yet, a bone's rotation and a layer's position and rotation. @param {DocObject} clip */
@@ -401,7 +405,11 @@ export function renderTimeline() {
   // clip keys or its slider sets.
   const params = paramsAt(/** @type {Doc} */ (state.saved), { clip: clip.id, t: state.time, params: state.params });
   /** @param {string} target @param {string} p */
-  const seen = (target, p) => (findObject(doc, target)?.type === 'param' ? params[target] : setupValue(doc, target, p));
+  const seen = (target, p) => {
+    if (findObject(doc, target)?.type !== 'param') return setupValue(doc, target, p);
+    const v = params[target];
+    return v !== null && typeof v === 'object' ? v[/** @type {'x' | 'y'} */ (p)] : v;
+  };
 
   // The bar, in three zones: the clock, length, loop (and description) · playback · keying.
   const bar = el('div', 'tl-bar');

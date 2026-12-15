@@ -900,6 +900,71 @@ toward one end shows more of that pose, 100 % at the end. That is now the model:
 **Step 2 closed with step 1 (same day):** the user wants the bar simple, so stops are not dragged (to move a pose, put it
 at another value: a pose sits once per param).
 
+**Step 3, the pad (same day):**
+- **The model:**
+  - A param has `kind: "pad"`. Its value is a point `{ x, y }`: each axis goes from -1 to 1, up is y 1, and it rests
+    at the center.
+  - The grid is a fixed 3 × 3 of named places: `up_left`, `up`, `up_right`, `left`, `center`, `right`, `down_left`,
+    `down` and `down_right` (`PAD_CELLS` in `pose.js`). Named places read better for the AI than coordinates.
+  - A pad's stops are at those names. A place with no pose is the setup, so no setup stop is added for a pad.
+  - `poseWeights` blends the 4 places around the point, bilinearly.
+  - A clip keys a pad by the properties `x` and `y`, never `value`. A clip that keys one axis keeps the other one
+    from outside.
+- **aia:**
+  - `aia param … --pad` makes a pad, and `--stop up=look_up,…` puts poses at its places.
+  - `aia key … look=1,0.5` keys both axes, and `look.x=1` keys one.
+  - `render --param look=0.5,-1` sets the point. Inside `--param`, a piece without `=` belongs to the value before it.
+  - Changing a pad's kind drops its stops and its x and y keys, and undo brings them back.
+- **The editor:**
+  - A pad is a square joystick. Each place of the grid shows its poses, and you drag the point. A double click sends
+    it back to the center.
+  - «+ Pose at …» puts a pose at the place nearest to the point.
+  - The Inspector shows no range or options for a pad.
+  - In the timeline, a pad has one row, «Point», keyed with x and y.
+- **Checks:**
+  - 217 tests pass.
+  - Tried in the browser:
+    - dragging the point blends the poses;
+    - a pose was put at `up_right`;
+    - the pad was keyed in a puppet clip as `Point -0.53, 0.43`;
+    - the console showed no errors.
+
+**Params set on their row (same day, asked by the user):**
+- Each param's row has a selector for its kind: Fader or Pad. Options shows only for a param that already is one
+  (made by the AI, as visemes); the user asked to keep it out of the choices.
+  - Changing the kind drops the stops that no longer fit, and undo brings them back.
+- An Options param also has a field to type its options with commas.
+- «+ Pose» sits on the row's head, next to the kind, so it stays in view and saves room for the params below. It
+  puts a pose made before where the slider, the option or the pad's nearest place is now.
+- The Inspector no longer shows a param's fields: min, max, rest, initial option and description are left out until
+  needed. aia still sets them.
+- The Parameters header has 🗑, as Clips and Poses do. It deletes the param picked by clicking its name, and the row's
+  × is gone.
+
+**What the params do, by what is open, and ▶ Live (step 4, same day):** the user found that a pose could not be
+placed where they wanted while params were moved: the canvas showed the pose with the params' blend on top, so what
+was dropped seemed to jump. Agreed after a debate, as Moho and Rive work, where editing shows only what is edited:
+- **A pose open:** it shows alone (setup + the pose). The params' controls are dimmed, with a note saying to close the
+  pose to try them.
+- **A puppet clip open:** the clip shows, with the poses of the params it keys itself. The sliders' own values do not
+  add. Moving a param's control keys it at the playhead (`scrubParam` in `state.js`): while dragging, the canvas
+  shows it keyed, and letting go saves the key as one step.
+- **Nothing open:** the controls blend their poses, to check where each one sits.
+- **▶ Live** (over the clips):
+  - A click on a clip plays it from its start, and the params blend over it. Where the clip keys a param, the clip
+    wins.
+  - Nothing is saved. `run` refuses with "Live only plays".
+  - Opening Live closes an open pose.
+- `paramsMode()` in `state.js` says which of `blend`, `key` and `off` holds, and `moment()` adds the params only for
+  `blend`.
+- `paramOffsets` now also takes out what the poses of a clip's own param keys add, so a tool keying there holds the
+  clip's value (before, a bone moved in a `talk` clip that keys `viseme` kept the viseme pose's change too).
+- Tried in the browser:
+  - the pose `up` showed alone at -60° with the slider moved;
+  - in `talk`, dragging turn keyed `turn.value` at 0 s and at 1 s;
+  - Live played talk in a loop;
+  - ◆ Key in Live was refused with its notice.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with

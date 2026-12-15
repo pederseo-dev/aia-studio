@@ -27,7 +27,7 @@ const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 /** Flags whose value may be left out (aia clip … --pose, or aia key … --pose <clip>): they take the next word unless it is a flag. */
 const OPTIONAL_WORD_FLAGS = new Set(['pose']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup', 'pad']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value

@@ -28,7 +28,8 @@ import { pointOf, POINT_REF } from './points.js';
  * @typedef {'number' | 'color' | 'discrete'} Kind
  * @typedef {{ kind: Kind, default: unknown, min?: number, max?: number }} Channel
  * @typedef {Record<string, Record<string, unknown>>} Values what is animated: { target: { property: value } }
- * @typedef {Record<string, number | string>} Params
+ * @typedef {{ x: number, y: number }} PadValue a pad's point: x from -1 (left) to 1 (right), y from -1 (down) to 1 (up)
+ * @typedef {Record<string, number | string | PadValue>} Params
  * @typedef {{ clip?: string | null, t?: number, params?: Params }} Moment
  */
 
@@ -63,8 +64,31 @@ export const ANIMATABLE = /** @type {any} */ ({
     visible: { kind: 'discrete', default: true },
   },
   point: { x: { kind: 'number', default: 0 }, y: { kind: 'number', default: 0 } },
-  param: { value: { kind: 'number', default: 0 } },
+  param: { value: { kind: 'number', default: 0 }, x: { kind: 'number', default: 0, min: -1, max: 1 }, y: { kind: 'number', default: 0, min: -1, max: 1 } },
 });
+
+/**
+ * A pad's grid (decision 15): 3 × 3 named places, x from -1 (left) to 1 (right), y from -1 (down) to 1 (up). A pad's
+ * stops are at these names; a place with no pose is the setup.
+ * @type {Record<string, [number, number]>}
+ */
+export const PAD_CELLS = {
+  up_left: [-1, 1],
+  up: [0, 1],
+  up_right: [1, 1],
+  left: [-1, 0],
+  center: [0, 0],
+  right: [1, 0],
+  down_left: [-1, -1],
+  down: [0, -1],
+  down_right: [1, -1],
+};
+
+/** The pad's place at a grid point. @param {number} x @param {number} y */
+const cellAt = (x, y) => /** @type {string} */ (Object.keys(PAD_CELLS).find((name) => PAD_CELLS[name][0] === x && PAD_CELLS[name][1] === y));
+
+/** The properties a param is keyed by: a pad's x and y, another's value. @param {DocObject | undefined} param */
+export const paramProps = (param) => (param?.kind === 'pad' ? ['x', 'y'] : ['value']);
 
 /** The named curves, as CSS's cubic-beziers. @type {Record<string, [number, number, number, number]>} */
 const NAMED = { 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
@@ -134,6 +158,7 @@ export function channelOf(doc, target, property) {
   const found = targetOf(doc, target);
   const channel = found ? ANIMATABLE[found.type]?.[property] : undefined;
   if (!found || !channel) return null;
+  if (found.type === 'param' && !paramProps(found.object).includes(property)) return null;
   if (found.type === 'param' && found.object?.kind === 'enum') return /** @type {Channel} */ ({ kind: 'discrete', default: null });
   return channel;
 }
@@ -147,13 +172,17 @@ export function setupValue(doc, target, property) {
   if (!found) return undefined;
   if (found.point) return found.point[/** @type {'x' | 'y'} */ (property)];
   const object = /** @type {DocObject} */ (found.object);
-  if (found.type === 'param') return restOf(object);
+  if (found.type === 'param') {
+    const rest = restOf(object);
+    return rest !== null && typeof rest === 'object' ? rest[/** @type {'x' | 'y'} */ (property)] : rest;
+  }
   const own = object[property];
   return own === undefined ? ANIMATABLE[found.type]?.[property]?.default : own;
 }
 
-/** A param's value when nobody sets it. @param {DocObject} param @returns {number | string | null} */
+/** A param's value when nobody sets it (a pad's, its center). @param {DocObject} param @returns {number | string | PadValue | null} */
 export function restOf(param) {
+  if (param.kind === 'pad') return { x: 0, y: 0 };
   if (param.kind === 'enum') {
     const options = optionsOf(param);
     return typeof param.initial === 'string' && options.includes(param.initial) ? param.initial : (options[0] ?? null);
@@ -175,6 +204,12 @@ function clampParam(param, v) {
  * @param {DocObject} param @param {unknown} value
  */
 function paramValue(param, value) {
+  if (param.kind === 'pad') {
+    const v = /** @type {Partial<PadValue>} */ (value !== null && typeof value === 'object' ? value : {});
+    /** @param {unknown} n */
+    const axis = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 0);
+    return { x: axis(v.x), y: axis(v.y) };
+  }
   if (param.kind === 'enum') return typeof value === 'string' && optionsOf(param).includes(value) ? value : restOf(param);
   return typeof value === 'number' && Number.isFinite(value) ? clampParam(param, value) : restOf(param);
 }
@@ -268,7 +303,8 @@ export const stopsOf = (param) => /** @type {Stop[]} */ (Array.isArray(param.sto
 /**
  * How much of each pose a param shows at a value (decision 15): an enum, the poses of its option at 1; a number param,
  * the stops at the two values around it, by nearness (before the first stop and past the last, that stop holds). A
- * stop with no pose (the setup) shows nothing, and poses at one value share its weight.
+ * stop with no pose (the setup) shows nothing, and poses at one value share its weight. A pad: the 4 places of its grid
+ * around its point, bilinear (as Live2D's keyforms on two params).
  * @param {DocObject} param @param {unknown} value
  * @returns {Map<string, number>} pose id → weight (0 to 1), only the poses that show
  */
@@ -283,6 +319,17 @@ export function poseWeights(param, value) {
   };
   if (param.kind === 'enum') {
     add(/** @type {string} */ (value), 1);
+    return out;
+  }
+  if (param.kind === 'pad') {
+    const { x, y } = /** @type {PadValue} */ (paramValue(param, value));
+    // The cell of the grid the point is in, and how far across it.
+    const [x0, y0] = [x < 0 ? -1 : 0, y < 0 ? -1 : 0];
+    const [fx, fy] = [x - x0, y - y0];
+    add(cellAt(x0, y0), (1 - fx) * (1 - fy));
+    add(cellAt(x0 + 1, y0), fx * (1 - fy));
+    add(cellAt(x0, y0 + 1), (1 - fx) * fy);
+    add(cellAt(x0 + 1, y0 + 1), fx * fy);
     return out;
   }
   const values = [...new Set(stops.map((s) => s.at).filter((a) => typeof a === 'number'))].sort((a, b) => a - b);
@@ -319,7 +366,7 @@ export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
     const local = localTime(played.clip, t);
     for (const track of played.tracks) {
       const v = trackValue(track.keys, local, track.kind, track.setup);
-      if (track.isParam) keyedParams[track.target] = v;
+      if (track.isParam) keyParam(keyedParams, track, v);
       else (values[track.target] ??= {})[track.property] = v;
       playedOwn.add(`${track.target} ${track.property}`);
     }
@@ -327,7 +374,7 @@ export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
   }
   for (const [id, param] of rig.params) {
     if (!stopsOf(param).length) continue;
-    const value = paramValue(param, id in keyedParams ? keyedParams[id] : params[id]);
+    const value = paramValue(param, withKeyed(param, params[id], keyedParams[id]));
     for (const [poseId, w] of poseWeights(param, value)) {
       const pose = rig.clips.get(poseId);
       if (!pose || pose === played) continue;
@@ -360,6 +407,24 @@ function added(kind, now, v, setup, w, keyed) {
 }
 
 /**
+ * What a played clip keys of a param: its value, or a pad's x or y.
+ * @param {Record<string, unknown>} keyed @param {RigTrack} track @param {unknown} v
+ */
+function keyParam(keyed, track, v) {
+  if (track.property === 'value') keyed[track.target] = v;
+  else keyed[track.target] = { .../** @type {object} */ (keyed[track.target] ?? {}), [track.property]: v };
+}
+
+/**
+ * A param's value with what the played clip keys over what was set: a pad keyed on one axis keeps the other.
+ * @param {DocObject} param @param {unknown} set @param {unknown} keyed
+ */
+function withKeyed(param, set, keyed) {
+  if (keyed === undefined) return set;
+  return param.kind === 'pad' ? { .../** @type {object} */ (paramValue(param, set)), .../** @type {object} */ (keyed) } : keyed;
+}
+
+/**
  * The params' values at a moment: what a playing clip keys, else what was set, else their rest.
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Params}
@@ -371,12 +436,12 @@ export function paramsAt(doc, { clip = null, t = 0, params = {} } = {}) {
   const keyed = {};
   if (played) {
     const local = localTime(played.clip, t);
-    for (const track of played.tracks) if (track.isParam) keyed[track.target] = trackValue(track.keys, local, track.kind, track.setup);
+    for (const track of played.tracks) if (track.isParam) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup));
   }
   /** @type {Params} */
   const out = {};
   for (const [id, param] of rig.params) {
-    const v = paramValue(param, id in keyed ? keyed[id] : params[id]);
+    const v = paramValue(param, withKeyed(param, params[id], keyed[id]));
     if (v !== null) out[id] = v;
   }
   return out;

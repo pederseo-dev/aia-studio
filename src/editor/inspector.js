@@ -50,8 +50,6 @@ const HIDDEN_FOR_PARTS = new Set(['vertices', 'holes', 'closed', 'originX', 'hid
 /** What is not flipped nor ordered: the document's settings, bones, clips and params. */
 const NOT_DRAWN = new Set(['meta', 'bone', 'clip', 'param']);
 /** A param's fields of each kind. */
-const NUMBER_PARAM = new Set(['min', 'max', 'default']);
-const ENUM_PARAM = new Set(['options', 'initial']);
 
 const MIXED = Symbol('mixed');
 
@@ -617,8 +615,8 @@ export function renderInspector() {
       }
       for (const [name, property] of Object.entries(spec.properties)) {
         if (SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
-        // A param shows the fields of its kind: a number's range and rest, or an enum's options and rest.
-        if (typeOf(targets) === 'param' && (targets.some((t) => t.values.kind === 'enum') ? NUMBER_PARAM.has(name) : ENUM_PARAM.has(name))) continue;
+        // A param is set on its row in Parameters (its kind, an enum's options), not here.
+        if (typeOf(targets) === 'param') break;
         parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));
       }
       const only = objects.length === 1 ? objects[0] : null;

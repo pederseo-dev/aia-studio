@@ -273,7 +273,13 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
   aia param puppet viseme --options rest,a,o                    (not "mouth": the switch has that id; ids are shared)
   aia param puppet viseme --stop o=viseme_o                     (an enum: an option shows its poses, no blend)
   aia key puppet viseme_o --at 1 mouth.active=mouth_o
-  aia render puppet --param head_turn=0.5,viseme=o
+  aia param puppet look --pad --stop up=look_up,down=look_down,left=look_left,right=look_right
+                                                                (a pad: a joystick over a 3 × 3 grid of places)
+  aia render puppet --param head_turn=0.5,viseme=o,look=0.5,0.5
+- A pad's point is x,y, each from -1 to 1 (up is y 1), resting at the center. Its places: up_left, up, up_right,
+  left, center, right, down_left, down, down_right; the point blends the 4 around it (at 0.5,0.5: a quarter each of
+  center, up, right and up_right), and a place with no pose is the setup. Leave center empty to see the setup at rest.
+  A clip keys it as look=1,0.5 (or one axis: look.x=1).
 - A number param's first pose also gets the setup at the rest (--stop 0=setup puts it by hand), so the setup shows
   when nobody sets the param; aia param <doc> <param> warns when its rest shows a pose.
 - --unstop head_3q takes a pose out, --unstop 0.5 the stops at a value. aia param <doc> <param> lists its stops.

@@ -80,6 +80,7 @@
           <div class="header">
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="clip-list"><span class="chevron" data-icon="chevron"></span><h2>Clips</h2></button>
             <span class="spacer"></span>
+            <button id="puppet-live" type="button" class="live-toggle" aria-pressed="false" title="Live: a click plays a clip and the params blend over it, as an app plays the character (nothing is saved, the canvas does not edit)">▶ Live</button>
             <button id="clip-new" type="button" class="icon" title="New clip: a short animation an app or its AI plays (wave, blink, idle)" aria-label="New clip" data-icon="add"></button>
             <button id="clip-delete" type="button" class="icon" title="Delete the open clip (undo brings it back)" aria-label="Delete the open clip" data-icon="delete"></button>
           </div>
@@ -99,7 +100,8 @@
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="param-list"><span class="chevron" data-icon="chevron"></span><h2>Parameters</h2></button>
             <span class="spacer"></span>
             <button id="params-reset" type="button" class="icon" title="Every param back at its rest" aria-label="Reset the params" data-icon="reset"></button>
-            <button id="param-new" type="button" class="icon" title="New param: a control (head_turn, mouth) that scrubs the clips it drives" aria-label="New param" data-icon="add"></button>
+            <button id="param-new" type="button" class="icon" title="New param: a control (head_turn, viseme) that blends poses; pick its kind on its row" aria-label="New param" data-icon="add"></button>
+            <button id="param-delete" type="button" class="icon" title="Delete the picked param (click its name first; its poses stay, undo brings it back)" aria-label="Delete the picked param" data-icon="delete"></button>
           </div>
           <div id="param-list" class="params"></div>
         </section>

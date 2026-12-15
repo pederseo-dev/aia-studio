@@ -273,7 +273,7 @@ const STRIP_LABEL = 22;
 /**
  * A strip of frames (render --times): each moment of the clip drawn in the same region, side by side, its time under it.
  * @param {string} id @param {Doc[]} frames posed @param {number[]} times @param {Box} region @param {boolean} whole
- * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: { clip: string | null, params: Record<string, number | string> }, stored: Doc }} options
+ * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: { clip: string | null, params: import('../../src/core/pose.js').Params }, stored: Doc }} options
  * @returns {import('./common.js').Result}
  */
 function strip(id, frames, times, region, whole, { only, bones, width: asked, assets, moment, stored }) {

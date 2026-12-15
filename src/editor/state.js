@@ -5,9 +5,9 @@ import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
-import { evaluate, isPose, isScene, setupValue, turnValues } from '../core/pose.js';
+import { evaluate, isPose, isScene, keysParams, setupValue, tracksOf, turnValues } from '../core/pose.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
-import { keyedBatch, paramOffsets } from '../core/clips.js';
+import { keyedBatch, paramOffsets, withKeys } from '../core/clips.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -64,8 +64,12 @@ export const state = {
   time: 0,
   /** @type {boolean} the open clip is playing */
   playing: false,
-  /** @type {Record<string, number | string>} Puppet: the params' values from the sliders (never saved; the others rest) */
+  /** @type {import('../core/pose.js').Params} Puppet: the params' values from the sliders (never saved; the others rest) */
   params: {},
+  /** @type {boolean} Puppet's ▶ Live: clips play and the params move on top; nothing is saved and the canvas does not edit */
+  live: false,
+  /** @type {{ id: string, value: import('../core/pose.js').Params[string] } | null} a param's control dragged in an open puppet clip: shown keyed, keyed on release */
+  scrub: null,
 };
 
 /** @type {Set<() => void>} */
@@ -174,6 +178,8 @@ export function open(id) {
       state.time = 0;
       state.playing = false;
       state.params = {};
+      state.live = false;
+      state.scrub = null;
     }
     state.active = id;
     setSelection([]);
@@ -241,6 +247,9 @@ export function run(ops, { note, select } = {}) {
   if (!id) return Promise.resolve();
   /** @type {string} */
   let notice = '';
+  if (state.live) return guarded(async () => {
+    throw new Error('Live only plays: leave Live (above the clips) to edit.');
+  });
   if (state.mode !== 'design' && state.saved && state.document) {
     const keyed = keyedBatch(state.saved, state.document, ops, state.clip ?? '', state.time, { offsets: state.mode === 'puppet' ? paramOffsets(state.saved, moment()) : {} });
     const where = state.mode === 'animate' ? 'Animate' : 'Puppet';
@@ -324,8 +333,39 @@ export function pickPoints(keys, main) {
  */
 export const testPose = (doc) => (state.tool === 'manipulate' && state.trying ? turnValues(doc, state.turns) : undefined);
 
-/** The moment the working document shows: Animate, the scene; Puppet, the clip (or none) with the params. */
-const moment = () => (state.mode === 'animate' ? { clip: state.clip, t: state.time } : { clip: state.clip, t: state.time, params: state.params });
+/**
+ * What the params' controls do in Puppet now: `blend` (nothing open, or Live: they blend their poses on top), `key`
+ * (a puppet clip open: the clip's own keys show, and moving one keys it at the playhead) or `off` (a pose open: it
+ * shows alone, so what is placed stays where it is put). Elsewhere, `off`.
+ * @returns {'blend' | 'key' | 'off'}
+ */
+export function paramsMode() {
+  if (state.mode !== 'puppet') return 'off';
+  if (state.live || !state.clip) return 'blend';
+  const clip = state.saved ? findObject(state.saved, state.clip) : undefined;
+  return clip && keysParams(clip) ? 'key' : 'off';
+}
+
+/** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
+const moment = () => (paramsMode() === 'blend' ? { clip: state.clip, t: state.time, params: state.params } : { clip: state.clip, t: state.time });
+
+/** The keys a param's value is: a pad's x and y, another's value. @param {string} id @param {unknown} value */
+function paramEntries(id, value) {
+  if (value !== null && typeof value === 'object') {
+    const { x, y } = /** @type {{ x: number, y: number }} */ (value);
+    return [{ target: id, property: 'x', value: x }, { target: id, property: 'y', value: y }];
+  }
+  return [{ target: id, property: 'value', value }];
+}
+
+/** The saved document, with a param being dragged in the open clip keyed at the playhead (not saved yet). @param {Doc} saved */
+function scrubbed(saved) {
+  const scrub = state.scrub;
+  const clip = scrub && state.clip ? findObject(saved, state.clip) : undefined;
+  if (!scrub || !clip) return saved;
+  const tracks = withKeys(tracksOf(clip), state.time, paramEntries(scrub.id, scrub.value));
+  return { ...saved, objects: saved.objects.map((o) => (o === clip ? { ...o, tracks } : o)) };
+}
 
 /**
  * The document the tools work on (see `state.document`): the saved one with its shared points resolved; in Animate
@@ -335,7 +375,7 @@ const moment = () => (state.mode === 'animate' ? { clip: state.clip, t: state.ti
 function workingDoc() {
   const saved = state.saved;
   if (!saved) return null;
-  return resolveDoc(state.mode === 'design' ? saved : withValues(saved, evaluate(saved, moment())));
+  return resolveDoc(state.mode === 'design' ? saved : withValues(saved, evaluate(scrubbed(saved), moment())));
 }
 
 
@@ -368,6 +408,8 @@ export async function setMode(mode) {
   if (mode === state.mode) return;
   state.mode = mode;
   state.playing = false;
+  state.live = false;
+  state.scrub = null;
   // Animate and Puppet show what plays; editing points and the tools are Design's.
   state.editing = null;
   state.points = [];
@@ -404,6 +446,7 @@ export async function newScene() {
 
 /** Opens a clip in the timeline, at its start. @param {string | null} id */
 export function openClip(id) {
+  state.scrub = null;
   state.clip = id;
   // A pose opens at its end, where its keys go (time 0 is the setup).
   const clip = id && state.document ? findObject(state.document, id) : undefined;
@@ -421,11 +464,40 @@ export function setTime(t) {
 
 /**
  * A param's value from its slider (only in the view: never saved); undefined puts it back at its rest.
- * @param {string} id @param {number | string | undefined} value
+ * @param {string} id @param {import('../core/pose.js').Params[string] | undefined} value
  */
 export function setParam(id, value) {
   if (value === undefined) delete state.params[id];
   else state.params[id] = value;
+  state.document = workingDoc();
+  changed();
+}
+
+/**
+ * A param's control dragged in an open puppet clip: the canvas shows it keyed at the playhead; `done` keys it (one
+ * step to undo).
+ * @param {string} id @param {import('../core/pose.js').Params[string]} value @param {boolean} [done]
+ */
+export function scrubParam(id, value, done = false) {
+  state.scrub = { id, value };
+  state.document = workingDoc();
+  if (!done) return changed();
+  const clip = state.saved && state.clip ? findObject(state.saved, state.clip) : undefined;
+  state.scrub = null;
+  if (!clip) return changed();
+  const shown = value !== null && typeof value === 'object' ? `${value.x}, ${value.y}` : value;
+  void run([{ op: 'set', target: clip.id, props: { tracks: withKeys(tracksOf(clip), state.time, paramEntries(id, value)) } }], {
+    note: `Key ${clip.id} at ${Math.round(state.time * 100) / 100} s: ${id} ${shown}`,
+  });
+}
+
+/** ▶ Live on or off (Puppet): a pose open closes, since Live plays clips. @param {boolean} on */
+export function setLive(on) {
+  state.live = on;
+  state.playing = false;
+  state.scrub = null;
+  const clip = state.clip && state.saved ? findObject(state.saved, state.clip) : undefined;
+  if (on && clip && isPose(clip)) state.clip = null;
   state.document = workingDoc();
   changed();
 }

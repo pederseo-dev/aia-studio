@@ -164,6 +164,34 @@ test('a param blends the poses at its stops by nearness, both sides and enum opt
   assert.equal(evaluate(doc, { clip: 'turn_right', t: 1, params: { turn: 1 } }).upper.rotation, 40);
 });
 
+test('a pad blends the 4 places of its grid around its point; a clip keys its x and y', () => {
+  const doc = made([
+    ...RIG,
+    { op: 'create', type: 'clip', id: 'look_up', props: { usage: 'pose', tracks: { upper: { rotation: [{ t: 1, value: -40 }] } } } },
+    { op: 'create', type: 'clip', id: 'look_right', props: { usage: 'pose', tracks: { upper: { x: [{ t: 1, value: 140 }] } } } },
+    { op: 'create', type: 'clip', id: 'look_corner', props: { usage: 'pose', tracks: { lower: { rotation: [{ t: 1, value: 80 }] } } } },
+    { op: 'create', type: 'param', id: 'look', props: { kind: 'pad', stops: [{ at: 'up', pose: 'look_up' }, { at: 'up_right', pose: 'look_corner' }, { at: 'right', pose: 'look_right' }] } },
+    { op: 'create', type: 'clip', id: 'glance', props: { usage: 'puppet', tracks: { look: { x: [{ t: 1, value: 1 }] } } } },
+  ]);
+  const look = find(doc, 'look');
+  assert.deepEqual(evaluate(doc), {}, 'at its center: the setup');
+  assert.deepEqual([...poseWeights(look, { x: 0.5, y: 0.5 })].sort(), [['look_corner', 0.25], ['look_right', 0.25], ['look_up', 0.25]]);
+  assert.deepEqual([...poseWeights(look, { x: 1, y: 1 })], [['look_corner', 1]]);
+  assert.deepEqual([...poseWeights(look, { x: -3, y: 9 })], [], 'kept on the pad: up_left has no pose');
+  const half = evaluate(doc, { params: { look: { x: 0.5, y: 0.5 } } });
+  assert.deepEqual(half.upper, { rotation: -10, x: 110 });
+  assert.equal(half.lower.rotation, 20);
+  assert.deepEqual(paramsAt(doc).look, { x: 0, y: 0 });
+  // A clip keying one axis keeps the other from outside.
+  assert.deepEqual(paramsAt(doc, { clip: 'glance', t: 1, params: { look: { x: -1, y: 1 } } }).look, { x: 1, y: 1 });
+  assert.equal(evaluate(doc, { clip: 'glance', t: 1, params: { look: { x: 0, y: 1 } } }).lower.rotation, 80);
+  // Checked: a pad's stops are at its places, its keys from -1 to 1, by x and y.
+  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'look', props: { stops: [{ at: 'middle', pose: 'look_up' }] } }]), /"middle" is not a place of look's grid/);
+  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'glance', props: { tracks: { look: { x: [{ t: 1, value: 2 }] } } } }]), /from -1 to 1/);
+  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'glance', props: { tracks: { look: { value: [{ t: 1, value: 1 }] } } } }]), /it animates: x, y/);
+  assert.deepEqual(withStop(look, 'left', 'look_up').map((s) => s.at), ['up_right', 'left', 'right'], 'no setup is added, and the grid keeps its order');
+});
+
 test('a fader between two poses with no setup between: 100 % at each end, colors blend, a variant at half', () => {
   const doc = made([
     ...RIG,
@@ -335,6 +363,40 @@ test('aia keys clips by name: bones, points, variants, colors, params; lists, de
   assert.match(await ok(`clip ${id} wave --duration 3 --stretch --loop pingpong`), /wave \(scene\): 3 s, pingpong; keys at 1, 2, 3/);
   await fails(`clip ${id} wave --duration 1`, /keys up to 3 s: add --stretch/);
   assert.match(await ok(`clip ${id} wave --delete`), /Deleted the clip wave/);
+});
+
+test('aia makes a pad, puts poses at its places, keys it and sets it at a moment', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r;
+  };
+  const doc = async () => (await store.get(id, 'ai')).document;
+  assert.match((await ok(`param ${id} look --pad`)).text, /look: pad x,y from -1 to 1, rest 0,0;[\s\S]*--stop up=<pose>,left=<pose>/);
+  assert.match((await ok(`param ${id} look --stop right=look_right,up=look_up`)).text, /stops up look_up, right look_right\./);
+  await ok(`key ${id} look_up --at 1 upper.rotation=-40`);
+  await ok(`key ${id} look_right --at 1 upper.x=140`);
+  assert.match((await aia.run(`param ${id} look --stop middle=look_up`)).text, /"middle" is not a place of look's grid/);
+  assert.match((await ok(`param ${id} look --stop center=look_up`)).text, /At its rest \(the center\) look shows look_up[\s\S]*--unstop center/);
+  assert.match((await ok(`param ${id} look --unstop center`)).text, /stops right look_right\./);
+  await ok(`param ${id} look --stop up=look_up`);
+  assert.match((await aia.run(`render ${id} --param look=0.5`)).text, /look is a pad and takes x,y, like look=0.5,-1/);
+  const rendered = await ok(`render ${id} --param look=0.5,0.5`);
+  assert.match(rendered.text, /params look 0\.5,0\.5 \(look_right 25 %, look_up 25 %\)/);
+  assert.match((await ok(`key ${id} glance --puppet --at 1 look=1,0.5`)).text, /Keyed at 1 s: look\.x 1, look\.y 0\.5/);
+  assert.match((await ok(`key ${id} glance --at 0.5 look.x=-1`)).text, /look\.x -1/);
+  assert.match((await aia.run(`key ${id} glance --at 0.5 look=1`)).text, /look is a pad, so it takes x,y/);
+  assert.match((await aia.run(`param ${id} look --pad --min 0`)).text, /a pad \(--pad\), one of them/);
+  // Made a number param, its places and its keys by x and y no longer fit: they go, and undo brings them back.
+  assert.match((await ok(`param ${id} look --min -1`)).text, /look: number -1 to 1, rest 0; no poses yet/);
+  assert.deepEqual(find(await doc(), 'glance').tracks ?? {}, {});
+  await ok(`undo ${id}`);
+  assert.deepEqual(Object.keys(find(await doc(), 'glance').tracks.look), ['x', 'y']);
+  assert.equal(find(await doc(), 'look').kind, 'pad');
 });
 
 test('aia params and their stops: poses made at values, enum options, the rest warned, render and bounds at a moment', async () => {
@@ -561,7 +623,10 @@ test('a stop put at a value, the params’ offsets, and the editor drawing a mom
     { op: 'create', type: 'param', id: 'half', props: { min: 0.5, max: 1, stops: [{ at: 0.5, pose: null }, { at: 1, pose: 'lean' }] } },
     { op: 'create', type: 'param', id: 'mood', props: { kind: 'enum', options: ['calm', 'sad'] } },
     { op: 'create', type: 'clip', id: 'bend', props: { usage: 'puppet', duration: 2, tracks: { lower: { rotation: [{ t: 2, value: -40 }] }, 'palm.a': { x: [{ t: 2, value: 280 }] } } } },
+    { op: 'create', type: 'clip', id: 'raise', props: { usage: 'puppet', tracks: { half: { value: [{ t: 1, value: 1 }] } } } },
   ]);
+  // What a clip's own param keys add is an offset too: a tool keying there holds the clip's own value.
+  assert.deepEqual(paramOffsets(doc, { clip: 'raise', t: 1 }), { upper: { rotation: 30 } });
   // withStop: the first pose of a number param brings the setup at the rest; a pose sits once (it moves).
   const fresh = /** @type {any} */ ({ id: 'p', type: 'param', min: -1, max: 1, default: 0 });
   assert.deepEqual(withStop(fresh, 1, 'lean'), [{ at: 0, pose: null }, { at: 1, pose: 'lean' }]);

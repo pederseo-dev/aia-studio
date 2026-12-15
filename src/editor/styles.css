@@ -524,15 +524,36 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .param-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .param-value { color: var(--faint); font-variant-numeric: tabular-nums; }
 .param.moved .param-value { color: var(--accent); }
-.param-head button.icon.small { width: 20px; height: 20px; }
-.param-head button.icon.small .ico { width: 13px; height: 13px; }
+.param-head select.param-kind { width: auto; padding: 1px 2px; font-size: 11px; }
+.param input.param-options { width: 100%; margin: 4px 0; font-size: 11px; }
 .param-control { width: 100%; margin: 2px 0; }
 select.param-control { height: 22px; }
 select.param-control option { background: var(--panel); color: var(--text); }
 .param-drives { color: var(--faint); font-size: 11px; }
 .param-drives.warn { color: var(--accent); }
-select.param-connect { width: 100%; height: 22px; margin-top: 4px; font-size: 11px; }
+/* What moving the params does now (Live, keying an open clip, a pose alone). */
+.params-note { margin: 2px 0 6px; font-size: 11px; color: var(--faint); }
+.param.off .param-control, .param.off .pad { opacity: 0.45; pointer-events: none; }
+/* ▶ Live, over the clips: on, it is lit. */
+button.live-toggle { height: 20px; padding: 0 6px; font-size: 11px; }
+button.live-toggle.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+select.param-connect { width: auto; padding: 1px 2px; font-size: 11px; }
 select.param-connect option { background: var(--panel); color: var(--text); }
+/* A pad (decision 15): a square joystick over its 3 × 3 grid of poses. */
+.pad { position: relative; width: 100%; max-width: 180px; aspect-ratio: 1; margin: 4px auto 6px; border: 1px solid var(--border);
+  border-radius: 6px; background: #00000022; cursor: crosshair; touch-action: none; user-select: none;
+  background-image: linear-gradient(var(--border), var(--border)), linear-gradient(var(--border), var(--border));
+  background-size: 1px 100%, 100% 1px; background-position: center; background-repeat: no-repeat; }
+.pad-cell { position: absolute; transform: translate(-50%, -50%); max-width: 33%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 10px; color: var(--accent); pointer-events: none; }
+.pad-cell.empty::before { content: '·'; color: var(--faint); font-size: 14px; }
+.pad-cell:nth-child(1), .pad-cell:nth-child(4), .pad-cell:nth-child(7) { transform: translate(0, -50%); }
+.pad-cell:nth-child(3), .pad-cell:nth-child(6), .pad-cell:nth-child(9) { transform: translate(-100%, -50%); }
+.pad-cell:nth-child(-n+3) { margin-top: 8px; }
+.pad-cell:nth-child(n+7):nth-child(-n+9) { margin-top: -8px; }
+.pad-dot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px #00000066; pointer-events: none; }
+
 /* A fader's stops: each pose's name under its place on the slider (decision 15). */
 .param-stops { position: relative; height: 20px; margin: 0 6px; font-size: 11px; }
 .param-stops.enum { position: static; height: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }

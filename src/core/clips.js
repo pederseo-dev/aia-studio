@@ -7,7 +7,7 @@
 //   gone (or that no longer fits the param) goes; undo brings them back.
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, channelOf, evaluate, isPose, isScene, keysParams, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, keysParams, paramProps, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 
 /**
@@ -25,7 +25,7 @@ function animatableList(doc, target) {
   const found = targetOf(doc, target);
   if (!found) return '';
   if (found.type === 'point') return 'x, y';
-  if (found.type === 'param') return 'value';
+  if (found.type === 'param') return paramProps(found.object).join(', ');
   return Object.keys(ANIMATABLE[found.type] ?? {}).filter((p) => channelOf(doc, target, p)).join(', ') || 'nothing';
 }
 
@@ -43,6 +43,7 @@ export function keyValueError(doc, target, property, value) {
       const options = Array.isArray(param.options) ? param.options : [];
       return typeof value === 'string' && options.includes(value) ? null : `must be an option of ${target}: ${options.join(', ') || '(it has none)'}`;
     }
+    if (param.kind === 'pad') return typeof value === 'number' && value >= -1 && value <= 1 ? null : 'must be a number from -1 to 1';
     return typeof value === 'number' && Number.isFinite(value) ? null : 'must be a number';
   }
   if (property === 'active') {
@@ -115,6 +116,10 @@ function stopError(doc, param, stop) {
   if (param.kind === 'enum') {
     const options = Array.isArray(param.options) ? param.options : [];
     if (typeof stop.at !== 'string' || !options.includes(stop.at)) return `${JSON.stringify(stop.at)} is not an option of ${param.id} (options: ${options.join(', ') || 'none yet'})`;
+    return null;
+  }
+  if (param.kind === 'pad') {
+    if (typeof stop.at !== 'string' || !(stop.at in PAD_CELLS)) return `${JSON.stringify(stop.at)} is not a place of ${param.id}'s grid (${Object.keys(PAD_CELLS).join(', ')})`;
     return null;
   }
   const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
@@ -417,15 +422,17 @@ export function setupEntries(doc, clip) {
 }
 
 /**
- * Puppet: what the params moved from their rest add to each number seen at a moment, so what a tool keys there can
- * hold the clip's own value (keyedBatch's offsets).
+ * Puppet: what the params' poses add to each number seen at a moment (the params moved, and those the open clip
+ * keys), so what a tool keys there can hold the clip's own value (keyedBatch's offsets).
  * @param {Doc} doc @param {import('./pose.js').Moment} moment
  * @returns {import('./pose.js').Values}
  */
 export function paramOffsets(doc, moment) {
-  if (!moment.params || !Object.keys(moment.params).length) return {};
+  if (!doc.objects.some((o) => o.type === 'param' && stopsOf(o).length)) return {};
   const shown = evaluate(doc, moment);
-  const rest = evaluate(doc, { clip: moment.clip, t: moment.t });
+  // The clip alone: the same document with no stops, so no pose adds.
+  const bare = { ...doc, objects: doc.objects.map((o) => (o.type === 'param' && stopsOf(o).length ? { ...o, stops: [] } : o)) };
+  const rest = evaluate(bare, { clip: moment.clip, t: moment.t });
   /** @type {import('./pose.js').Values} */
   const offsets = {};
   for (const [target, props] of Object.entries(shown)) {
@@ -448,14 +455,16 @@ export function withStop(param, at, pose) {
   const stops = stopsOf(param).filter((s) => !(pose !== null && s.pose === pose) && !(s.at === at && s.pose === pose));
   stops.push({ at, pose });
   const rest = restOf(param);
-  if (param.kind !== 'enum' && pose !== null && at !== rest && !stops.some((s) => s.at === rest)) stops.push({ at: /** @type {number} */ (rest), pose: null });
+  if (param.kind !== 'enum' && param.kind !== 'pad' && pose !== null && at !== rest && !stops.some((s) => s.at === rest)) stops.push({ at: /** @type {number} */ (rest), pose: null });
   return sortedStops(stops);
 }
 
-/** Stops in order: by value (an enum's by its options' order), the setup first at one value. @param {import('./pose.js').Stop[]} stops */
+/** Stops in order: by value (a pad's by its grid, from up_left; others' by name), the setup first at one value. @param {import('./pose.js').Stop[]} stops */
 function sortedStops(stops) {
   return [...stops].sort((a, b) => {
     if (typeof a.at === 'number' && typeof b.at === 'number' && a.at !== b.at) return a.at - b.at;
+    const cells = Object.keys(PAD_CELLS);
+    if (a.at !== b.at && cells.includes(String(a.at)) && cells.includes(String(b.at))) return cells.indexOf(String(a.at)) - cells.indexOf(String(b.at));
     if (a.at !== b.at) return String(a.at).localeCompare(String(b.at));
     return (a.pose === null ? 0 : 1) - (b.pose === null ? 0 : 1);
   });

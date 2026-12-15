@@ -1,14 +1,14 @@
 {
   "name": "param",
-  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"viseme\") that the app, its AI or the editor's sliders set. It lives at the root of the document. Its stops say which poses show at which values: a number param (a fader) blends the two poses around its value by nearness (smile at 0, frown at 1: at 0.25, 75 % smile and 25 % frown); an enum shows the poses of its option. Its value is not stored; a puppet clip that plays can key it (its track's property is value). The setup is what shows with every param at its rest (default, or initial for an enum), so keep the setup (pose null, or no stop) at the rest.",
+  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"viseme\") that the app, its AI or the editor's sliders set. It lives at the root of the document. Its stops say which poses show at which values: a number param (a fader) blends the two poses around its value by nearness (smile at 0, frown at 1: at 0.25, 75 % smile and 25 % frown); an enum shows the poses of its option; a pad (a joystick) blends the 4 poses of its 3 × 3 grid around its point. Its value is not stored; a puppet clip that plays can key it (its track's property is value; a pad's, x and y). The setup is what shows with every param at its rest (default, or initial for an enum), so keep the setup (pose null, or no stop) at the rest.",
   "help": "A control (head_turn, viseme) that blends poses: its stops say which pose shows at which value.",
   "properties": {
     "kind": {
       "type": "choice",
-      "values": ["number", "enum"],
+      "values": ["number", "enum", "pad"],
       "default": "number",
-      "description": "number = a value from min to max; enum = one of options (visemes: rest, a, e, o).",
-      "help": "number (min to max) or enum (one of the options)."
+      "description": "number = a value from min to max (a fader); enum = one of options (visemes: rest, a, e, o); pad = a point x, y, each from -1 to 1 (a joystick over a 3 × 3 grid of poses, resting at its center).",
+      "help": "number (a fader, min to max), enum (one of the options) or pad (a joystick, x and y from -1 to 1)."
     },
     "min": {
       "type": "number",
@@ -44,7 +44,7 @@
     "stops": {
       "type": "stops",
       "default": [],
-      "description": "Which poses show at which values: [ { \"at\": -1, \"pose\": \"turn_left\" }, { \"at\": 0, \"pose\": null }, { \"at\": 1, \"pose\": \"turn_right\" } ]. pose is a clip with usage \"pose\", or null for the setup. A number param's at is a value from min to max: between two neighbor values their poses blend by nearness, and before the first or past the last stop that stop holds. An enum's at is one of its options, its poses shown at 100 %. Several stops at one value add their poses.",
+      "description": "Which poses show at which values: [ { \"at\": -1, \"pose\": \"turn_left\" }, { \"at\": 0, \"pose\": null }, { \"at\": 1, \"pose\": \"turn_right\" } ]. pose is a clip with usage \"pose\", or null for the setup. A number param's at is a value from min to max: between two neighbor values their poses blend by nearness, and before the first or past the last stop that stop holds. An enum's at is one of its options, its poses shown at 100 %. A pad's at is a place of its 3 × 3 grid: up_left, up, up_right, left, center, right, down_left, down, down_right (up is y 1); its point blends the 4 places around it, bilinear, and a place with no pose is the setup. Several stops at one value add their poses.",
       "help": "Which pose shows at which value (none: the setup)."
     },
     "description": {
