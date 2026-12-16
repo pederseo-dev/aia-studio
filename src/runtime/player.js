@@ -5,14 +5,15 @@
 //
 //   import { createPlayer } from './player.js';
 //   const player = createPlayer(document.querySelector('svg'), doc);  // doc: the document's JSON
-//   player.play('wave');                       // plays a clip from its start (a loop goes on until stop)
+//   player.play('idle');                       // puppet clips stack (decision 16): idle, then talk on top
+//   player.play('talk');                       // a loop goes on until stopped; a once clip leaves at its end
+//   player.stop('talk');                       // goes out with its fade; stop() stops them all
 //   player.set({ head_turn: 0.5 });            // params: the poses they blend show, playing or not
+//   player.play('intro');                      // a scene (Animate) plays alone, from its start
 //   player.show({ clip: 'wave', t: 0.3 });     // one moment, still
-//   player.stop();
 //   player.update(changedDoc);
 //
-// What plays live on top of other clips (fades, gestures over a base, blinking by itself) comes with the export
-// (part 7).
+// The live layer is src/core/live.js, the same the editor's ▶ Live plays.
 //
 // Image layers find their files in `assets/<name>` next to the page, or in `options.assets` ({ "face.png": url }),
 // which is how the exported page carries them inside.
@@ -21,7 +22,8 @@
 // editor is what plays.
 
 import { drawDocument } from '../core/draw.js';
-import { evaluate } from '../core/pose.js';
+import { evaluate, isScene } from '../core/pose.js';
+import { advance, createLive, momentOf, play, set, shownOf, stop } from '../core/live.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -50,17 +52,19 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
   };
   /** @type {Doc} */
   let current = doc;
-  /** @type {string | null} the clip shown or playing */
+  /** @type {string | null} a scene playing, or the clip of a still moment; null: the live layer shows */
   let clip = null;
   let time = 0;
-  /** @type {Params} */
-  let params = {};
+  /** The puppet clips playing and the params (src/core/live.js). */
+  const live = createLive();
+  /** Seconds since the last frame. */
+  let dt = 0;
   const view = page.defaultView ?? globalThis;
   /** @type {number | null} */
   let frame = null;
 
   function draw() {
-    const { width, height, background, nodes } = drawDocument(current, { assetUrl, pose: evaluate(current, { clip, t: time, params }) });
+    const { width, height, background, nodes } = drawDocument(current, { assetUrl, pose: evaluate(current, clip ? { clip, t: time, params: live.params } : momentOf(live, current)) });
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     if (!svg.hasAttribute('width') && !svg.hasAttribute('height')) {
       svg.setAttribute('width', String(width));
@@ -73,11 +77,37 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
     svg.replaceChildren(...children);
   }
 
-  /** Stops the playing clip where it is. */
+  /** Stops the frames. */
   function halt() {
     if (frame !== null) view.cancelAnimationFrame?.(frame);
     frame = null;
   }
+
+  /**
+   * Runs a frame each time the page paints while something plays.
+   * @param {() => boolean} step moves on by `dt`; false when nothing plays any more
+   */
+  function run(step) {
+    halt();
+    /** @type {number | null} */
+    let last = null;
+    /** @param {number} now */
+    const tick = (now) => {
+      dt = last === null ? 0 : (now - last) / 1000;
+      last = now;
+      const going = step();
+      draw();
+      frame = going ? view.requestAnimationFrame(tick) : null;
+    };
+    frame = view.requestAnimationFrame(tick);
+  }
+
+  /** The live layer's frames, while a puppet clip plays. */
+  const runLive = () =>
+    run(() => {
+      advance(live, current, dt);
+      return shownOf(live, current).length > 0;
+    });
 
   draw();
   return {
@@ -91,31 +121,39 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       draw();
     },
     /**
-     * Plays a clip from its start, one frame each time the page paints: a once clip stops at its end, a loop or a
-     * pingpong goes on until stop.
+     * Plays a clip from its start. A puppet clip goes on top of the others that play (a loop until stopped, a once
+     * clip to its end); a scene plays alone.
      * @param {string} id
      */
     play(id) {
-      halt();
       const found = current.objects.find((o) => o.id === id && o.type === 'clip');
       if (!found) throw new Error(`There is no clip "${id}"`);
-      clip = id;
-      time = 0;
-      const once = (found.loop ?? 'once') === 'once';
-      const duration = Number(found.duration ?? 1);
-      /** @type {number | null} */
-      let start = null;
-      /** @param {number} now */
-      const tick = (now) => {
-        start ??= now;
-        time = (now - start) / 1000;
-        draw();
-        frame = once && time >= duration ? null : view.requestAnimationFrame(tick);
-      };
-      frame = view.requestAnimationFrame(tick);
+      if (isScene(found)) {
+        clip = id;
+        time = 0;
+        const once = (found.loop ?? 'once') === 'once';
+        const duration = Number(found.duration ?? 1);
+        return run(() => {
+          time += dt;
+          return !(once && time >= duration);
+        });
+      }
+      clip = null;
+      play(live, current, id);
+      runLive();
     },
-    /** Stops the playing clip where it is. */
-    stop: halt,
+    /**
+     * Stops a puppet clip (it goes out with its fade), or everything with no id (a scene stops where it is).
+     * @param {string} [id]
+     */
+    stop(id) {
+      if (clip) {
+        halt();
+        if (id === undefined || id === clip) return;
+      }
+      stop(live, current, id);
+      if (shownOf(live, current).length) runLive();
+    },
     /**
      * Shows one moment, still: a clip (or none: the setup) at a time, with params.
      * @param {{ clip?: string | null, t?: number, params?: Params }} moment
@@ -124,12 +162,14 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       halt();
       clip = moment.clip ?? null;
       time = moment.t ?? 0;
-      if (moment.params) params = { ...moment.params };
+      if (moment.params) set(live, moment.params);
+      // A still moment: what played live is gone.
+      live.playing = [];
       draw();
     },
     /** Sets params (the others keep theirs); the poses they blend show. @param {Params} values */
     set(values) {
-      params = { ...params, ...values };
+      set(live, values);
       if (frame === null) draw();
     },
   };

@@ -8,6 +8,7 @@ import { isDrawn, variantsHolding } from '../core/switches.js';
 import { evaluate, isPose, isScene, keysParams, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
+import { advance as advanceLive, createLive, momentOf as liveMoment, play as playLive, shownOf, stop as stopLive } from '../core/live.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -358,6 +359,7 @@ export function paramsMode() {
 
 /** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
 const moment = () => {
+  if (state.live && state.saved) return { ...liveMoment(liveLayer, state.saved), params: state.params };
   const mode = paramsMode();
   if (mode === 'blend') return { clip: state.clip, t: state.time, params: state.params };
   // A pose being edited shows alone: no param blends its poses in, not even at their rest.
@@ -497,8 +499,8 @@ export function setParam(id, value) {
 }
 
 /**
- * A param's control dragged in an open puppet clip: the canvas shows it keyed at the playhead; `done` keys it (one
- * step to undo).
+ * A param's control dragged in an open puppet clip: the canvas shows it at the playhead. Let go (`done`), it is keyed
+ * (one step to undo) when the clip already animates it; else it stays tried, picked, for ◆ Key.
  * @param {string} id @param {import('../core/pose.js').Params[string]} value @param {boolean} [done]
  */
 export function scrubParam(id, value, done = false) {
@@ -506,8 +508,17 @@ export function scrubParam(id, value, done = false) {
   state.document = workingDoc();
   if (!done) return changed();
   const clip = state.saved && state.clip ? findObject(state.saved, state.clip) : undefined;
+  if (!clip) {
+    state.scrub = null;
+    return changed();
+  }
+  // A param the clip does not animate yet is only tried: it shows until the playhead moves, and ◆ Key keys it (it is
+  // picked for that). Moving one the clip animates keys it, as dragging a bone does.
+  if (!tracksOf(clip)[id]) {
+    setSelection([id]);
+    return changed();
+  }
   state.scrub = null;
-  if (!clip) return changed();
   const shown = value !== null && typeof value === 'object' ? `${value.x}, ${value.y}` : value;
   void run([{ op: 'set', target: clip.id, props: { tracks: withKeys(tracksOf(clip), state.time, paramEntries(id, value)) } }], {
     note: `Key ${clip.id} at ${Math.round(state.time * 100) / 100} s: ${id} ${shown}`,
@@ -522,15 +533,58 @@ export function cancelScrub() {
   changed();
 }
 
-/** ▶ Live on or off (Puppet): a pose open closes, since Live plays clips. @param {boolean} on */
+/** The puppet clips ▶ Live plays (decision 16, src/core/live.js): the editor's own, never saved. */
+let liveLayer = createLive();
+
+/**
+ * ▶ Live on or off (Puppet). Live plays clips over each other, so the open clip closes; leaving it stops them.
+ * @param {boolean} on
+ */
 export function setLive(on) {
   state.live = on;
   state.playing = false;
   state.scrub = null;
-  const clip = state.clip && state.saved ? findObject(state.saved, state.clip) : undefined;
-  if (on && clip && isPose(clip)) state.clip = null;
+  liveLayer = createLive();
+  if (on) state.clip = null;
   state.document = workingDoc();
   changed();
+}
+
+/** What plays in Live, bottom first: each clip's weight and progress (for its bar). */
+export const livePlaying = () => (state.live && state.saved ? shownOf(liveLayer, state.saved) : []);
+
+/**
+ * A click on a clip in Live: a loop that plays stops (with its fade); anything else starts (again) on top.
+ * @param {string} id
+ */
+export function liveClick(id) {
+  const doc = state.saved;
+  const clip = doc ? findObject(doc, id) : undefined;
+  if (!doc || !clip || !state.live) return;
+  const on = livePlaying().find((s) => s.clip === id && !s.stopping);
+  if (on && (clip.loop ?? 'once') !== 'once') stopLive(liveLayer, doc, id);
+  else playLive(liveLayer, doc, id);
+  state.document = workingDoc();
+  changed();
+}
+
+/** «Stop all» in Live: every clip goes out with its fade. */
+export function liveStopAll() {
+  if (!state.saved) return;
+  stopLive(liveLayer, state.saved);
+  changed();
+}
+
+/**
+ * A frame of Live: the clips move on by dt seconds. False when nothing plays any more.
+ * @param {number} dt
+ */
+export function liveTick(dt) {
+  if (!state.live || !state.saved) return false;
+  advanceLive(liveLayer, state.saved, dt);
+  state.document = workingDoc();
+  changed();
+  return livePlaying().length > 0;
 }
 
 /** Every param back at its rest. */

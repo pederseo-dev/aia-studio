@@ -534,6 +534,11 @@ select.param-control option { background: var(--panel); color: var(--text); }
 /* ▶ Live, over the clips: on, it is lit. */
 button.live-toggle { height: 20px; padding: 0 6px; font-size: 11px; }
 button.live-toggle.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* Live (decision 16): a clip that plays fills a bar along the bottom of its row, fading with its weight. */
+#clip-list .list-row { position: relative; }
+#clip-list .live-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; opacity: 0; background: var(--accent);
+  border-radius: 0 2px 2px 0; pointer-events: none; }
+#clip-list .list-row.live-playing .name { color: var(--accent); }
 select.param-connect { width: auto; padding: 1px 2px; font-size: 11px; }
 select.param-connect option { background: var(--panel); color: var(--text); }
 /* A pad (decision 15): a square joystick over its 3 × 3 grid of poses. */

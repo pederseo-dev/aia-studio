@@ -343,6 +343,9 @@ test('aia keys clips by name: bones, points, variants, colors, params; lists, de
   assert.match(keyed, /Made the scene wave/);
   assert.match(keyed, /palm\.palm_1 310,120/);
   assert.match(keyed, /Named palm\.palm_1/);
+  // Properties in camelCase key too (fillOpacity, scaleX).
+  assert.match(await ok(`key ${id} wave --at 0.5 lip.fillOpacity=0.5`), /lip\.fillOpacity 0\.5/);
+  await ok(`undo ${id}`);
   const wave = find(await doc(), 'wave');
   assert.deepEqual(wave.tracks.lower.rotation, [{ t: 0.5, value: -60, ease: 'ease-out' }]);
   assert.equal(wave.tracks.upper.rotation[0].value, 15);

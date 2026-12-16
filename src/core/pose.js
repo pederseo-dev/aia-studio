@@ -5,6 +5,10 @@
 //         → the params (the played clip's, else the outside value, else the param's rest)
 //         → each param's stops: the poses around its value add their difference from the setup, by their weight
 //
+// Live (decision 16, src/core/live.js) plays several puppet clips at once: they are layers, each over what is below
+// by its weight (a fade), in the order they were started, so where two key the same, the later one wins. A param a
+// layer keys goes from the outside value toward the layer's by its weight, and the poses blend once, after.
+//
 // A scene (usage "scene", Animate mode) stops after the first line: it plays the setup and its own keys, nothing
 // else, so what is seen is what is exported. Params and poses are Puppet's.
 //
@@ -30,8 +34,9 @@ import { pointOf, POINT_REF } from './points.js';
  * @typedef {Record<string, Record<string, unknown>>} Values what is animated: { target: { property: value } }
  * @typedef {{ x: number, y: number }} PadValue a pad's point: x from -1 (left) to 1 (right), y from -1 (down) to 1 (up)
  * @typedef {Record<string, number | string | PadValue>} Params
- * @typedef {{ clip?: string | null, t?: number, params?: Params, poses?: boolean }} Moment poses false: the params' poses
- *   are not blended in (a pose being edited shows alone)
+ * @typedef {{ clip: string, t: number, weight: number }} Layer a clip playing live: t from its start, weight 0 to 1
+ * @typedef {{ clip?: string | null, t?: number, layers?: Layer[], params?: Params, poses?: boolean }} Moment one clip at t,
+ *   or live layers (bottom first); poses false: the params' poses are not blended in (a pose being edited shows alone)
  */
 
 const LAYER = {
@@ -371,32 +376,31 @@ export function poseWeights(param, value) {
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Values}
  */
-export function evaluate(doc, { clip = null, t = 0, params = {}, poses = true } = {}) {
+export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses = true } = {}) {
   const rig = rigOf(doc);
   /** @type {Values} */
   const values = {};
-  const played = clip ? rig.clips.get(clip) : undefined;
-  /** @type {Set<string>} "target property" the played clip has a track on */
+  const played = playedOf(rig, clip, t, layers);
+  /** @type {Set<string>} "target property" a played clip has a track on */
   const playedOwn = new Set();
-  /** @type {Record<string, unknown>} the params a playing clip keys */
-  const keyedParams = {};
-  if (played) {
-    const local = localTime(played.clip, t);
-    for (const track of played.tracks) {
+  for (const { clip: c, local, weight } of played) {
+    for (const track of c.tracks) {
+      if (track.isParam) continue;
       const v = trackValue(track.keys, local, track.kind, track.setup);
-      if (track.isParam) keyParam(keyedParams, track, v);
-      else (values[track.target] ??= {})[track.property] = v;
+      const own = (values[track.target] ??= {});
+      own[track.property] = over(track.kind, track.property in own ? own[track.property] : track.setup, v, weight);
       playedOwn.add(`${track.target} ${track.property}`);
     }
-    if (isScene(played.clip)) return values;
   }
+  if (played.length === 1 && isScene(played[0].clip.clip)) return values;
   if (!poses) return values;
+  const shown = new Set(played.map((p) => p.clip));
+  const blended = paramsOf(rig, played, params);
   for (const [id, param] of rig.params) {
     if (!stopsOf(param).length) continue;
-    const value = paramValue(param, withKeyed(param, params[id], keyedParams[id]));
-    for (const [poseId, w] of poseWeights(param, value)) {
+    for (const [poseId, w] of poseWeights(param, blended[id])) {
       const pose = rig.clips.get(poseId);
-      if (!pose || pose === played) continue;
+      if (!pose || shown.has(pose)) continue;
       const end = Number(pose.clip.duration ?? 1);
       for (const track of pose.tracks) {
         if (track.isParam) continue;
@@ -409,6 +413,57 @@ export function evaluate(doc, { clip = null, t = 0, params = {}, poses = true } 
     }
   }
   return values;
+}
+
+/**
+ * The clips that play: one clip at t (weight 1), or live layers; each with its time inside it.
+ * @param {Rig} rig @param {string | null} clip @param {number} t @param {Layer[] | undefined} layers
+ * @returns {{ clip: RigClip, local: number, weight: number }[]}
+ */
+function playedOf(rig, clip, t, layers) {
+  const list = layers ?? (clip ? [{ clip, t, weight: 1 }] : []);
+  return list.flatMap((l) => {
+    const c = rig.clips.get(l.clip);
+    return c && l.weight > 0 ? [{ clip: c, local: localTime(c.clip, l.t), weight: Math.min(1, l.weight) }] : [];
+  });
+}
+
+/**
+ * A layer's value over what is below, by its weight: numbers and colors part of the way, what is discrete from 0.5.
+ * @param {Kind} kind @param {unknown} below @param {unknown} v @param {number} w
+ */
+function over(kind, below, v, w) {
+  if (w >= 1) return v;
+  if (kind === 'number' && typeof below === 'number' && typeof v === 'number') return below + (v - below) * w;
+  if (kind === 'color' && typeof below === 'string' && typeof v === 'string') return between(kind, below, v, w);
+  return w >= 0.5 ? v : below;
+}
+
+/**
+ * The params' values: each from the outside value (else its rest) toward what the played clips key, by their weight.
+ * @param {Rig} rig @param {{ clip: RigClip, local: number, weight: number }[]} played @param {Params} params
+ * @returns {Params}
+ */
+function paramsOf(rig, played, params) {
+  /** @type {Params} */
+  const out = {};
+  for (const [id, param] of rig.params) {
+    let v = /** @type {unknown} */ (paramValue(param, params[id]));
+    for (const { clip, local, weight } of played) {
+      /** @type {Record<string, unknown>} */
+      const keyed = {};
+      for (const track of clip.tracks) if (track.isParam && track.target === id) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup));
+      if (!(id in keyed)) continue;
+      const k = withKeyed(param, v, keyed[id]);
+      if (param.kind === 'pad') {
+        const [a, b] = [/** @type {PadValue} */ (paramValue(param, v)), /** @type {PadValue} */ (paramValue(param, k))];
+        v = { x: over('number', a.x, b.x, weight), y: over('number', a.y, b.y, weight) };
+      } else v = over(param.kind === 'enum' ? 'discrete' : 'number', v, k, weight);
+    }
+    const value = paramValue(param, v);
+    if (value !== null) out[id] = value;
+  }
+  return out;
 }
 
 /**
@@ -448,22 +503,9 @@ function withKeyed(param, set, keyed) {
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Params}
  */
-export function paramsAt(doc, { clip = null, t = 0, params = {} } = {}) {
+export function paramsAt(doc, { clip = null, t = 0, layers, params = {} } = {}) {
   const rig = rigOf(doc);
-  const played = clip ? rig.clips.get(clip) : undefined;
-  /** @type {Record<string, unknown>} */
-  const keyed = {};
-  if (played) {
-    const local = localTime(played.clip, t);
-    for (const track of played.tracks) if (track.isParam) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup));
-  }
-  /** @type {Params} */
-  const out = {};
-  for (const [id, param] of rig.params) {
-    const v = paramValue(param, withKeyed(param, params[id], keyed[id]));
-    if (v !== null) out[id] = v;
-  }
-  return out;
+  return paramsOf(rig, playedOf(rig, clip, t, layers), params);
 }
 
 // ---------- The rig: what each frame needs, found once per document ----------

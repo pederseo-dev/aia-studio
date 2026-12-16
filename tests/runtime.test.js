@@ -178,6 +178,41 @@ test('the runtime plays clips with params through the same evaluator as the edit
   assert.throws(() => player.play('nope'), /no clip "nope"/);
 });
 
+test('the runtime plays puppet clips live, stacked, frame by frame (decision 16)', () => {
+  /** @type {((now: number) => void)[]} */
+  let frames = [];
+  const page = Object.assign(new FakePage(), {
+    defaultView: { requestAnimationFrame: (/** @type {(now: number) => void} */ f) => frames.push(f), cancelAnimationFrame: () => (frames = []) },
+  });
+  /** Runs the waiting frame at a time in ms. @param {number} now */
+  const paint = (now) => {
+    const waiting = frames;
+    frames = [];
+    for (const f of waiting) f(now);
+  };
+  const doc = applyOps(schema, fixture('animated'), [
+    { op: 'create', type: 'clip', id: 'tint', props: { usage: 'puppet', loop: 'loop', fade: 0, tracks: { palm: { fill: [{ t: 0, value: '#ff0000' }] } } } },
+    { op: 'create', type: 'clip', id: 'dim', props: { usage: 'puppet', duration: 1, fade: 0, tracks: { hand: { opacity: [{ t: 0, value: 0.5 }] } } } },
+  ]).document;
+  const svg = page.createElementNS('', 'svg');
+  const player = createPlayer(/** @type {any} */ (svg), doc);
+  const hand = () => svg.children[1].children[0];
+  player.play('tint');
+  player.play('dim');
+  paint(0);
+  paint(100);
+  assert.equal(hand().children[0].attributes.get('fill'), '#ff0000', 'tint plays');
+  assert.equal(hand().attributes.get('opacity'), '0.5', 'and dim on top of it');
+  paint(1200);
+  assert.equal(hand().attributes.get('opacity'), undefined, 'dim played once and left');
+  assert.equal(hand().children[0].attributes.get('fill'), '#ff0000', 'tint goes on');
+  assert.equal(frames.length, 1, 'frames go on while something plays');
+  player.stop();
+  paint(1300);
+  assert.equal(frames.length, 0, 'and stop when nothing does');
+  assert.notEqual(hand().children[0].attributes.get('fill'), '#ff0000');
+});
+
 test('the bundled runtime of exported pages runs on its own and draws the same', () => {
   const context = vm.createContext({});
   vm.runInContext(bundleRuntime(), context);

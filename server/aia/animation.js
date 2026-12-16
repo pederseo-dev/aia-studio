@@ -144,7 +144,7 @@ function typedValue(doc, target, property, text) {
  * @returns {Entry[]}
  */
 function entriesOf(doc, word, changes) {
-  const match = /^([a-z][a-z0-9_.]*?)([+-]?)=(.*)$/.exec(word);
+  const match = /^([a-z][a-zA-Z0-9_.]*?)([+-]?)=(.*)$/.exec(word);
   if (!match) throw new AiaError(`"${word}" is not a key: write target.property=value (arm.rotation=30), a point x,y (jaw.chin=410,322) or a param (turn=0.5)`);
   const [, left, sign, text] = match;
   const relative = sign ? (sign === '-' ? -1 : 1) : 0;

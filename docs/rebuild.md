@@ -965,6 +965,16 @@ was dropped seemed to jump. Agreed after a debate, as Moho and Rive work, where 
   - Live played talk in a loop;
   - ◆ Key in Live was refused with its notice.
 
+**A param in an open clip is tried, not keyed (2026-12-16, asked by the user):** in `demo_puppet` the look pad did
+not blend over `idle` and `talk`. Moving the pad while each was open had keyed `look` into it, and from then on the
+clip's keys won over the pad. Now, in an open puppet clip:
+- Moving a param the clip does not animate only tries it. It shows until the playhead moves, it is picked, and ◆ Key
+  keys it.
+- Moving a param the clip already animates (`talk`'s `viseme`) keys it, as dragging a bone does.
+
+The note over the params says so. Tried in the browser: in `talk` the pad moved the eyes with no key saved, and ◆ Key
+keyed `look.x` and `look.y`.
+
 **Decision 15 closed (2026-12-16):** the `auditor`, `architecture` and `ai-tester` reviews (report:
 `docs/ai-tests/2026-12-16-params.md`; the AI built a head with a fader, a mood, a look pad, visemes and a talk clip by
 the CLI alone). Fixed:
@@ -999,6 +1009,78 @@ the CLI alone). Fixed:
   - the pose `up` showed without `mood`'s pose at its rest;
   - in `talk`, ◆ Key on `turn` keyed 0 (as shown), not the blend's 0.8;
   - Ctrl+Z in Live was refused.
+
+### 16. The live layer: clips that stack, as a pad of buttons (2026-12-16)
+
+The user asked for v1's Live back: clips as a pad of buttons, a loop staying on, and several clips playing at once
+(blinking while talking). Today ▶ Live plays one clip, with the params on top. Taken out of part 7 and done before
+the export: it does not depend on open topics 1 and 6 (video, Lottie, the file format). Agreed after a debate:
+
+- **Everything that plays stacks.** Any number of puppet clips play at once. Each one changes only what it keys, so
+  `idle` (spine, shoulders), `talk` (`viseme`) and `blink` (`lids`) add up. Where two key the same thing, the one
+  started last wins. When it stops, the one below shows again.
+  - v1's «a loop is the base and replaces the other base» is dropped: it would not let `talk` play over `idle`.
+  - A clip with `loop` or `pingpong` plays until it is stopped. A `once` clip plays to its end and leaves by itself.
+  - Starting a clip that plays starts it again from its start.
+- **Fades:** a clip comes in and goes out with a fade (`fade`, seconds, default 0.2; 0 for a cut), by weight. Numbers
+  blend linearly, colors per channel, and what is not a number (a switch's layer, visible) changes at half weight.
+- **Params:** the app sets them (`set`). A clip that keys a param (`talk` keys `viseme`) wins over the app's value by
+  its weight. When the clip leaves, the app's value comes back smoothly. The poses are blended once, with the params
+  already mixed.
+- **No automatic clips for now** (v1's `auto` repeat and always, and `additive`): the app starts the blink when it
+  wants it. They can come later without changing the rest.
+- **Left out:** `next` (a clip that starts another), a state machine (on hold, as in v1), and masks by region.
+- **One engine:** `src/core/live.js`, without DOM, advanced with `advance(dt)` (fixed times in tests). The same one
+  drives the editor's ▶ Live, the runtime for apps (`player.play` / `stop` / `set`) and `aia render` of a script.
+- **What this step brings:**
+  1. **Core:** `live.js` (play, stop, set, advance, the stack with weights) over the one evaluator; `fade` on
+     clips in the schema; tests.
+  2. **Runtime:** `createPlayer` plays through `live.js` (play, stop, set), with `requestAnimationFrame`.
+  3. **Editor:** ▶ Live as a pad of buttons. A click starts a clip; a click on a looping clip that plays stops it.
+     Each row that plays shows a bar of where it is in its length, filling as it plays (a loop's starts again
+     each time round), and fades with the clip's weight. There is a «Stop all» button, and the params' controls set
+     the app's values. Nothing is saved.
+  4. **AI:**
+     - `aia clip <doc> <clip> --fade s`;
+     - `aia render <doc> --live "0 play idle; 0.5 play talk; 1.2 play wave; 2 stop talk" --times …`: a strip of what
+       an app would show, with what plays at each frame and its weight.
+  5. **Manifest:** what the app's AI reads to drive the character:
+     - each param with its kind, range or options, rest, description, and the poses it blends;
+     - each puppet clip with its description, length, loop and fade, and the params it keys.
+
+     It is shown by `aia manifest <doc>` and `manifest()` in the runtime.
+
+**Step 1, the core (2026-12-16):**
+- `src/core/live.js` holds the state and its verbs, as plain data and functions:
+  - `createLive`, `play`, `stop` (one clip, or all), `set`, `advance(dt)`;
+  - `shownOf`: what plays, with its weight, its progress from 0 to 1 and whether it is going out, for the editor's
+    bars;
+  - `momentOf`: the moment the evaluator draws.
+- Starting a clip that plays starts it from its start, on top, from the weight it has, so it does not jump.
+- A `once` clip's fade is never more than half its length. Clips deleted from the document, or that are no longer
+  puppet clips, leave.
+- `evaluate` and `paramsAt` take `layers` (`{ clip, t, weight }`, bottom first) besides one clip at `t`. Each layer
+  goes over what is below by its weight; a param goes from the app's value toward what each layer keys. One clip at
+  `t` is one layer at weight 1, so nothing else changed.
+- `fade` is on clips in the schema (default 0.2, `FADE` in `live.js`, tied by a test).
+- Tests: `tests/live.test.js`.
+
+**Steps 2 and 3, the runtime and ▶ Live (2026-12-16):**
+- **The runtime** (`createPlayer`): `play` stacks puppet clips through `live.js`, with one frame each time the page
+  paints while something plays. `stop(id)` lets a clip go out with its fade, and `stop()` stops them all. A scene
+  still plays alone. `show` is one still moment. Tested with stand-in frames in `tests/runtime.test.js`.
+- **▶ Live in the editor:** it is a pad of buttons, and the open clip closes when it turns on.
+  - A click on a clip starts it on top; on a loop that plays, it stops it.
+  - A row that plays fills a bar along its bottom, as far as the clip has gone in its length. The bar fades with
+    the clip's weight, and the name is in the accent color.
+  - «■ Stop all» appears in Live.
+  - The params blend over the clips, as before. Leaving Live stops everything.
+  - The state is in `state.js`: `liveClick`, `liveStopAll`, `liveTick`, `livePlaying`. The frames are in
+    `puppetPanels.js`.
+- **Tried on `demo_puppet`:**
+  - `idle`, `talk` and `wave` played together (talking, waving and swaying);
+  - `blink` went on top;
+  - «Stop all» faded them out, and the bars and the button went off.
 
 ## Open topics
 

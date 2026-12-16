@@ -8,7 +8,7 @@ import { withStop } from '../core/clips.js';
 import { freeId, renameInline } from './rename.js';
 import { PAD_CELLS, isPose, isScene, rangeOf, restOf, stopAt, stopsOf } from '../core/pose.js';
 import { icon } from './icons.js';
-import { cancelScrub, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
+import { cancelScrub, liveClick, livePlaying, liveStopAll, liveTick, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
 /**
@@ -52,8 +52,8 @@ function moveParam(id, value, done = false) {
 /** The line over the params saying what moving them does now. */
 function paramsNote() {
   const mode = paramsMode();
-  if (state.live) return 'Live: the params blend over the clip that plays. Nothing is saved.';
-  if (mode === 'key') return `Moving a param keys it in ${state.clip} at the playhead.`;
+  if (state.live) return 'Live: the params blend over the clips that play. Nothing is saved.';
+  if (mode === 'key') return `Moving a param tries it in ${state.clip}; ◆ Key keys it at the playhead (one ${state.clip} already animates keys as you move it).`;
   if (mode === 'off') return 'A pose shows alone while it is open: close it to try the params.';
   return '';
 }
@@ -84,6 +84,7 @@ export function renderPuppetPanels(force = false) {
   const live = /** @type {HTMLButtonElement} */ (document.getElementById('puppet-live'));
   live.classList.toggle('active', state.live);
   live.setAttribute('aria-pressed', String(state.live));
+  showLive();
   // The values move without rebuilding, so a slider being dragged stays under the pointer.
   for (const row of paramList.querySelectorAll('[data-param]')) {
     const id = /** @type {HTMLElement} */ (row).dataset.param ?? '';
@@ -142,22 +143,26 @@ function buildClips(list, clips, poses, params) {
         play.type = 'button';
         play.className = 'icon small';
         const playing = open && state.playing;
-        play.title = playing ? 'Stop' : 'Play the clip';
+        play.title = state.live ? 'Play it on top of what plays (a loop that plays: stop it)' : playing ? 'Stop' : 'Play the clip';
         play.setAttribute('aria-label', play.title);
         play.innerHTML = icon(playing ? 'pause' : 'play');
         play.addEventListener('click', (event) => {
           event.stopPropagation();
+          if (state.live) return playLive(clip.id);
           if (!open) openClip(clip.id);
           togglePlay();
         });
-        li.append(meta, play);
+        // Live: a bar of where the clip is in its length, as it plays.
+        const bar = document.createElement('span');
+        bar.className = 'live-bar';
+        li.dataset.clip = clip.id;
+        li.append(meta, play, bar);
       }
       li.addEventListener('click', () => {
-        // Live plays a clip with a click (from its start); a pose is not played.
+        // Live: a click plays a clip on top of the others (again: a loop stops); a pose is not played.
         if (state.live) {
           if (poses) return notify('Live plays clips: the params blend the poses.');
-          if (!open) openClip(clip.id);
-          return togglePlay();
+          return playLive(clip.id);
         }
         openClip(open ? null : clip.id);
       });
@@ -165,6 +170,40 @@ function buildClips(list, clips, poses, params) {
       return li;
     }),
   );
+}
+
+/** @type {number | null} the frame Live waits for */
+let liveFrame = null;
+
+/** A click on a clip in Live, and the frames that play it. @param {string} id */
+function playLive(id) {
+  liveClick(id);
+  if (liveFrame !== null) return;
+  /** @type {number | null} */
+  let last = null;
+  /** @param {number} now */
+  const tick = (now) => {
+    const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
+    last = now;
+    liveFrame = liveTick(dt) ? requestAnimationFrame(tick) : null;
+  };
+  liveFrame = requestAnimationFrame(tick);
+}
+
+/** Live's bars and «Stop all»: each clip that plays shows where it is, fading with its weight. */
+function showLive() {
+  const playing = new Map(livePlaying().map((s) => [s.clip, s]));
+  for (const row of clipList.querySelectorAll('[data-clip]')) {
+    const shown = playing.get(/** @type {HTMLElement} */ (row).dataset.clip ?? '');
+    row.classList.toggle('live-playing', !!shown && !shown.stopping);
+    const bar = /** @type {HTMLElement | null} */ (row.querySelector('.live-bar'));
+    if (!bar) continue;
+    bar.style.width = shown ? `${shown.progress * 100}%` : '0';
+    bar.style.opacity = shown ? String(shown.weight) : '0';
+  }
+  const stopAll = /** @type {HTMLButtonElement} */ (document.getElementById('live-stop'));
+  stopAll.hidden = !state.live;
+  stopAll.disabled = !playing.size;
 }
 
 /** @param {DocObject[]} params @param {DocObject[]} poses */
@@ -441,6 +480,7 @@ export function setupPuppetPanels() {
   });
   document.getElementById('params-reset')?.addEventListener('click', () => resetParams());
   document.getElementById('puppet-live')?.addEventListener('click', () => setLive(!state.live));
+  document.getElementById('live-stop')?.addEventListener('click', () => liveStopAll());
   document.getElementById('param-delete')?.addEventListener('click', () => {
     const id = pickedParam();
     if (id) void run([{ op: 'delete', target: id }], { note: `Delete param ${id}` });

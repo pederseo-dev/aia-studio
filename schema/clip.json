@@ -24,6 +24,13 @@
       "description": "How it plays past its end: once (holds the end), loop (starts over) or pingpong (goes back and forth).",
       "help": "once holds the end; loop starts over; pingpong goes back and forth."
     },
+    "fade": {
+      "type": "number",
+      "default": 0.2,
+      "min": 0,
+      "description": "Puppet clips played live (several at once, as an app plays them): the seconds it takes to come in when started and to go out when stopped or, a once clip, at its end (never past half its length). 0 cuts in and out (a blink).",
+      "help": "Live: seconds to come in and go out (0 = a cut)."
+    },
     "description": {
       "type": "string",
       "default": "",
