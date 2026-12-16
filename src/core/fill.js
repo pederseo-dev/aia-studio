@@ -11,8 +11,8 @@
 // and a shape's part has one vertex per stretch: a reference to the point where the stretch starts, following that
 // line to the next one (unnamed points of the lines get a name in the same batch).
 
-import { childrenOf, findObject, idFromName } from './document.js';
-import { holesOf, insidePolygon, pointOnStretch, verticesOf } from './geometry.js';
+import { childrenOf, findObject } from './document.js';
+import { insidePolygon, pointOnStretch, verticesOf } from './geometry.js';
 import { followsOthers, nextPointName, pointIdOf } from './points.js';
 import { freeShapeSuffix, shapePartName } from './shapes.js';
 

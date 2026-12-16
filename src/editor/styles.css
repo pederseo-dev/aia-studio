@@ -498,7 +498,6 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .tl-bar .tl-pose { height: 22px; }
 .tl-chosen { white-space: nowrap; }
 #timeline:focus { outline: none; }
-.tl-span input { width: 52px; }
 .param .name.link { cursor: pointer; }
 .param .name.link:hover { color: var(--accent); }
 .param.selected .name { color: var(--accent); }
@@ -515,7 +514,7 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .list-row .kind { display: inline-flex; color: var(--soft); }
 .list-row .kind .ico { width: 16px; height: 16px; }
 .list-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-row .driver { color: var(--accent); font-size: 11px; white-space: nowrap; }
+.list-row .where { color: var(--accent); font-size: 11px; white-space: nowrap; }
 .list-row .meta { color: var(--faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .list-row .rename, .param .rename { flex: 1; min-width: 0; height: 20px; }
 .params { overflow-y: auto; padding: 4px 10px 8px; }
@@ -529,8 +528,6 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .param-control { width: 100%; margin: 2px 0; }
 select.param-control { height: 22px; }
 select.param-control option { background: var(--panel); color: var(--text); }
-.param-drives { color: var(--faint); font-size: 11px; }
-.param-drives.warn { color: var(--accent); }
 /* What moving the params does now (Live, keying an open clip, a pose alone). */
 .params-note { margin: 2px 0 6px; font-size: 11px; color: var(--faint); }
 .param.off .param-control, .param.off .pad { opacity: 0.45; pointer-events: none; }

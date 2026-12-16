@@ -146,7 +146,7 @@ function stopsError(value) {
     const { at, pose, ...rest } = stop;
     if (Object.keys(rest).length) return `stop ${i} has unknown fields: ${Object.keys(rest).join(', ')} (fields: at, pose)`;
     const number = typeof at === 'number' && Number.isFinite(at);
-    if (!number && !(typeof at === 'string' && ID.test(at))) return `stop ${i}: at must be a value (a number param) or an option (an enum), like 1 or "o"`;
+    if (!number && !(typeof at === 'string' && ID.test(at))) return `stop ${i}: at must be a value (a number param), an option (an enum) or a place of its grid (a pad), like 1, "o" or "up"`;
     if (pose !== null && !(typeof pose === 'string' && ID.test(pose))) return `stop ${i}: pose must be a pose's id, or null for the setup`;
     const key = JSON.stringify([at, pose]);
     if (seen.has(key)) return `stop ${i} repeats the stop at ${at} with ${pose ?? 'the setup'}`;

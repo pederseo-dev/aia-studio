@@ -6,7 +6,7 @@
 //   import { createPlayer } from './player.js';
 //   const player = createPlayer(document.querySelector('svg'), doc);  // doc: the document's JSON
 //   player.play('wave');                       // plays a clip from its start (a loop goes on until stop)
-//   player.set({ head_turn: 0.5 });            // params: the clips they drive follow, playing or not
+//   player.set({ head_turn: 0.5 });            // params: the poses they blend show, playing or not
 //   player.show({ clip: 'wave', t: 0.3 });     // one moment, still
 //   player.stop();
 //   player.update(changedDoc);
@@ -127,7 +127,7 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       if (moment.params) params = { ...moment.params };
       draw();
     },
-    /** Sets params (the others keep theirs); the clips they drive follow. @param {Params} values */
+    /** Sets params (the others keep theirs); the poses they blend show. @param {Params} values */
     set(values) {
       params = { ...params, ...values };
       if (frame === null) draw();

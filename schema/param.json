@@ -25,7 +25,7 @@
     "default": {
       "type": "number",
       "default": 0,
-      "description": "The value of a number param when nobody sets it: its rest, where the clips it drives should be at their time 0.",
+      "description": "The value of a number param when nobody sets it: its rest, where the setup shows (keep a stop with the setup there).",
       "help": "Its value when nobody sets it (its rest)."
     },
     "options": {

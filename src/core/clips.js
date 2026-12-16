@@ -7,7 +7,7 @@
 //   gone (or that no longer fits the param) goes; undo brings them back.
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, keysParams, paramProps, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, keysParams, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 
 /**
@@ -43,8 +43,7 @@ export function keyValueError(doc, target, property, value) {
       const options = Array.isArray(param.options) ? param.options : [];
       return typeof value === 'string' && options.includes(value) ? null : `must be an option of ${target}: ${options.join(', ') || '(it has none)'}`;
     }
-    if (param.kind === 'pad') return typeof value === 'number' && value >= -1 && value <= 1 ? null : 'must be a number from -1 to 1';
-    return typeof value === 'number' && Number.isFinite(value) ? null : 'must be a number';
+    if (param.kind !== 'pad') return typeof value === 'number' && Number.isFinite(value) ? null : 'must be a number';
   }
   if (property === 'active') {
     if (value === null) return null;
@@ -107,7 +106,7 @@ export function clipsError(doc) {
  * its options.
  * @param {Doc} doc @param {DocObject} param @param {import('./pose.js').Stop} stop
  */
-function stopError(doc, param, stop) {
+export function stopError(doc, param, stop) {
   if (stop.pose !== null) {
     const pose = findObject(doc, stop.pose);
     if (!pose) return `there is no pose "${stop.pose}"`;
@@ -122,7 +121,7 @@ function stopError(doc, param, stop) {
     if (typeof stop.at !== 'string' || !(stop.at in PAD_CELLS)) return `${JSON.stringify(stop.at)} is not a place of ${param.id}'s grid (${Object.keys(PAD_CELLS).join(', ')})`;
     return null;
   }
-  const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
+  const [min, max] = rangeOf(param);
   if (typeof stop.at !== 'number') return `${param.id} is a number param, so a stop is at a value, like 1, not "${stop.at}"`;
   if (stop.at < Math.min(min, max) - 1e-9 || stop.at > Math.max(min, max) + 1e-9) return `${stop.at} is outside ${param.id}'s range (${min} to ${max})`;
   return null;
@@ -132,7 +131,7 @@ function stopError(doc, param, stop) {
  * What is wrong with the params' stops, or null.
  * @param {Doc} doc
  */
-export function stopsProblem(doc) {
+function stopsProblem(doc) {
   for (const param of doc.objects) {
     if (param.type !== 'param') continue;
     for (const stop of stopsOf(param)) {
@@ -419,6 +418,18 @@ export function setupEntries(doc, clip) {
   return Object.entries(tracksOf(clip)).flatMap(([target, properties]) =>
     Object.keys(properties).filter((property) => !!channelOf(doc, target, property)).map((property) => ({ target, property, value: setupValue(doc, target, property) })),
   );
+}
+
+/**
+ * The keys a param's value is, for withKeys: a pad's x and y, another's value.
+ * @param {string} id @param {unknown} value @returns {{ target: string, property: string, value: unknown }[]}
+ */
+export function paramEntries(id, value) {
+  if (value !== null && typeof value === 'object') {
+    const { x, y } = /** @type {{ x: number, y: number }} */ (value);
+    return [{ target: id, property: 'x', value: x }, { target: id, property: 'y', value: y }];
+  }
+  return [{ target: id, property: 'value', value }];
 }
 
 /**

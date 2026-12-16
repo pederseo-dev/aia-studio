@@ -5,9 +5,9 @@ import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
-import { evaluate, isPose, isScene, keysParams, setupValue, tracksOf, turnValues } from '../core/pose.js';
+import { evaluate, isPose, isScene, keysParams, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
-import { keyedBatch, paramOffsets, withKeys } from '../core/clips.js';
+import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -247,11 +247,9 @@ export function run(ops, { note, select } = {}) {
   if (!id) return Promise.resolve();
   /** @type {string} */
   let notice = '';
-  if (state.live) return guarded(async () => {
-    throw new Error('Live only plays: leave Live (above the clips) to edit.');
-  });
+  if (state.live) return guarded(async () => refuseLive());
   if (state.mode !== 'design' && state.saved && state.document) {
-    const keyed = keyedBatch(state.saved, state.document, ops, state.clip ?? '', state.time, { offsets: state.mode === 'puppet' ? paramOffsets(state.saved, moment()) : {} });
+    const keyed = keyedBatch(state.saved, state.document, ops, state.clip ?? '', state.time, { offsets: state.mode === 'puppet' && paramsMode() !== 'off' ? paramOffsets(state.saved, moment()) : {} });
     const where = state.mode === 'animate' ? 'Animate' : 'Puppet';
     if (keyed.keyed.length && !state.clip) notice = state.mode === 'animate' ? 'Make or open a scene to animate (+ over the timeline).' : 'Open a clip on the right to key it: without one, the canvas shows the parameters’ blend.';
     else if (keyed.ignored.length) notice = `In ${where}, ${keyed.ignored.join(', ')} ${keyed.ignored.length === 1 ? 'has' : 'have'} no effect: ${keyed.keyed.length ? 'the rest was keyed' : 'that is Design’s'}.`;
@@ -278,6 +276,7 @@ export const undo = () =>
   state.active &&
   state.canUndo &&
   guarded(async () => {
+    refuseLive();
     const id = /** @type {string} */ (state.active);
     const skip = refusedUndo === id;
     refusedUndo = null;
@@ -289,7 +288,18 @@ export const undo = () =>
       throw new Error(e.message.replace(/ Skip it to undo older steps \(.*\)\.$/, ' Undo again to skip it and go on with older steps.'));
     }
   });
-export const redo = () => state.active && state.canRedo && guarded(async () => take(await api.redo(state.active)));
+export const redo = () =>
+  state.active &&
+  state.canRedo &&
+  guarded(async () => {
+    refuseLive();
+    take(await api.redo(/** @type {string} */ (state.active)));
+  });
+
+/** Live only plays: what would change the document says so. */
+function refuseLive() {
+  if (state.live) throw new Error('Live only plays: leave Live (above the clips) to edit.');
+}
 
 /** @param {string[]} ids */
 function setSelection(ids) {
@@ -347,15 +357,26 @@ export function paramsMode() {
 }
 
 /** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
-const moment = () => (paramsMode() === 'blend' ? { clip: state.clip, t: state.time, params: state.params } : { clip: state.clip, t: state.time });
+const moment = () => {
+  const mode = paramsMode();
+  if (mode === 'blend') return { clip: state.clip, t: state.time, params: state.params };
+  // A pose being edited shows alone: no param blends its poses in, not even at their rest.
+  return { clip: state.clip, t: state.time, poses: mode === 'key' || state.mode !== 'puppet' };
+};
 
-/** The keys a param's value is: a pad's x and y, another's value. @param {string} id @param {unknown} value */
-function paramEntries(id, value) {
-  if (value !== null && typeof value === 'object') {
-    const { x, y } = /** @type {{ x: number, y: number }} */ (value);
-    return [{ target: id, property: 'x', value: x }, { target: id, property: 'y', value: y }];
+/**
+ * The value a param's control shows, which «+ Pose» and ◆ Key use too: with nothing open (or Live) its slider's; in
+ * an open puppet clip, what the clip keys at the playhead (or the value being dragged); with a pose open, its rest.
+ * @param {import('../core/document.js').DocObject} param
+ */
+export function shownParam(param) {
+  const mode = paramsMode();
+  if (mode === 'blend') return state.params[param.id] ?? restOf(param);
+  if (mode === 'key') {
+    if (state.scrub?.id === param.id) return state.scrub.value;
+    if (state.saved) return paramsAt(state.saved, { clip: state.clip, t: state.time })[param.id] ?? restOf(param);
   }
-  return [{ target: id, property: 'value', value }];
+  return restOf(param);
 }
 
 /** The saved document, with a param being dragged in the open clip keyed at the playhead (not saved yet). @param {Doc} saved */
@@ -394,6 +415,8 @@ export function shownDoc(doc) {
  * @param {number} t
  */
 export function atTime(t) {
+  // A drag of a param left without a key (let go where it began) ends when the playhead moves.
+  state.scrub = null;
   state.time = Math.max(0, t);
   state.document = workingDoc();
 }
@@ -489,6 +512,14 @@ export function scrubParam(id, value, done = false) {
   void run([{ op: 'set', target: clip.id, props: { tracks: withKeys(tracksOf(clip), state.time, paramEntries(id, value)) } }], {
     note: `Key ${clip.id} at ${Math.round(state.time * 100) / 100} s: ${id} ${shown}`,
   });
+}
+
+/** A param's drag in an open clip ends without a key (cancelled, or let go where it began). */
+export function cancelScrub() {
+  if (!state.scrub) return;
+  state.scrub = null;
+  state.document = workingDoc();
+  changed();
 }
 
 /** ▶ Live on or off (Puppet): a pose open closes, since Live plays clips. @param {boolean} on */

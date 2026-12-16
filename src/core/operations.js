@@ -63,7 +63,7 @@ export function applyOps(schema, doc, ops, { checkPoints = true } = {}) {
   const boneProblem = checkPoints && bonesError(document);
   if (boneProblem) throw new OperationError(`The batch would leave a broken binding: ${boneProblem}`, ops.length - 1);
   const clipProblem = checkPoints && clipsError(document);
-  if (clipProblem) throw new OperationError(`The batch would leave a broken clip: ${clipProblem}`, ops.length - 1);
+  if (clipProblem) throw new OperationError(`The batch would leave a broken animation: ${clipProblem}`, ops.length - 1);
   return { document, inverse };
 }
 

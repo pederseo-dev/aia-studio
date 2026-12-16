@@ -11,10 +11,10 @@
 // × deletes its track. Scale keys makes a new Length stretch the keys.
 
 import { findObject } from '../core/document.js';
-import { ANIMATABLE, EASES, easeError, isPose, isScene, keysParams, localTime, paramsAt, setupValue, tracksOf } from '../core/pose.js';
-import { easedKeys, keyTimes, movedKeys, ownValue, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
+import { ANIMATABLE, EASES, easeError, isPose, isScene, keysParams, localTime, setupValue, tracksOf } from '../core/pose.js';
+import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { icon } from './icons.js';
-import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, state } from './state.js';
+import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, shownParam, state } from './state.js';
 import { renameInline } from './rename.js';
 
 /**
@@ -119,11 +119,10 @@ function keyAtPlayhead(clip, entries, what) {
  */
 function channelEntries(clip, channel) {
   const doc = /** @type {Doc} */ (state.saved);
-  // A param keys what its slider shows (the clip's own value when the slider is at rest).
-  const slider = state.params[channel.target];
-  /** @param {string} property */
-  const set = (property) => (slider !== null && typeof slider === 'object' ? slider[/** @type {'x' | 'y'} */ (property)] : slider);
-  return channel.props.map((property) => ({ target: channel.target, property, value: set(property) ?? ownValue(doc, clip, channel.target, property, state.time) }));
+  // A param keys what its control shows.
+  const param = findObject(doc, channel.target);
+  if (param?.type === 'param') return paramEntries(param.id, shownParam(param)).filter((e) => channel.props.includes(e.property));
+  return channel.props.map((property) => ({ target: channel.target, property, value: ownValue(doc, clip, channel.target, property, state.time) }));
 }
 
 /** ◆ Key: the selection at the playhead, what each already animates or, when nothing yet, a bone's rotation and a layer's position and rotation. @param {DocObject} clip */
@@ -403,12 +402,11 @@ export function renderTimeline() {
   const x = (t) => PAD + t * pps;
   // The working document already holds the values at the playhead (with the params' in Puppet); a param's, what the
   // clip keys or its slider sets.
-  const params = paramsAt(/** @type {Doc} */ (state.saved), { clip: clip.id, t: state.time, params: state.params });
   /** @param {string} target @param {string} p */
   const seen = (target, p) => {
-    if (findObject(doc, target)?.type !== 'param') return setupValue(doc, target, p);
-    const v = params[target];
-    return v !== null && typeof v === 'object' ? v[/** @type {'x' | 'y'} */ (p)] : v;
+    const param = findObject(doc, target);
+    if (param?.type !== 'param') return setupValue(doc, target, p);
+    return paramEntries(target, shownParam(param)).find((e) => e.property === p)?.value;
   };
 
   // The bar, in three zones: the clock, length, loop (and description) · playback · keying.

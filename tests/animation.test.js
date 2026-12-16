@@ -162,6 +162,10 @@ test('a param blends the poses at its stops by nearness, both sides and enum opt
   assert.equal(evaluate(doc, { clip: 'lift', t: 1, params: { turn: -1 } }).upper.rotation, 50, 'what the clip keys wins over the outside');
   // A pose that plays (to edit it in the timeline) is not added twice.
   assert.equal(evaluate(doc, { clip: 'turn_right', t: 1, params: { turn: 1 } }).upper.rotation, 40);
+  // A pose being edited shows alone: with poses off, no param adds its poses, not even one at its rest.
+  const resting = { ...doc, objects: doc.objects.map((o) => (o.id === 'viseme' ? { ...o, stops: [{ at: 'rest', pose: 'turn_half' }] } : o)) };
+  assert.notEqual(evaluate(resting, { clip: 'turn_right', t: 1 }).upper.rotation, 40);
+  assert.equal(evaluate(resting, { clip: 'turn_right', t: 1, poses: false }).upper.rotation, 40);
 });
 
 test('a pad blends the 4 places of its grid around its point; a clip keys its x and y', () => {
@@ -187,7 +191,7 @@ test('a pad blends the 4 places of its grid around its point; a clip keys its x 
   assert.equal(evaluate(doc, { clip: 'glance', t: 1, params: { look: { x: 0, y: 1 } } }).lower.rotation, 80);
   // Checked: a pad's stops are at its places, its keys from -1 to 1, by x and y.
   assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'look', props: { stops: [{ at: 'middle', pose: 'look_up' }] } }]), /"middle" is not a place of look's grid/);
-  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'glance', props: { tracks: { look: { x: [{ t: 1, value: 2 }] } } } }]), /from -1 to 1/);
+  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'glance', props: { tracks: { look: { x: [{ t: 1, value: 2 }] } } } }]), /look.x, the key at 1 s: must be at most 1/);
   assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'glance', props: { tracks: { look: { value: [{ t: 1, value: 1 }] } } } }]), /it animates: x, y/);
   assert.deepEqual(withStop(look, 'left', 'look_up').map((s) => s.at), ['up_right', 'left', 'right'], 'no setup is added, and the grid keeps its order');
 });
@@ -376,8 +380,10 @@ test('aia makes a pad, puts poses at its places, keys it and sets it at a moment
     return r;
   };
   const doc = async () => (await store.get(id, 'ai')).document;
-  assert.match((await ok(`param ${id} look --pad`)).text, /look: pad x,y from -1 to 1, rest 0,0;[\s\S]*--stop up=<pose>,left=<pose>/);
-  assert.match((await ok(`param ${id} look --stop right=look_right,up=look_up`)).text, /stops up look_up, right look_right\./);
+  assert.match((await ok(`param ${id} look --pad`)).text, /look: pad x,y from -1 to 1; resting at 0,0;[\s\S]*--stop up=<pose>,left=<pose>/);
+  const placed = (await ok(`param ${id} look --stop right=look_right,up=look_up`)).text;
+  assert.match(placed, /stops up look_up, right look_right\./);
+  assert.match(placed, /toward up_left, up_right, down_right the point goes back to the setup/);
   await ok(`key ${id} look_up --at 1 upper.rotation=-40`);
   await ok(`key ${id} look_right --at 1 upper.x=140`);
   assert.match((await aia.run(`param ${id} look --stop middle=look_up`)).text, /"middle" is not a place of look's grid/);
@@ -385,6 +391,7 @@ test('aia makes a pad, puts poses at its places, keys it and sets it at a moment
   assert.match((await ok(`param ${id} look --unstop center`)).text, /stops right look_right\./);
   await ok(`param ${id} look --stop up=look_up`);
   assert.match((await aia.run(`render ${id} --param look=0.5`)).text, /look is a pad and takes x,y, like look=0.5,-1/);
+  assert.doesNotMatch((await ok(`render ${id}`)).text, /look 0,0/, 'a pad at its rest is not said');
   const rendered = await ok(`render ${id} --param look=0.5,0.5`);
   assert.match(rendered.text, /params look 0\.5,0\.5 \(look_right 25 %, look_up 25 %\)/);
   assert.match((await ok(`key ${id} glance --puppet --at 1 look=1,0.5`)).text, /Keyed at 1 s: look\.x 1, look\.y 0\.5/);
@@ -392,11 +399,18 @@ test('aia makes a pad, puts poses at its places, keys it and sets it at a moment
   assert.match((await aia.run(`key ${id} glance --at 0.5 look=1`)).text, /look is a pad, so it takes x,y/);
   assert.match((await aia.run(`param ${id} look --pad --min 0`)).text, /a pad \(--pad\), one of them/);
   // Made a number param, its places and its keys by x and y no longer fit: they go, and undo brings them back.
-  assert.match((await ok(`param ${id} look --min -1`)).text, /look: number -1 to 1, rest 0; no poses yet/);
+  const changed = (await ok(`param ${id} look --min -1`)).text;
+  assert.match(changed, /look: number -1 to 1; resting at 0; no poses yet/);
+  assert.match(changed, /Dropped the stops that no longer fit look: up=look_up, right=look_right \(their poses stay\)/);
   assert.deepEqual(find(await doc(), 'glance').tracks ?? {}, {});
   await ok(`undo ${id}`);
   assert.deepEqual(Object.keys(find(await doc(), 'glance').tracks.look), ['x', 'y']);
   assert.equal(find(await doc(), 'look').kind, 'pad');
+  // A new kind and a stop in one command: the stops that no longer fit go first.
+  assert.match((await ok(`param ${id} look --min -1 --stop 1=look_up`)).text, /stops 0 setup, 1 look_up/);
+  await ok(`undo ${id}`);
+  // A pose deleted says which stops it leaves.
+  assert.match((await ok(`clip ${id} look_right --delete`)).text, /no longer at look right/);
 });
 
 test('aia params and their stops: poses made at values, enum options, the rest warned, render and bounds at a moment', async () => {
@@ -410,7 +424,7 @@ test('aia params and their stops: poses made at values, enum options, the rest w
     return r;
   };
   const doc = async () => (await store.get(id, 'ai')).document;
-  assert.match((await ok(`param ${id} turn --min -1 --max 1 --default 0`)).text, /number -1 to 1, rest 0; no poses yet[\s\S]*--stop 1=<pose>/);
+  assert.match((await ok(`param ${id} turn --min -1 --max 1 --default 0`)).text, /number -1 to 1; resting at 0; no poses yet[\s\S]*--stop 1=<pose>/);
   const stopped = (await ok(`param ${id} turn --stop 1=turn_right,-1=turn_left`)).text;
   assert.match(stopped, /stops -1 turn_left, 0 setup, 1 turn_right/, 'the setup goes at the rest with the first pose');
   assert.match(stopped, /Made the poses turn_right, turn_left: key what each shows at its end/);
@@ -429,7 +443,7 @@ test('aia params and their stops: poses made at values, enum options, the rest w
   await ok(`key ${id} say_o --at 1 mouth.active=mouth_o`);
   assert.deepEqual(find(await doc(), 'mouth_shape').stops, [{ at: 'o', pose: 'say_o' }]);
   assert.match((await aia.run(`param ${id} mouth_shape --stop a=say_o`)).text, /"a" is not an option of mouth_shape/);
-  assert.match((await ok(`clip ${id}`)).text, /turn: number -1 to 1, rest 0; stops -1 turn_left, 0 setup, 1 turn_right/);
+  assert.match((await ok(`clip ${id}`)).text, /turn: number -1 to 1; resting at 0; stops -1 turn_left, 0 setup, 1 turn_right/);
   // The rest showing a pose is warned.
   assert.match((await ok(`param ${id} turn --stop 0=turn_right`)).text, /At its rest \(0\) turn shows turn_right, so the setup does not show/);
   await ok(`param ${id} turn --stop 1=turn_right`);

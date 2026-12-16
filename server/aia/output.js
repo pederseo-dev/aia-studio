@@ -85,7 +85,7 @@ export function outputCommands(ctx) {
         '--turn arm_l=30,neck=-10 turns those bones by those degrees from the setup (clockwise), to see how what is\n' +
         'bound to them follows; the document does not change.\n' +
         '--clip wave --at 0.3 draws a clip at a moment (at its end without --at); --times 0,0.3,0.6,0.9 draws a strip of\n' +
-        'frames side by side in one image, each with its time, to see the motion. --param head_turn=0.5,mouth=o sets\n' +
+        'frames side by side in one image, each with its time, to see the motion. --param head_turn=0.5,viseme=o sets\n' +
         'params, so the poses they blend show (aia guide animation).\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
         'comes back as an image. Measures in numbers: aia bounds.\n' +

@@ -49,7 +49,6 @@ const SHOWN_WITH = new Set([...Object.values(COMPANIONS), ...Object.values(OPACI
 const HIDDEN_FOR_PARTS = new Set(['vertices', 'holes', 'closed', 'originX', 'hiddenEdges']);
 /** What is not flipped nor ordered: the document's settings, bones, clips and params. */
 const NOT_DRAWN = new Set(['meta', 'bone', 'clip', 'param']);
-/** A param's fields of each kind. */
 
 const MIXED = Symbol('mixed');
 
@@ -309,25 +308,6 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
     span.className = 'faint';
     span.textContent = mixed ? 'mixed' : `${value ?? 'The first one'} (pick it with ▾ in Layers)`;
     return row(labelOf(key), spec.help, span);
-  }
-  if (spec.type === 'names') {
-    // A list of names (an enum param's options), typed with commas.
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.value = mixed ? '' : Array.isArray(value) ? value.join(', ') : '';
-    input.placeholder = mixed ? 'mixed' : 'rest, a, e, o';
-    input.addEventListener('change', () => change(input.value.split(/[\s,]+/).filter(Boolean)));
-    return row(labelOf(key), spec.help, input);
-  }
-  if (key === 'initial' && targets.length === 1 && targets[0].values.type === 'param') {
-    // An enum param's rest: one of its options (the first when none is chosen).
-    const options = /** @type {string[]} */ (Array.isArray(targets[0].values.options) ? targets[0].values.options : []);
-    const choose = document.createElement('select');
-    choose.add(new Option(`The first (${options[0] ?? 'none'})`, ''));
-    for (const o of options) choose.add(new Option(o, o));
-    choose.value = typeof value === 'string' && options.includes(value) ? value : '';
-    choose.addEventListener('change', () => change(choose.value || null));
-    return row(labelOf(key), spec.help, choose);
   }
   if (spec.type === 'pointGroups') {
     const span = document.createElement('span');
@@ -613,10 +593,9 @@ export function renderInspector() {
         const unlocked = objects.every((o) => !isLocked(o.id));
         parts.push(flipRow(unlocked), orderRow(unlocked));
       }
-      for (const [name, property] of Object.entries(spec.properties)) {
+      // A param is set on its row in Parameters (its kind, an enum's options), not here.
+      for (const [name, property] of typeOf(targets) === 'param' ? [] : Object.entries(spec.properties)) {
         if (SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
-        // A param is set on its row in Parameters (its kind, an enum's options), not here.
-        if (typeOf(targets) === 'param') break;
         parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));
       }
       const only = objects.length === 1 ? objects[0] : null;

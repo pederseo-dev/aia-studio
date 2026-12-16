@@ -6,9 +6,9 @@
 import { findObject } from '../core/document.js';
 import { withStop } from '../core/clips.js';
 import { freeId, renameInline } from './rename.js';
-import { PAD_CELLS, isPose, isScene, paramsAt, restOf, stopsOf } from '../core/pose.js';
+import { PAD_CELLS, isPose, isScene, rangeOf, restOf, stopAt, stopsOf } from '../core/pose.js';
 import { icon } from './icons.js';
-import { newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, state } from './state.js';
+import { cancelScrub, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
 /**
@@ -27,13 +27,6 @@ const short = (n) => String(Math.round(n * 100) / 100 || 0);
 const valueText = (v) =>
   typeof v === 'number' ? short(v) : v !== null && typeof v === 'object' ? `${short(Number(/** @type {any} */ (v).x))}, ${short(Number(/** @type {any} */ (v).y))}` : String(v ?? '—');
 
-/** The pad's place nearest to its point. @param {unknown} v */
-function nearestCell(v) {
-  const { x = 0, y = 0 } = /** @type {{ x?: number, y?: number }} */ (v ?? {});
-  const [cx, cy] = [Math.round(x), Math.round(y)];
-  return /** @type {string} */ (Object.keys(PAD_CELLS).find((name) => PAD_CELLS[name][0] === cx && PAD_CELLS[name][1] === cy));
-}
-
 /** A stop's value, for a label. @param {number | string} at */
 const atText = (at) => (typeof at === 'number' ? short(at) : at);
 
@@ -41,21 +34,6 @@ const atText = (at) => (typeof at === 'number' ? short(at) : at);
 function stopsText(params, pose) {
   const where = params.flatMap((p) => stopsOf(p).filter((s) => s.pose === pose).map((s) => `${p.id} ${atText(s.at)}`));
   return where.length ? `← ${where.join(', ')}` : '';
-}
-
-/**
- * What a param's control shows: with nothing open (or Live) its slider's value; in an open puppet clip, what the clip
- * keys at the playhead (or the value being dragged); with a pose open, its rest.
- * @param {DocObject} param
- */
-function shownValue(param) {
-  const mode = paramsMode();
-  if (mode === 'blend') return state.params[param.id] ?? restOf(param);
-  if (mode === 'key') {
-    if (state.scrub?.id === param.id) return state.scrub.value;
-    return state.saved ? (paramsAt(state.saved, { clip: state.clip, t: state.time })[param.id] ?? restOf(param)) : restOf(param);
-  }
-  return restOf(param);
 }
 
 /**
@@ -111,7 +89,7 @@ export function renderPuppetPanels(force = false) {
     const id = /** @type {HTMLElement} */ (row).dataset.param ?? '';
     const param = findObject(doc, id);
     if (!param) continue;
-    const value = shownValue(param);
+    const value = shownParam(param);
     const control = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (row.querySelector('.param-control'));
     if (control && document.activeElement !== control) control.value = String(value);
     const dot = /** @type {HTMLElement | null} */ (row.querySelector('.pad-dot'));
@@ -123,7 +101,7 @@ export function renderPuppetPanels(force = false) {
     if (shown) shown.textContent = valueText(value);
     row.classList.toggle('moved', paramsMode() === 'blend' ? id in state.params : state.scrub?.id === id);
     const add = /** @type {HTMLSelectElement | null} */ (row.querySelector('.param-connect'));
-    if (add && !add.disabled) add.title = `Put a pose at ${param.kind === 'pad' ? nearestCell(value) : valueText(value)} (where the ${param.kind === 'pad' ? 'point is nearest' : param.kind === 'enum' ? 'option is' : 'slider is'} now)`;
+    if (add && !add.disabled) add.title = `Put a pose at ${atText(stopAt(param, value))} (where the ${param.kind === 'pad' ? 'point is nearest' : param.kind === 'enum' ? 'option is' : 'slider is'} now)`;
   }
 }
 
@@ -151,11 +129,11 @@ function buildClips(list, clips, poses, params) {
       const name = document.createElement('span');
       name.className = 'name';
       name.textContent = clip.id;
-      const driver = document.createElement('span');
-      driver.className = 'driver';
-      driver.textContent = poses ? stopsText(params, clip.id) || 'no param yet' : '';
+      const where = document.createElement('span');
+      where.className = 'where';
+      where.textContent = poses ? stopsText(params, clip.id) || 'no param yet' : '';
       li.insertAdjacentHTML('afterbegin', `<span class="kind">${icon(poses ? 'pose' : 'clip')}</span>`);
-      li.append(name, driver);
+      li.append(name, where);
       if (!poses) {
         const meta = document.createElement('span');
         meta.className = 'meta';
@@ -235,11 +213,13 @@ function buildParams(params, poses) {
       } else {
         const input = document.createElement('input');
         input.type = 'range';
-        const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
+        const [min, max] = rangeOf(param);
         input.min = String(Math.min(min, max));
         input.max = String(Math.max(min, max));
         input.step = String(Math.abs(max - min) / 100 || 0.01);
         input.addEventListener('input', () => moveParam(param.id, Number(input.value)));
+        // Let go where it began: no change comes, and the drag ends without a key.
+        input.addEventListener('pointerup', () => queueMicrotask(cancelScrub));
         input.addEventListener('change', () => moveParam(param.id, Number(input.value), true));
         input.addEventListener('dblclick', () => moveParam(param.id, undefined, true));
         input.title = 'Drag to blend its poses (in an open clip: to key it); double click: back to its rest';
@@ -261,7 +241,7 @@ function buildParams(params, poses) {
  */
 function padControl(param) {
   const pad = document.createElement('div');
-  pad.className = 'pad param-control-pad';
+  pad.className = 'pad';
   pad.title = 'Drag the point to blend the poses around it (in an open clip: to key it); double click: back to the center';
   pad.setAttribute('role', 'slider');
   pad.setAttribute('aria-label', param.id);
@@ -298,6 +278,10 @@ function padControl(param) {
     pad.setPointerCapture(e.pointerId);
     moveTo(e);
   });
+  pad.addEventListener('pointercancel', () => {
+    last = null;
+    cancelScrub();
+  });
   pad.addEventListener('pointermove', (e) => {
     if (pad.hasPointerCapture(e.pointerId)) moveTo(e);
   });
@@ -326,7 +310,7 @@ function kindSelect(param) {
   }
   select.value = String(param.kind ?? 'number');
   select.addEventListener('change', () => {
-    setParam(param.id, undefined);
+    if (!state.live) setParam(param.id, undefined);
     void run([{ op: 'set', target: param.id, props: { kind: select.value } }], { note: `${param.id}: ${select.value}` });
   });
   return select;
@@ -344,7 +328,7 @@ function optionsInput(param, options) {
   const save = () => {
     const next = input.value.split(',').map((s) => s.trim()).filter(Boolean);
     if (next.join(',') === options.join(',')) return;
-    setParam(param.id, undefined);
+    if (!state.live) setParam(param.id, undefined);
     void run([{ op: 'set', target: param.id, props: { options: next } }], { note: `${param.id}: options ${next.join(', ')}` });
   };
   input.addEventListener('change', save);
@@ -373,7 +357,7 @@ function stopsRow(param) {
     line.textContent = param.kind === 'pad' ? 'No poses yet: move the point near a place of the grid, then + Pose' : enumParam ? 'No poses yet: pick an option above, then + Pose' : 'No poses yet: move the slider, then + Pose';
     return line;
   }
-  const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
+  const [min, max] = rangeOf(param);
   const span = max - min || 1;
   for (const stop of stops) {
     const chip = document.createElement('span');
@@ -390,6 +374,7 @@ function stopsRow(param) {
     if (stop.pose) {
       const pose = stop.pose;
       label.addEventListener('click', () => {
+        if (state.live) return notify('Live plays clips: the params blend the poses.');
         const cell = param.kind === 'pad' ? PAD_CELLS[String(stop.at)] : undefined;
         setParam(param.id, cell ? { x: cell[0], y: cell[1] } : stop.at);
         openClip(pose);
@@ -425,8 +410,7 @@ function addStop(param, poses) {
     const pose = add.value;
     add.value = '';
     if (!pose) return;
-    const raw = state.params[param.id] ?? restOf(param);
-    const at = param.kind === 'pad' ? nearestCell(raw) : param.kind === 'enum' ? String(raw) : Math.round(Number(raw) * 100) / 100;
+    const at = stopAt(param, shownParam(param));
     saveStops(param, withStop(param, at, pose), `${param.id}: ${pose} at ${atText(at)}`);
   });
   return add;

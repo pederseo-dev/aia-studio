@@ -12,7 +12,7 @@ import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js'
 import { icon } from './icons.js';
 import { chooseImages } from './images.js';
 import { isLocked, notify, run, select, state, toggleSelect } from './state.js';
-import { canContain, isPart, schema } from './schema.js';
+import { canContain, isPart } from './schema.js';
 
 /**
  * @typedef {import('../core/document.js').DocObject} DocObject

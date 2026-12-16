@@ -30,7 +30,8 @@ import { pointOf, POINT_REF } from './points.js';
  * @typedef {Record<string, Record<string, unknown>>} Values what is animated: { target: { property: value } }
  * @typedef {{ x: number, y: number }} PadValue a pad's point: x from -1 (left) to 1 (right), y from -1 (down) to 1 (up)
  * @typedef {Record<string, number | string | PadValue>} Params
- * @typedef {{ clip?: string | null, t?: number, params?: Params }} Moment
+ * @typedef {{ clip?: string | null, t?: number, params?: Params, poses?: boolean }} Moment poses false: the params' poses
+ *   are not blended in (a pose being edited shows alone)
  */
 
 const LAYER = {
@@ -86,6 +87,20 @@ export const PAD_CELLS = {
 
 /** The pad's place at a grid point. @param {number} x @param {number} y */
 const cellAt = (x, y) => /** @type {string} */ (Object.keys(PAD_CELLS).find((name) => PAD_CELLS[name][0] === x && PAD_CELLS[name][1] === y));
+
+/**
+ * Where a stop goes for a param's value (the editor's «+ Pose»): a pad's place nearest to its point, an enum's
+ * option, a number to a hundredth.
+ * @param {DocObject} param @param {unknown} value @returns {number | string}
+ */
+export function stopAt(param, value) {
+  const v = paramValue(param, value);
+  if (param.kind === 'pad') {
+    const { x, y } = /** @type {PadValue} */ (v);
+    return cellAt(Math.round(x), Math.round(y));
+  }
+  return typeof v === 'number' ? Math.round(v * 100) / 100 : String(v);
+}
 
 /** The properties a param is keyed by: a pad's x and y, another's value. @param {DocObject | undefined} param */
 export const paramProps = (param) => (param?.kind === 'pad' ? ['x', 'y'] : ['value']);
@@ -193,9 +208,12 @@ export function restOf(param) {
 /** @param {DocObject} param @returns {string[]} */
 const optionsOf = (param) => (Array.isArray(param.options) ? param.options.map(String) : []);
 
+/** A number param's range, [min, max], with the schema's defaults (0 to 1). @param {DocObject} param @returns {[number, number]} */
+export const rangeOf = (param) => [Number(param.min ?? 0), Number(param.max ?? 1)];
+
 /** A number param's value kept from its min to its max. @param {DocObject} param @param {number} v */
 function clampParam(param, v) {
-  const [min, max] = [Number(param.min ?? 0), Number(param.max ?? 1)];
+  const [min, max] = rangeOf(param);
   return Math.min(Math.max(min, max), Math.max(Math.min(min, max), v));
 }
 
@@ -284,7 +302,7 @@ export function trackValue(keys, t, kind, setup) {
 /** Whether a clip is a scene (Animate: only its keys), not a puppet clip or a pose. @param {DocObject} clip */
 export const isScene = (clip) => (clip.usage ?? 'scene') === 'scene';
 
-/** Whether a clip is a pose: a Puppet still shape a param scrubs (Puppet lists them apart from its clips). @param {DocObject} clip */
+/** Whether a clip is a pose: a Puppet still shape a param blends in (Puppet lists them apart from its clips). @param {DocObject} clip */
 export const isPose = (clip) => clip.usage === 'pose';
 
 /** A clip can key params: a puppet clip that plays (not a scene, nor a pose, which params blend). @param {DocObject} clip */
@@ -353,7 +371,7 @@ export function poseWeights(param, value) {
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Values}
  */
-export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
+export function evaluate(doc, { clip = null, t = 0, params = {}, poses = true } = {}) {
   const rig = rigOf(doc);
   /** @type {Values} */
   const values = {};
@@ -372,6 +390,7 @@ export function evaluate(doc, { clip = null, t = 0, params = {} } = {}) {
     }
     if (isScene(played.clip)) return values;
   }
+  if (!poses) return values;
   for (const [id, param] of rig.params) {
     if (!stopsOf(param).length) continue;
     const value = paramValue(param, withKeyed(param, params[id], keyedParams[id]));

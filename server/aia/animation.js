@@ -7,8 +7,8 @@ import { findObject } from '../../src/core/document.js';
 import { verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
-import { channelError, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
-import { ANIMATABLE, channelOf, easeError, evaluate, isPose, isScene, keysParams, paramsAt, poseWeights, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf, turnValues } from '../../src/core/pose.js';
+import { channelError, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
+import { ANIMATABLE, channelOf, easeError, evaluate, isPose, isScene, keysParams, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
 import { vertexOps } from '../../src/core/weld.js';
 import { AiaError, ok } from './common.js';
 
@@ -51,7 +51,7 @@ function timeFlag(value, flag) {
 }
 
 /** What a clip is, in a line: "wave (puppet clip): 1.2 s, loop; keys at 0, 0.6, 1.2; animates arm.rotation". @param {DocObject} clip */
-export function clipLine(clip) {
+function clipLine(clip) {
   const times = keyTimes(clip);
   const animates = Object.entries(tracksOf(clip)).flatMap(([target, props]) => Object.keys(props).map((p) => `${target}.${p}`));
   const what = animates.length ? `; keys at ${times.map(short).join(', ')}; animates ${animates.join(', ')}` : '; no keys yet';
@@ -60,24 +60,35 @@ export function clipLine(clip) {
 }
 
 /** What a param is, in a line, with its stops: "turn: number -1 to 1, rest 0; stops -1 turn_left, 0 setup, 1 turn_right". @param {DocObject} param */
-export function paramLine(param) {
+function paramLine(param) {
   const range =
     param.kind === 'enum'
       ? `enum: ${(Array.isArray(param.options) ? param.options : []).join(', ') || 'no options yet'}`
       : param.kind === 'pad'
         ? 'pad x,y from -1 to 1'
-        : `number ${short(Number(param.min ?? 0))} to ${short(Number(param.max ?? 1))}`;
+        : `number ${rangeOf(param).map(short).join(' to ')}`;
   const stops = stopsOf(param).map((s) => `${said(s.at)} ${s.pose ?? 'setup'}`);
   const about = typeof param.description === 'string' && param.description ? ` "${param.description}"` : '';
-  return `${param.id}: ${range}, rest ${said(restOf(param))}; ${stops.length ? `stops ${stops.join(', ')}` : `no poses yet (aia param <doc> ${param.id} --stop …)`}${about}`;
+  return `${param.id}: ${range}; resting at ${said(restOf(param))}; ${stops.length ? `stops ${stops.join(', ')}` : `no poses yet (aia param <doc> ${param.id} --stop …)`}${about}`;
+}
+
+/** The params' stops a pose leaves when it is deleted or stops being a pose, as a note, or ''. @param {Doc} doc @param {string} pose */
+function unstopped(doc, pose) {
+  const where = doc.objects.filter((o) => o.type === 'param').flatMap((p) => stopsOf(p).filter((s) => s.pose === pose).map((s) => `${p.id} ${said(s.at)}`));
+  return where.length ? `\nIt is no longer at ${where.join(', ')} (those stops are gone).` : '';
 }
 
 /** Why the setup does not show at a param's rest, or ''. @param {DocObject} param */
 function restNote(param) {
+  const placed = new Set(stopsOf(param).map((s) => String(s.at)));
+  const corners = ['up_left', 'up_right', 'down_left', 'down_right'].filter((c) => !placed.has(c) && c.split('_').some((side) => placed.has(side)));
+  const cornerNote = param.kind === 'pad' && corners.length
+    ? `\nAn empty place shows the setup, so toward ${corners.join(', ')} the point goes back to the setup: put a pose there too if it should hold.`
+    : '';
   const shown = [...poseWeights(param, restOf(param)).keys()];
-  if (!shown.length) return '';
-  if (param.kind === 'pad') return `\nAt its rest (the center) ${param.id} shows ${shown.join(', ')}, so the setup does not show with every param at rest: leave the center empty (--unstop center).`;
-  return `\nAt its rest (${said(restOf(param))}) ${param.id} shows ${shown.join(', ')}, so the setup does not show with every param at rest: put the setup there (--stop ${said(restOf(param))}=setup) or move its rest.`;
+  if (!shown.length) return cornerNote;
+  if (param.kind === 'pad') return `\nAt its rest (the center) ${param.id} shows ${shown.join(', ')}, so the setup does not show with every param at rest: leave the center empty (--unstop center).${cornerNote}`;
+  return `\nAt its rest (${said(restOf(param))}) ${param.id} shows ${shown.join(', ')}, so the setup does not show with every param at rest: put the setup there (--stop ${said(restOf(param))}=setup) or move its rest.${cornerNote}`;
 }
 
 /**
@@ -268,7 +279,7 @@ export function animationCommands(ctx) {
         if (args.flags.delete) {
           if (!clip) throw new AiaError(`${id} has no clip "${clipId}"`);
           await store.apply(id, [{ op: 'delete', target: clipId }], { origin: ORIGIN, note: `Delete clip ${clipId}` });
-          return ok(`Deleted the clip ${clipId}.`);
+          return ok(`Deleted the clip ${clipId}.${unstopped(doc, clipId)}`);
         }
         /** @type {Record<string, unknown>} */
         const props = {};
@@ -292,7 +303,8 @@ export function animationCommands(ctx) {
         const op = clip ? { op: 'set', target: clipId, props } : { op: 'create', type: 'clip', id: clipId, props };
         const { document: after } = await store.apply(id, [op], { origin: ORIGIN, note: `${clip ? 'Change' : 'Make'} clip ${clipId}` });
         const made = /** @type {DocObject} */ (findObject(after, clipId));
-        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
+        const gone = clip && isPose(clip) && !isPose(made) ? unstopped(doc, clipId) : '';
+        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
       },
     },
 
@@ -481,6 +493,8 @@ export function animationCommands(ctx) {
         if (args.flags.stop !== undefined || args.flags.unstop !== undefined) {
           // The stops apply to the param as this batch leaves it (its kind, range and options).
           let shaped = /** @type {DocObject} */ ({ ...(param ?? { id: paramId, type: 'param' }), ...props, id: paramId });
+          // A new kind, range or options keeps only the stops that still fit it (as the store's mending would).
+          shaped = { ...shaped, stops: stopsOf(shaped).filter((s) => !stopError(doc, shaped, s)) };
           for (const word of String(args.flags.unstop ?? '').split(',').map((w) => w.trim()).filter(Boolean)) {
             const at = shaped.kind === 'enum' || shaped.kind === 'pad' ? word : Number(word);
             const before = stopsOf(shaped).length;
@@ -516,6 +530,8 @@ export function animationCommands(ctx) {
         const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `${param ? 'Change' : 'Make'} param ${paramId}` });
         const made = /** @type {DocObject} */ (findObject(after, paramId));
         const notes = [];
+        const dropped = (param ? stopsOf(param) : []).filter((s) => !stopsOf(made).some((m) => m.at === s.at && m.pose === s.pose) && !String(args.flags.unstop ?? '').split(',').some((w) => w.trim() === String(s.at) || w.trim() === s.pose));
+        if (dropped.length) notes.push(`Dropped the stops that no longer fit ${paramId}: ${dropped.map((s) => `${said(s.at)}=${s.pose ?? 'setup'}`).join(', ')}${dropped.some((s) => s.pose) ? ' (their poses stay)' : ''}.`);
         if (madePoses.length) notes.push(`Made the pose${madePoses.length === 1 ? '' : 's'} ${madePoses.join(', ')}: key what each shows at its end, aia key ${id} ${madePoses[0]} --at 1 <bone>.rotation+=20 …`);
         if (!stopsOf(made).length) {
           const example = made.kind === 'enum' ? `${/** @type {string[]} */ (made.options ?? ['o'])[1] ?? 'o'}=<pose>` : made.kind === 'pad' ? 'up=<pose>,left=<pose>,…' : '1=<pose>';
@@ -560,7 +576,7 @@ export function momentFlags(doc, flags) {
   const scene = clip ? findObject(doc, clip) : undefined;
   if (flags.param !== undefined && scene && isScene(scene)) throw new AiaError(`${clip} is a scene: it plays only its keys, with no params (params are Puppet's)`);
   if (flags.param !== undefined) {
-    if (typeof flags.param !== 'string') throw new AiaError('--param takes params and values: --param head_turn=0.5,mouth=o');
+    if (typeof flags.param !== 'string') throw new AiaError('--param takes params and values: --param head_turn=0.5,viseme=o');
     // A pad's x,y has a comma too: a piece without = belongs to the one before (look=0.5,-1).
     /** @type {string[]} */
     const items = [];
@@ -607,12 +623,12 @@ export function momentValues(doc, moment, t, turns) {
 export function momentText(doc, moment, t) {
   const at = moment.clip ? `${moment.clip}${t !== undefined ? ` at ${short(t)} s` : ''}` : '';
   const now = paramsAt(doc, { clip: moment.clip, t: t ?? 0, params: moment.params });
-  const set = Object.entries(now).filter(([name, v]) => name in moment.params || v !== restOf(/** @type {DocObject} */ (findObject(doc, name))));
-  const driven = set.map(([name, v]) => {
+  const set = Object.entries(now).filter(([name, v]) => name in moment.params || JSON.stringify(v) !== JSON.stringify(restOf(/** @type {DocObject} */ (findObject(doc, name)))));
+  const described = set.map(([name, v]) => {
     const param = /** @type {DocObject} */ (findObject(doc, name));
     const shown = [...poseWeights(param, v)].filter(([pose]) => pose !== moment.clip);
     const where = shown.map(([pose, w]) => `${pose} ${Math.round(w * 100)} %`).join(', ');
     return `${name} ${said(v)}${where ? ` (${where})` : ''}`;
   });
-  return [at, driven.length ? `params ${driven.join(', ')}` : ''].filter(Boolean).join('; ');
+  return [at, described.length ? `params ${described.join(', ')}` : ''].filter(Boolean).join('; ');
 }

@@ -965,12 +965,47 @@ was dropped seemed to jump. Agreed after a debate, as Moho and Rive work, where 
   - Live played talk in a loop;
   - ◆ Key in Live was refused with its notice.
 
+**Decision 15 closed (2026-12-16):** the `auditor`, `architecture` and `ai-tester` reviews (report:
+`docs/ai-tests/2026-12-16-params.md`; the AI built a head with a fader, a mood, a look pad, visemes and a talk clip by
+the CLI alone). Fixed:
+- **The value shown is the value used:** in an open puppet clip, «+ Pose», ◆ Key on a param and the timeline's row
+  took the slider's value from the blend (left from before the clip was opened), not what the control showed.
+  `shownParam` in `state.js` is the one place for it.
+- **A pose open shows truly alone:** a param whose rest has a pose (an enum's first option, a pad's center) still
+  added it. `evaluate` takes `poses: false`, used while a pose is open, and the tools key with no offsets then.
+- **Live:** undo and redo are refused too. A stop chip does not open its pose. A kind change does not drop the trial
+  value.
+- **A drag of a param** let go where it began (no `change`) or cancelled (`pointercancel`) ended without leaving the
+  param fixed: `cancelScrub`, and moving the playhead ends it too.
+- **aia param:**
+  - A new kind together with `--stop` keeps only the stops that still fit (it was refused as broken).
+  - It says which stops a change dropped.
+  - A pad says which corners go back to the setup.
+  - `aia clip <pose> --delete` and `--puppet` say which stops the pose leaves.
+- **Texts:**
+  - `render` no longer says a pad at rest.
+  - "resting at" instead of "rest rest".
+  - "broken animation" instead of "broken clip".
+  - `stopsError` names the pad's places.
+- **Leftovers of the drivers:** the schema's `default`, the MCP and `render` help (`viseme=o`), the runtime's player,
+  "a param scrubs", dead CSS (`.param-drives`, `.tl-span`, `.driver` → `.where`), the Inspector's `names` and
+  `initial` rows, and unused imports.
+- **Shared in the core:** `rangeOf`, `stopAt`, `paramEntries` (the editor and `aia` used their own copies).
+- **Not done:**
+  - Splitting `clips.js` and `pose.js` into a `params.js`. Left for when they grow again, since they are about 600
+    and 500 lines.
+  - A strip over a param's values in `render` (the ai-tester's wish). For part 7 or when asked.
+- **Tried in the browser:**
+  - the pose `up` showed without `mood`'s pose at its rest;
+  - in `talk`, ◆ Key on `turn` keyed 0 (as shown), not the blend's 0.8;
+  - Ctrl+Z in Live was refused.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
    Animate scenes for video as a secondary use? Or both at the same level?
-2. ~~**Document model**~~: decided. Drawing: decision 10; bones and binding: decision 13; poses, clips, params and
-   drivers: decision 14.
+2. ~~**Document model**~~: decided. Drawing: decision 10; bones and binding: decision 13; poses, clips and params:
+   decisions 14 and 15.
 3. **The command language itself:** which commands, their syntax, what replaces the sugars inside `set`. A first cut
    is decision 9; the high-level commands are still open.
 4. **Guide and craft recipes:** guide split by topic (`aia guide <topic>`), and the craft recipes (drawing from a

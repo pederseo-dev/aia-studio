@@ -85,7 +85,7 @@ server.registerTool(
       clip: z.string().optional().describe('a clip to draw at a moment (at its end unless at or times say when)'),
       at: z.number().nonnegative().optional().describe('the moment of the clip, in seconds'),
       times: z.string().optional().describe('several moments of the clip, "0,0.25,0.5": a strip of frames side by side'),
-      param: z.string().optional().describe('params and values, "head_turn=0.5,mouth=o": the clips they drive show'),
+      param: z.string().optional().describe('params and values, "head_turn=0.5,viseme=o": the poses they blend show'),
     },
   },
   async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, param }) =>
