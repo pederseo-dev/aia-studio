@@ -8,6 +8,7 @@ import { withStop } from '../core/clips.js';
 import { freeId, renameInline } from './rename.js';
 import { PAD_CELLS, isPose, isScene, rangeOf, restOf, stopAt, stopsOf } from '../core/pose.js';
 import { icon } from './icons.js';
+import { FRAME_MAX } from '../core/live.js';
 import { cancelScrub, liveClick, livePlaying, liveStopAll, liveTick, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
@@ -183,7 +184,7 @@ function playLive(id) {
   let last = null;
   /** @param {number} now */
   const tick = (now) => {
-    const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
+    const dt = last === null ? 0 : Math.min(FRAME_MAX, (now - last) / 1000);
     last = now;
     liveFrame = liveTick(dt) ? requestAnimationFrame(tick) : null;
   };

@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
-import { evaluate, isPose, isScene, keysParams, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
+import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
 import { advance as advanceLive, createLive, momentOf as liveMoment, play as playLive, shownOf, stop as stopLive } from '../core/live.js';
@@ -354,7 +354,7 @@ export function paramsMode() {
   if (state.mode !== 'puppet') return 'off';
   if (state.live || !state.clip) return 'blend';
   const clip = state.saved ? findObject(state.saved, state.clip) : undefined;
-  return clip && keysParams(clip) ? 'key' : 'off';
+  return clip && isPuppet(clip) ? 'key' : 'off';
 }
 
 /** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */

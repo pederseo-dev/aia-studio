@@ -83,12 +83,13 @@ server.registerTool(
       bones: z.boolean().optional().describe('draw the bones over the drawing, each with its name'),
       turn: z.string().optional().describe('a test pose, not saved: bones and degrees, "arm_l=30,neck=-10"'),
       clip: z.string().optional().describe('a clip to draw at a moment (at its end unless at or times say when)'),
-      at: z.number().nonnegative().optional().describe('the moment of the clip, in seconds'),
-      times: z.string().optional().describe('several moments of the clip, "0,0.25,0.5": a strip of frames side by side'),
+      at: z.number().nonnegative().optional().describe('the moment of the clip or of the live script, in seconds'),
+      times: z.string().optional().describe('several moments of the clip or of the live script, "0,0.25,0.5": a strip of frames side by side'),
+      live: z.string().optional().describe('puppet clips played as an app plays them, stacked: "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" (with at or times)'),
       param: z.string().optional().describe('params and values, "head_turn=0.5,viseme=o": the poses they blend show'),
     },
   },
-  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, param }) =>
+  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, live, param }) =>
     run([
       'render',
       doc,
@@ -102,6 +103,7 @@ server.registerTool(
       ...(clip ? ['--clip', clip] : []),
       ...(at !== undefined ? ['--at', String(at)] : []),
       ...(times ? ['--times', times] : []),
+      ...(live ? ['--live', live] : []),
       ...(param ? ['--param', param] : []),
     ]),
 );

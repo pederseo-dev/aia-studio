@@ -11,8 +11,9 @@
 // × deletes its track. Scale keys makes a new Length stretch the keys.
 
 import { findObject } from '../core/document.js';
-import { ANIMATABLE, EASES, easeError, isPose, isScene, keysParams, localTime, setupValue, tracksOf } from '../core/pose.js';
+import { ANIMATABLE, EASES, easeError, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
 import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
+import { FADE } from '../core/live.js';
 import { icon } from './icons.js';
 import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, shownParam, state } from './state.js';
 import { renameInline } from './rename.js';
@@ -130,7 +131,7 @@ function keySelection(clip) {
   const doc = state.saved;
   if (!doc) return;
   const tracks = tracksOf(clip);
-  const objects = state.selection.map((id) => findObject(doc, id)).filter((o) => !!o && ANIMATABLE[o.type] && (o.type !== 'param' || keysParams(clip)));
+  const objects = state.selection.map((id) => findObject(doc, id)).filter((o) => !!o && ANIMATABLE[o.type] && (o.type !== 'param' || isPuppet(clip)));
   if (!objects.length) return notify('Pick what to key (on the canvas or in Layers), then ◆ Key');
   const entries = /** @type {DocObject[]} */ (objects).flatMap((object) => {
     const channels = channelsOf(object, tracks);
@@ -464,6 +465,23 @@ export function renderTimeline() {
   const loopLabel = el('label', 'tl-field', 'Loop ');
   loopLabel.append(loop);
   left.append(time, lengthLabel, scaleLabel, loopLabel);
+  if (state.mode === 'puppet' && isPuppet(clip)) {
+    const fade = /** @type {HTMLInputElement} */ (el('input'));
+    fade.type = 'number';
+    fade.min = '0';
+    fade.step = '0.05';
+    fade.value = short(Number(clip.fade ?? FADE));
+    fade.title = 'Seconds it takes to come in and go out when it plays live (0 cuts)';
+    fade.addEventListener('change', () => {
+      const f = Number(fade.value);
+      if (!fade.value.trim() || !Number.isFinite(f) || f < 0 || f === Number(clip.fade ?? FADE)) return renderTimeline();
+      void run([{ op: 'set', target: clip.id, props: { fade: f } }], { note: `${clip.id} fades in ${short(f)} s` });
+    });
+    const fadeLabel = el('label', 'tl-field', 'Fade ');
+    fadeLabel.title = fade.title;
+    fadeLabel.append(fade, ' s');
+    left.append(fadeLabel);
+  }
   if (state.mode === 'puppet') {
     const description = /** @type {HTMLInputElement} */ (el('input', 'tl-description'));
     description.type = 'text';
@@ -502,7 +520,7 @@ export function renderTimeline() {
     for (const p of poses) pose.add(new Option(p.id, p.id));
     pose.addEventListener('change', () => {
       const from = findObject(saved, pose.value);
-      if (from) void keyAtPlayhead(clip, poseEntries(saved, from, { params: keysParams(clip) }), `pose ${from.id}`);
+      if (from) void keyAtPlayhead(clip, poseEntries(saved, from, { params: isPuppet(clip) }), `pose ${from.id}`);
     });
     right.append(pose);
   }
@@ -588,7 +606,7 @@ export function renderTimeline() {
 
   rows.append(row('All keys', keyTimes(clip).map((t) => ({ t, eases: ['all'] })), { className: 'tl-all' }));
 
-  const selected = state.selection.map((id) => findObject(doc, id)).filter((o) => !!o && ANIMATABLE[o.type] && (o.type !== 'param' || keysParams(clip)));
+  const selected = state.selection.map((id) => findObject(doc, id)).filter((o) => !!o && ANIMATABLE[o.type] && (o.type !== 'param' || isPuppet(clip)));
   if (selected.length) {
     for (const object of /** @type {DocObject[]} */ (selected)) {
       const main = object.id === state.selected;

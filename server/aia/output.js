@@ -11,7 +11,7 @@ import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
-import { momentFlags, momentText, momentValues } from './animation.js';
+import { momentFlags, momentText, momentValues } from './moment.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
@@ -70,7 +70,7 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--param p=v,…] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--live "script" --at t | --times a,b,…] [--param p=v,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -87,6 +87,9 @@ export function outputCommands(ctx) {
         '--clip wave --at 0.3 draws a clip at a moment (at its end without --at); --times 0,0.3,0.6,0.9 draws a strip of\n' +
         'frames side by side in one image, each with its time, to see the motion. --param head_turn=0.5,viseme=o sets\n' +
         'params, so the poses they blend show (aia guide animation).\n' +
+        '--live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" plays puppet clips as an app does, stacked,\n' +
+        'each coming in and going out with its fade; --at or --times say which moments to draw, and the answer says what\n' +
+        'plays at each one and its weight. Steps: <time> play <clip>, <time> stop [<clip>] (none: all), <time> set p=v,….\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
         'comes back as an image. Measures in numbers: aia bounds.\n' +
         'Example: aia render face --crop eye_l --grid',
@@ -141,14 +144,14 @@ export function outputCommands(ctx) {
         const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
         const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
-        const posedAt = moment ? momentText(stored, moment, moment.clip ? times[0] : undefined) : '';
+        const posedAt = moment ? momentText(stored, moment, moment.clip || moment.live ? times[0] : undefined) : '';
         const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
         return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.`, image, name: `${id}.png` };
       },
     },
 
     bounds: {
-      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…] [--clip c [--at t]] [--param p=v,…]',
+      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…] [--clip c [--at t]] [--live "script" --at t] [--param p=v,…]',
       summary: 'Where parts and layers are on the artboard: the box and center of each, in numbers',
       details:
         'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
@@ -157,7 +160,7 @@ export function outputCommands(ctx) {
         'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
         'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
         'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them;\n' +
-        '--clip, --at and --param measure a moment of the animation, as render draws it.\n' +
+        '--clip, --at, --live and --param measure a moment of the animation, as render draws it.\n' +
         'Example: aia bounds face head eye_l eye_r',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -186,7 +189,8 @@ export function outputCommands(ctx) {
         });
         const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;
         if (!lines.length) return ok(`${id} is empty (artboard ${artboard}).`);
-        const posedAt = moment ? ` At ${momentText(stored, moment, moment.clip ? moment.times[0] : undefined)}.` : '';
+        const at = moment ? momentText(stored, moment, moment.clip || moment.live ? moment.times[0] : undefined) : '';
+        const posedAt = !moment ? '' : moment.live ? ` ${at[0].toUpperCase()}${at.slice(1)}.` : ` At ${at}.`;
         return ok(`Artboard ${artboard}.${posedAt} Boxes are x,y,width,height on it:\n${lines.join('\n')}`);
       },
     },
@@ -273,7 +277,7 @@ const STRIP_LABEL = 22;
 /**
  * A strip of frames (render --times): each moment of the clip drawn in the same region, side by side, its time under it.
  * @param {string} id @param {Doc[]} frames posed @param {number[]} times @param {Box} region @param {boolean} whole
- * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: { clip: string | null, params: import('../../src/core/pose.js').Params }, stored: Doc }} options
+ * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: import('./moment.js').MomentFlags, stored: Doc }} options
  * @returns {import('./common.js').Result}
  */
 function strip(id, frames, times, region, whole, { only, bones, width: asked, assets, moment, stored }) {
@@ -298,8 +302,10 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${outWidth} ${outHeight}"><rect width="${outWidth}" height="${outHeight}" fill="#ececf0"/>${cells.join('')}</svg>`;
   const image = svgToPng(svg, outWidth, { text: true });
   const shows = whole ? 'the whole artboard' : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)}`;
+  const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}`;
+  if (moment.live) return { ok: true, text: `${head}${only ? `; only ${only.join(', ')}` : ''}:\n${times.map((t) => `  ${momentText(stored, moment, t)}`).join('\n')}`, image, name: `${id}.png` };
   const posed = momentText(stored, moment);
-  return { ok: true, text: `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };
+  return { ok: true, text: `${head}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };
 }
 
 /**

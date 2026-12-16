@@ -542,7 +542,7 @@ modes, so a clip says what it is for (`usage`), and a scene plays only its keys 
     has no effect, with a notice. Manipulate Bones' Try stays Design's.
 - **Runtime:** plays a clip with params (`createPlayer` gains them) through the same evaluator. v1's live layer
   (`play` / `stop` / `set`, fades, a base with gestures on top, `auto` clips such as blinking, the manifest) is part 7,
-  with the export.
+  with the export. (Done in decision 16, without `auto` clips.)
 - **AI, a first cut:** `aia clip <doc> <id> [--duration --loop --description]`, `aia key <doc> <clip> --at t
   arm_l.rotation=30 jaw.chin=410,322 mouth.active=mouth_o [--ease …] [--delete]` (and `--pose <clip>` to copy a pose's
   keys), `aia keys <doc> <clip>` (what it animates and at which times), `aia param <doc> <id> --min --max --default |
@@ -717,7 +717,7 @@ modes, so a clip says what it is for (`usage`), and a scene plays only its keys 
     scaling time.
   - A param's range, options and rest, and connecting a clip to a param (the AI has `aia param` and `aia drive`).
   - v1's Poses list in Puppet (still shapes a param blends) is not here: poses are puppet clips for now.
-  - v1's ▶ Live and AI view in Puppet are part 7.
+  - v1's ▶ Live and AI view in Puppet are part 7. (▶ Live: done in decision 16.)
 
 **Step 4, keying in the editor (2026-12-03):** as v1's timeline, with the AI's side in `aia key`.
 - **The core** (`core/clips.js`, used by the editor and `aia`):
@@ -859,7 +859,7 @@ toward one end shows more of that pose, 100 % at the end. That is now the model:
 - **Clips that play are not blended by params.** Blending clips (a wave over the idle, the blink on top, fades) is the
   live layer of part 7. Puppet clips can still key params (a talk clip keying `viseme`). Poses cannot.
 - **▶ Live in Puppet (step 4)**, as v1's: clips become buttons that play, the params and pads move on top, nothing is
-  saved, and the canvas does not edit. Fades between clips stay in part 7.
+  saved, and the canvas does not edit. Fades between clips stay in part 7. (Done in decision 16.)
 - **Documents with drivers** (only local test documents, the format is unreleased) are converted when read. A driven
   clip becomes a pose at a stop: number drivers at their `to`, with the setup at their `from`, and enum drivers at their
   option. Old history steps that set a driver can no longer be undone.
@@ -1082,6 +1082,57 @@ the export: it does not depend on open topics 1 and 6 (video, Lottie, the file f
   - `blink` went on top;
   - «Stop all» faded them out, and the bars and the button went off.
 
+**Step 4, the AI (2026-12-16):**
+- `aia clip <doc> <clip> --fade s` sets a puppet clip's fade (refused on a scene or a pose). The clip's line says its
+  fade. The editor has the same field, Fade, in the timeline's bar of a puppet clip.
+- `aia render <doc> --live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" --times …` (or `--at t`) plays
+  the script through `live.js` from 0, as an app would. The steps are `play <clip>`, `stop [<clip>]` (none: all) and
+  `set p=v,…`; they go in time order. The answer says, for each frame, what plays and its weight (`talk 50 % going
+  out`) and the params. `bounds` takes `--live` with `--at` too, and so does the MCP's render tool (`live`).
+- Each step is checked: a scene, a pose, a missing clip or param, an unknown verb, no time, no moments, `--clip` with
+  it.
+- `aia guide animation` has a Live section: what stacks, fades, params and the script.
+- Tests: `tests/animation.test.js` (the last test).
+
+**Step 5, the manifest (2026-12-16):**
+- `manifestOf(doc)` (`src/core/manifest.js`) gives `{ params, clips }`, and both ways show this one function:
+  `aia manifest <doc>` (as JSON, naming what has no description) and `player.manifest()` in the runtime.
+- Each param has its id, kind and range (`min`/`max`, `options`, or a pad's `places`), rest, description and its
+  poses with where they are (`{ at, pose }`).
+- Each puppet clip has its id, description, duration, loop, fade and the params it keys.
+- Scenes and poses are left out: an app plays neither.
+- `aia guide animation` says to describe every param and clip, since that is how the app's AI chooses.
+- Tests: `tests/animation.test.js` and `tests/runtime.test.js`.
+
+**Along the way:** `aia key` takes camelCase properties (`lip.fillOpacity=0.5`, `face.scaleX=1.2`), which its words
+refused before.
+
+**Closed (2026-12-16)**, after the architecture review, an audit and an AI test (`docs/ai-tests/2026-12-16-live.md`).
+What was fixed:
+- **A switch, visible or an enum param under a clip coming in or going out** (under half its weight) shows what is
+  below, a pose included. Before, the setup showed for a moment.
+- **The runtime:**
+  - `stop(id)` of a clip that is not the scene no longer stops the scene;
+  - a scene clears what played live, since it plays alone;
+  - its frames are capped at `FRAME_MAX` (0.1 s, in `live.js`), as the editor's are, so after a pause it goes on
+    instead of jumping.
+- **Times:** a `--live` step at 0.5 seen at 0.7 is 0.2 s in, not 0.1999…, so a key at 0.2 shows.
+- **The answers:**
+  - each clip that plays says if it is coming in, and where it is in its length (`talk 50 % coming in (0.1/1.6 s)`);
+  - `aia clip --fade` says when a once clip's fade is cut to half its length;
+  - the manifest gives the fade a clip plays with, and what each clip `animates` besides params.
+- **The editor:** an empty Fade field is not saved as 0.
+- **Cleanup:**
+  - `isPuppet` (was `keysParams`) is the one test for a puppet clip;
+  - a loop's progress comes from `localTime`;
+  - `clear(live)` instead of emptying the list from outside;
+  - the moments of `render`/`bounds` (flags, the `--live` script, the answers) moved to `server/aia/moment.js`;
+  - `short`, `said` and `timeFlag` moved to `common.js`.
+- **The guide:** what is not a number changes at half the fade (an enum like a viseme cuts), and playing a clip that
+  plays starts it again.
+- **Left as they are:** `state.js` (about 800 lines) and `renderTimeline` (about 300) keep growing; split them when a
+  part touches them again.
+
 ## Open topics
 
 1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
@@ -1109,8 +1160,8 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 3 (mostly) | **Editor base**: canvas, Layers, an inspector generated from the schema, selection and transform, a console with the `aia` commands (built in the Design mode steps; the console is still missing) | rewrite: `editor/state`, `canvas`, `layers`, `inspector`, `transform` (small files, no global state) | topic 5 |
 | 4 | **Drawing**: one drawing model (paths with named, shared and followed points: decisions 6 and 8, no mesh), Create Shape for regions (shapes with holes), the stroke of stretches | the idea of v1's `regions` (painting between lines); written new on `core/points`, `core/weld`; editor drawing tools | topic 2 (its drawing part) |
 | 5 ✅ | **Skeleton and binding** (closed 2026-12-01: two AI tests, the core and editor audits, the architecture review; still by `aia ops`: open lines) | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
-| 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; the live layer goes to part 7; closed 2026-12-03) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
-| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, the live layer (`play` / `stop` / `set`, fades, gestures, `auto` clips: v1's decision-animacion §9), the manifest, video and Lottie | rewrite: `core/live`, `manifest` | topics 1 and 6 |
+| 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; closed 2026-12-03; the live layer: decision 16, closed 2026-12-16) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
+| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, `auto` clips and gestures (v1's decision-animacion §9), video and Lottie. The live layer and the manifest are done: decision 16 | rewrite: the export | topics 1 and 6 |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
 

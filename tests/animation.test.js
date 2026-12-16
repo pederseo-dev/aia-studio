@@ -17,6 +17,7 @@ import { ANIMATABLE, eased, evaluate, localTime, paramsAt, poseWeights, rigOf, t
 import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
 import { easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries, withStop, withoutDrivers } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
+import { manifestOf } from '../src/core/manifest.js';
 import { apply } from '../src/core/geometry.js';
 import { namePoint } from '../src/core/weld.js';
 
@@ -462,7 +463,7 @@ test('aia params and their stops: poses made at values, enum options, the rest w
   const strip = await ok(`render ${id} --clip wave --times 0,0.5,1 --crop palm`);
   assert.ok(strip.image);
   assert.match(strip.text, /a strip of 3 frames \(0, 0\.5, 1 s\)/);
-  assert.match((await aia.run(`render ${id} --at 1`)).text, /say which with --clip/);
+  assert.match((await aia.run(`render ${id} --at 1`)).text, /moments of a clip \(--clip <clip>\) or of a --live script/);
   // A scene (Animate) plays only its keys: no params.
   assert.match((await aia.run(`render ${id} --clip wave --param turn=1`)).text, /wave is a scene: it plays only its keys/);
   assert.match((await aia.run(`key ${id} wave --at 1 turn=1`)).text, /a scene keys no params/);
@@ -657,4 +658,101 @@ test('a stop put at a value, the params’ offsets, and the editor drawing a mom
   const editor = toSvg(skinned(doc, resolveDoc(withValues(doc, values))));
   const runtime = toSvg(doc, { pose: values });
   assert.equal(editor, runtime);
+});
+
+test('aia plays puppet clips live from a script, stacked with their fades, and sets a clip’s fade (decision 16)', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r;
+  };
+  /** @param {string} line */
+  const refused = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(!r.ok, `${line} should be refused`);
+    return r.text;
+  };
+  await ok(`key ${id} sway --at 1 upper.rotation+=30 --puppet`);
+  await ok(`clip ${id} sway --loop loop`);
+  await ok(`key ${id} speak --at 0.5 mouth.active=mouth_o --puppet`);
+  await ok(`clip ${id} speak --duration 1 --loop loop`);
+  await ok(`key ${id} intro --at 1 upper.rotation=10`);
+  await ok(`clip ${id} smile --pose`);
+  // --fade: on puppet clips only, shown in the clip's line.
+  assert.match((await ok(`clip ${id} sway`)).text, /sway \(puppet clip\): 1 s, loop, fade 0\.2 s/);
+  assert.match((await ok(`clip ${id} sway --fade 0.5`)).text, /fade 0\.5 s/);
+  assert.equal(find((await store.get(id, 'user')).document, 'sway').fade, 0.5);
+  assert.match(await refused(`clip ${id} intro --fade 1`), /--fade is for puppet clips.*intro is a scene/);
+  assert.match(await refused(`clip ${id} fresh --fade 1`), /add --puppet/);
+  assert.match(await refused(`clip ${id} sway --fade -1`), /--fade is a time in seconds/);
+  assert.match((await ok(`clip ${id} fresh --puppet --fade 0`)).text, /fade 0 s/);
+  // A script: what plays at each moment, with its weight; stopping one fades it out.
+  const script = '0 play sway; 0.5 play speak; 1 set turn=0.5; 1.5 stop speak';
+  await ok(`param ${id} turn`);
+  const strip = await ok(`render ${id} --live "${script}" --times 0,0.25,0.6,1.2,1.6,2`);
+  assert.ok(strip.image);
+  const lines = strip.text.split('\n').slice(1).map((l) => l.trim());
+  assert.deepEqual(lines, [
+    'live at 0 s: sway 0 % coming in (0/1 s)',
+    'live at 0.25 s: sway 50 % coming in (0.25/1 s)',
+    'live at 0.6 s: sway 100 % (0.6/1 s), speak 50 % coming in (0.1/1 s)',
+    'live at 1.2 s: sway 100 % (0.2/1 s), speak 100 % (0.7/1 s); params turn 0.5',
+    'live at 1.6 s: sway 100 % (0.6/1 s), speak 50 % going out (0.1/1 s); params turn 0.5',
+    'live at 2 s: sway 100 % (1/1 s); params turn 0.5',
+  ]);
+  // A key at an exact time shows there: speak started at 0.3 is 0.5 s in at 0.8 (not 0.4999…).
+  assert.match((await ok(`bounds ${id} mouth --live "0.3 play speak" --at 0.8`)).text, /mouth: draws nothing/);
+  // A once clip's fade is at most half its length: said when it is cut.
+  assert.match((await ok(`clip ${id} fresh --duration 0.2 --fade 1 --loop once`)).text, /plays with a fade of 0\.1 s, half of it/);
+  // One moment draws what the engine plays: bounds measures it, and the mouth switches with speak.
+  assert.match((await ok(`bounds ${id} mouth --live "0 play speak" --at 0.7`)).text, /Live at 0\.7 s: speak 100 %[\s\S]*mouth: draws nothing/);
+  assert.match((await ok(`bounds ${id} mouth --live "0 play speak; 0.5 stop" --at 1`)).text, /nothing plays[\s\S]*mouth: box 500/);
+  assert.match((await ok(`render ${id} --live "${script}" --at 0.25`)).text, /live at 0\.25 s: sway 50 %/);
+  // Refused: a scene or a pose, a clip that is not there, a step that is not one, no moments, --clip with it.
+  assert.match(await refused(`render ${id} --live "0 play intro" --at 1`), /intro is a scene/);
+  assert.match(await refused(`render ${id} --live "0 play smile" --at 1`), /smile is a pose/);
+  assert.match(await refused(`render ${id} --live "0 play nope" --at 1`), /no clip "nope"/);
+  assert.match(await refused(`render ${id} --live "0 jump sway" --at 1`), /a step is play <clip>, stop/);
+  assert.match(await refused(`render ${id} --live "soon play sway" --at 1`), /starts with its time/);
+  assert.match(await refused(`render ${id} --live "0 set nope=1" --at 1`), /no param "nope" \(--live set\)/);
+  assert.match(await refused(`render ${id} --live "0 play sway"`), /--live needs the moments/);
+  assert.match(await refused(`render ${id} --live "0 play sway" --clip sway --at 1`), /leave --clip out/);
+});
+
+test('the manifest: the params and puppet clips an app’s AI drives, from aia and the core (decision 16)', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r.text;
+  };
+  assert.equal(await ok(`manifest ${id}`), '{"params":[],"clips":[]}');
+  await ok(`param ${id} turn --min -1 --max 1 --description "turns the head" --stop -1=turn_left,1=turn_right`);
+  await ok(`param ${id} viseme --options rest,o --stop o=say_o`);
+  await ok(`param ${id} look --pad --stop up=look_up`);
+  await ok(`key ${id} talk --at 0.5 viseme=o lower.rotation+=10 --puppet`);
+  await ok(`clip ${id} talk --loop loop --fade 0.1 --description "talks"`);
+  await ok(`key ${id} intro --at 1 upper.rotation=10`);
+  const text = await ok(`manifest ${id}`);
+  assert.match(text, /With no description: viseme, look \(an app’s AI reads them to choose\)\.$/);
+  const manifest = JSON.parse(text.slice(0, text.lastIndexOf('}') + 1));
+  assert.deepEqual(manifest, manifestOf((await store.get(id, 'user')).document), 'aia gives the core’s manifest');
+  assert.deepEqual(manifest.params, [
+    { id: 'turn', kind: 'number', min: -1, max: 1, rest: 0, description: 'turns the head', poses: [{ at: -1, pose: 'turn_left' }, { at: 1, pose: 'turn_right' }] },
+    { id: 'viseme', kind: 'enum', options: ['rest', 'o'], rest: 'rest', description: '', poses: [{ at: 'o', pose: 'say_o' }] },
+    { id: 'look', kind: 'pad', places: ['up_left', 'up', 'up_right', 'left', 'center', 'right', 'down_left', 'down', 'down_right'], rest: { x: 0, y: 0 }, description: '', poses: [{ at: 'up', pose: 'look_up' }] },
+  ]);
+  // Scenes and poses are left out; a puppet clip says the params it keys.
+  assert.deepEqual(manifest.clips, [{ id: 'talk', description: 'talks', duration: 1, loop: 'loop', fade: 0.1, params: ['viseme'], animates: ['lower'] }]);
+  // The fade it plays with: a once clip's is at most half its length.
+  await ok(`key ${id} blink --at 0.1 hand.visible=false --puppet`);
+  await ok(`clip ${id} blink --duration 0.1 --fade 0.5 --description "blinks"`);
+  assert.equal(manifestOf((await store.get(id, 'user')).document).clips[1].fade, 0.05);
 });

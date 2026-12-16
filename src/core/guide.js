@@ -286,6 +286,23 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
 - A puppet clip that plays can key a param (aia key puppet talk --at 0.2 viseme=o --puppet), so it reuses the
   expressions instead of repeating keys. A pose keys no params.
 
+Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ Live does the same).
+- Each clip changes only what it keys, so idle (the body), talk (viseme) and blink (the lids) add up; where two key
+  the same thing, the one started last wins. A loop or pingpong clip plays until it is stopped; a once clip leaves at
+  its end. Playing a clip that plays starts it again from its start. Keep each clip to what it is about: an idle
+  that keys the eyes would fight a look the app sets.
+- Each clip comes in and goes out with its fade: aia clip puppet blink --fade 0.05 (0.2 s by default; 0 cuts; a once
+  clip's is at most half its length). Numbers and colors blend over the fade; what is not a number (a switch's
+  variant, visible, an enum param like a viseme) changes at half of it.
+- The app sets the params; a clip that keys one wins by its weight while it plays.
+- See what an app would show with a script of steps (<time> play <clip>, <time> stop [<clip>], <time> set p=v,…):
+  aia render puppet --live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" --times 0,0.5,1,1.5,2,2.5
+  The answer says what plays at each frame, its weight and where it is in its length (talk 50 % coming in
+  (0.1/1.6 s)); bounds takes --live with --at too.
+- The app's AI drives the character from its manifest (aia manifest puppet; player.manifest() in the runtime): the
+  params with their range or options and poses, the puppet clips with their length, loop, fade, the params they key
+  and what else they animate (two clips that animate the same thing do not add up), and each one's description. Describe every param and puppet clip: that is how that AI chooses.
+
 What the store keeps right for you: renaming what a clip animates (an object, a point, a variant, a param) renames it
 in the clip; deleting it takes it out of the clip. Renaming a pose renames it in the stops; deleting it (or an option,
 or narrowing a range) takes its stops away.

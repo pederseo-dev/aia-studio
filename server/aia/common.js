@@ -95,6 +95,20 @@ export function parseArgs(words) {
 /** @param {string} text @returns {Result} */
 export const ok = (text) => ({ ok: true, text });
 
+/** A number as the answers say it, to a thousandth. @param {number} n */
+export const short = (n) => String(Math.round(n * 1000) / 1000 || 0);
+
+/** A value as the answers say it: a number, none, a pad's x,y or a word. @param {unknown} v */
+export const said = (v) =>
+  typeof v === 'number' ? short(v) : v === null ? 'none' : typeof v === 'object' ? `${short(Number(/** @type {any} */ (v).x))},${short(Number(/** @type {any} */ (v).y))}` : String(v);
+
+/** A time in seconds from a flag. @param {string | true | undefined} value @param {string} flag */
+export function timeFlag(value, flag) {
+  const n = Number(value);
+  if (typeof value !== 'string' || value.trim() === '' || !Number.isFinite(n) || n < 0) throw new AiaError(`${flag} is a time in seconds, 0 or more (for example ${flag} 0.5)`);
+  return n;
+}
+
 /** @param {number} n */
 const tenth = (n) => Math.round(n * 10) / 10 || 0;
 

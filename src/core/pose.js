@@ -310,8 +310,8 @@ export const isScene = (clip) => (clip.usage ?? 'scene') === 'scene';
 /** Whether a clip is a pose: a Puppet still shape a param blends in (Puppet lists them apart from its clips). @param {DocObject} clip */
 export const isPose = (clip) => clip.usage === 'pose';
 
-/** A clip can key params: a puppet clip that plays (not a scene, nor a pose, which params blend). @param {DocObject} clip */
-export const keysParams = (clip) => clip.usage === 'puppet';
+/** Whether a clip is a puppet clip: one an app plays live, that can key params (not a scene, nor a pose). @param {DocObject} clip */
+export const isPuppet = (clip) => clip.usage === 'puppet';
 
 /** @param {DocObject} clip @returns {Tracks} */
 export const tracksOf = (clip) => /** @type {Tracks} */ (clip.tracks ?? {});
@@ -389,7 +389,8 @@ export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses =
       const v = trackValue(track.keys, local, track.kind, track.setup);
       const own = (values[track.target] ??= {});
       own[track.property] = over(track.kind, track.property in own ? own[track.property] : track.setup, v, weight);
-      playedOwn.add(`${track.target} ${track.property}`);
+      // A clip under half weight leaves what is not a number or color to what is below, a pose's value too.
+      if (weight >= 0.5) playedOwn.add(`${track.target} ${track.property}`);
     }
   }
   if (played.length === 1 && isScene(played[0].clip.clip)) return values;

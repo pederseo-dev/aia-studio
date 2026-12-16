@@ -7,7 +7,7 @@
 //   gone (or that no longer fits the param) goes; undo brings them back.
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, keysParams, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 
 /**
@@ -87,7 +87,7 @@ export function clipsError(doc) {
         const where = `clip ${clip.id}, ${target}.${property}`;
         const problem = channelError(doc, target, property);
         if (problem) return `${where}: ${problem}`;
-        if (!keysParams(clip) && findObject(doc, target)?.type === 'param') {
+        if (!isPuppet(clip) && findObject(doc, target)?.type === 'param') {
           return `${where}: ${isScene(clip) ? 'a scene keys no params (params are Puppet\'s; copy a pose as keys instead)' : 'a pose keys no params (params blend poses; a puppet clip that plays can key them)'}`;
         }
         for (const key of keys) {

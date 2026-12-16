@@ -11,7 +11,7 @@
 //   advance(live, doc, 0.016); evaluate(doc, momentOf(live));
 
 import { findObject } from './document.js';
-import { eased, isPose, isScene } from './pose.js';
+import { eased, isPose, isScene, localTime } from './pose.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -27,11 +27,17 @@ import { eased, isPose, isScene } from './pose.js';
 /** A clip's fade when it has none, in seconds. */
 export const FADE = 0.2;
 
+/**
+ * The longest step a frame moves the live layer on, in seconds: after a pause (a page in the background) it goes on
+ * from where it was instead of jumping. The editor's ▶ Live and the runtime both cap their frames with it.
+ */
+export const FRAME_MAX = 0.1;
+
 /** @returns {Live} */
 export const createLive = () => ({ now: 0, playing: [], params: {} });
 
 /** A clip's fade, never past half its length for a `once` clip (it must come in and go out). @param {DocObject} clip */
-function fadeOf(clip) {
+export function fadeOf(clip) {
   const fade = Math.max(0, Number(clip.fade ?? FADE));
   return (clip.loop ?? 'once') === 'once' ? Math.min(fade, Number(clip.duration ?? 1) / 2) : fade;
 }
@@ -109,7 +115,7 @@ export function advance(live, doc, dt) {
   live.now += Math.max(0, dt);
   live.playing = live.playing.filter((p) => {
     const clip = findObject(doc, p.clip);
-    return clip?.type === 'clip' && !isScene(clip) && !isPose(clip) && (weightOf(live, p, clip) > 0 || live.now - p.start < fadeOf(clip));
+    return clip && !playError(doc, p.clip) && (weightOf(live, p, clip) > 0 || live.now - p.start < fadeOf(clip));
   });
 }
 
@@ -121,12 +127,16 @@ export function shownOf(live, doc) {
   return live.playing.flatMap((p) => {
     const clip = findObject(doc, p.clip);
     if (!clip) return [];
-    const t = live.now - p.start;
-    const d = Number(clip.duration ?? 1);
-    const loop = clip.loop ?? 'once';
-    const progress = loop === 'once' ? Math.min(1, t / d) : loop === 'loop' ? (t % d) / d : 1 - Math.abs(((t / d) % 2) - 1);
+    // Rounded, so a step at 0.5 seen at 0.7 is 0.2 s in (and its key at 0.2 shows), not 0.1999….
+    const t = Math.round((live.now - p.start) * 1e9) / 1e9;
+    const progress = Math.min(1, localTime(clip, t) / Number(clip.duration ?? 1));
     return [{ clip: p.clip, t, weight: weightOf(live, p, clip), progress, stopping: p.stopAt !== null }];
   });
+}
+
+/** Takes every clip off at once, with no fade (a scene or a still moment shows instead). @param {Live} live */
+export function clear(live) {
+  live.playing = [];
 }
 
 /**

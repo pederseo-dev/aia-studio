@@ -203,7 +203,7 @@ test('the runtime plays puppet clips live, stacked, frame by frame (decision 16)
   paint(100);
   assert.equal(hand().children[0].attributes.get('fill'), '#ff0000', 'tint plays');
   assert.equal(hand().attributes.get('opacity'), '0.5', 'and dim on top of it');
-  paint(1200);
+  for (let now = 200; now <= 1200; now += 100) paint(now);
   assert.equal(hand().attributes.get('opacity'), undefined, 'dim played once and left');
   assert.equal(hand().children[0].attributes.get('fill'), '#ff0000', 'tint goes on');
   assert.equal(frames.length, 1, 'frames go on while something plays');
@@ -211,6 +211,24 @@ test('the runtime plays puppet clips live, stacked, frame by frame (decision 16)
   paint(1300);
   assert.equal(frames.length, 0, 'and stop when nothing does');
   assert.notEqual(hand().children[0].attributes.get('fill'), '#ff0000');
+  // A long pause (a page in the background) moves on by one short step, not a jump.
+  player.play('dim');
+  paint(2000);
+  paint(9000);
+  assert.equal(hand().attributes.get('opacity'), '0.5', 'dim goes on where it was');
+  // A scene plays alone: what played live goes; stopping a clip that is not it leaves it playing; stop() stops it.
+  player.play('tint');
+  player.play('wave');
+  paint(9100);
+  assert.equal(hand().attributes.get('opacity'), undefined, 'dim and tint went');
+  player.stop('dim');
+  assert.equal(frames.length, 1, 'the scene goes on');
+  player.stop();
+  assert.equal(frames.length, 0);
+  // The manifest: the puppet clips an app plays, from the same function as aia manifest.
+  const clips = player.manifest().clips.map((c) => c.id);
+  assert.deepEqual(clips.slice(-2), ['tint', 'dim']);
+  assert.deepEqual(player.manifest().clips.find((c) => c.id === 'dim'), { id: 'dim', description: '', duration: 1, loop: 'once', fade: 0, params: [], animates: ['hand'] });
 });
 
 test('the bundled runtime of exported pages runs on its own and draws the same', () => {

@@ -8,9 +8,11 @@ import { verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
 import { channelError, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
-import { ANIMATABLE, channelOf, easeError, evaluate, isPose, isScene, keysParams, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
+import { ANIMATABLE, channelOf, easeError, evaluate, isPose, isScene, isPuppet, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
 import { vertexOps } from '../../src/core/weld.js';
-import { AiaError, ok } from './common.js';
+import { manifestOf } from '../../src/core/manifest.js';
+import { FADE, fadeOf } from '../../src/core/live.js';
+import { AiaError, compactJson, ok, said, short, timeFlag } from './common.js';
 
 /**
  * @typedef {import('../../src/core/document.js').Doc} Doc
@@ -22,13 +24,6 @@ import { AiaError, ok } from './common.js';
  * @typedef {import('../../src/core/geometry.js').Vertex} Vertex
  * @typedef {{ target: string, property: string, value: unknown }} Entry
  */
-
-/** @param {number} n */
-const short = (n) => String(Math.round(n * 1000) / 1000 || 0);
-
-/** A value as the answers say it. @param {unknown} v */
-const said = (v) =>
-  typeof v === 'number' ? short(v) : v === null ? 'none' : typeof v === 'object' ? `${short(Number(/** @type {any} */ (v).x))},${short(Number(/** @type {any} */ (v).y))}` : String(v);
 
 
 /** --ease: a curve's name or x1,y1,x2,y2. @param {string | true | undefined} value @returns {Ease | undefined} */
@@ -43,20 +38,14 @@ function easeFlag(value) {
   return /** @type {Ease} */ (ease);
 }
 
-/** A time in seconds from a flag. @param {string | true | undefined} value @param {string} flag */
-function timeFlag(value, flag) {
-  const n = Number(value);
-  if (typeof value !== 'string' || value.trim() === '' || !Number.isFinite(n) || n < 0) throw new AiaError(`${flag} is a time in seconds, 0 or more (for example ${flag} 0.5)`);
-  return n;
-}
-
 /** What a clip is, in a line: "wave (puppet clip): 1.2 s, loop; keys at 0, 0.6, 1.2; animates arm.rotation". @param {DocObject} clip */
 function clipLine(clip) {
   const times = keyTimes(clip);
   const animates = Object.entries(tracksOf(clip)).flatMap(([target, props]) => Object.keys(props).map((p) => `${target}.${p}`));
   const what = animates.length ? `; keys at ${times.map(short).join(', ')}; animates ${animates.join(', ')}` : '; no keys yet';
   const about = typeof clip.description === 'string' && clip.description ? ` "${clip.description}"` : '';
-  return `${clip.id} (${isScene(clip) ? 'scene' : isPose(clip) ? 'pose' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${what}${about}`;
+  const fade = isScene(clip) || isPose(clip) ? '' : `, fade ${short(Number(clip.fade ?? FADE))} s`;
+  return `${clip.id} (${isScene(clip) ? 'scene' : isPose(clip) ? 'pose' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${fade}${what}${about}`;
 }
 
 /** What a param is, in a line, with its stops: "turn: number -1 to 1, rest 0; stops -1 turn_left, 0 setup, 1 turn_right". @param {DocObject} param */
@@ -233,8 +222,27 @@ export function animationCommands(ctx) {
   };
 
   return {
+    manifest: {
+      usage: 'aia manifest <doc>',
+      summary: 'What an app’s AI reads to drive the character live: its params and puppet clips, as JSON',
+      details:
+        'The params (what the app sets: kind, range or options, rest, description and the poses at their values) and\n' +
+        'the puppet clips (what it plays: description, length, loop, fade and the params each keys), as JSON. Scenes\n' +
+        'and poses are left out: an app plays neither. The runtime gives the same with player.manifest(). The\n' +
+        'descriptions are how that AI chooses: write them (aia clip <doc> <clip> --description, aia param <doc> <param>\n' +
+        '--description); the answer names what has none.\n' +
+        'Example: aia manifest puppet',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const manifest = manifestOf((await store.get(id, ORIGIN)).document);
+        const bare = [...manifest.params, ...manifest.clips].filter((o) => !o.description).map((o) => o.id);
+        const note = bare.length ? `\nWith no description: ${bare.join(', ')} (an app’s AI reads them to choose).` : '';
+        return ok(`${compactJson(manifest)}${note}`);
+      },
+    },
+
     clip: {
-      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|loop|pingpong] [--description "…"] | <clip> --delete]',
+      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|loop|pingpong] [--fade s] [--description "…"] | <clip> --delete]',
       summary: 'Lists the scenes, puppet clips, poses and params; makes a clip or changes its length and loop',
       details:
         'A clip holds keys over time (aia key). Time 0 is the setup: a track with no key at 0 starts from the setup.\n' +
@@ -246,8 +254,9 @@ export function animationCommands(ctx) {
         '  its end, t = 1), that params blend: aia param <doc> <param> --stop 1=<pose> puts it at a value. It keys no\n' +
         '  params.\n' +
         '--duration is its length in seconds; with --stretch the keys stretch with it (otherwise a key past the new end\n' +
-        'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth. --description says\n' +
-        'what it does in a few words (the app’s AI reads it).\n' +
+        'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth. --fade: a puppet\n' +
+        'clip comes in and goes out over that many seconds when it plays live (0.2 by default; 0 cuts). --description\n' +
+        'says what it does in a few words (the app’s AI reads it).\n' +
         'Without a clip it lists every clip and param.\n' +
         'Example: aia clip puppet wave --puppet --duration 1.2 --loop loop --description "waves with the right hand";\n' +
         'aia clip puppet smile --pose; aia clip puppet intro --duration 6',
@@ -298,13 +307,21 @@ export function animationCommands(ctx) {
           if (!['once', 'loop', 'pingpong'].includes(String(args.flags.loop))) throw new AiaError('--loop is once, loop or pingpong');
           props.loop = args.flags.loop;
         }
+        if (args.flags.fade !== undefined) {
+          /** @type {DocObject} */
+          const after = { id: clipId, type: 'clip', parent: null, ...clip, ...props };
+          if (!isPuppet(after)) throw new AiaError(`--fade is for puppet clips, that play live (${clipId} is ${isPose(after) ? 'a pose' : 'a scene'}${clip ? '' : ': add --puppet'})`);
+          props.fade = timeFlag(args.flags.fade, '--fade');
+        }
         if (args.flags.description !== undefined) props.description = args.flags.description === true ? '' : args.flags.description;
         if (clip && !Object.keys(props).length) return ok(`${clipLine(clip)}\nIts keys: aia keys ${id} ${clipId}.`);
         const op = clip ? { op: 'set', target: clipId, props } : { op: 'create', type: 'clip', id: clipId, props };
         const { document: after } = await store.apply(id, [op], { origin: ORIGIN, note: `${clip ? 'Change' : 'Make'} clip ${clipId}` });
         const made = /** @type {DocObject} */ (findObject(after, clipId));
         const gone = clip && isPose(clip) && !isPose(made) ? unstopped(doc, clipId) : '';
-        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
+        const fade = isPuppet(made) ? fadeOf(made) : 0;
+        const cut = isPuppet(made) && fade < Number(made.fade ?? FADE) ? `\nA once clip comes in and goes out within its length: it plays with a fade of ${short(fade)} s, half of it.` : '';
+        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${cut}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
       },
     },
 
@@ -384,7 +401,7 @@ export function animationCommands(ctx) {
         /** @param {Entry[]} more */
         const add = (more) => entries.push(...more.filter((m) => !entries.some((e) => e.target === m.target && e.property === m.property)));
         if (args.flags.pose === true) throw new AiaError('--pose takes the pose (or puppet clip) to copy: --pose happy');
-        if (args.flags.pose !== undefined) add(poseEntries(doc, needClip(doc, id, String(args.flags.pose)), { params: existing ? keysParams(existing) : !scene }));
+        if (args.flags.pose !== undefined) add(poseEntries(doc, needClip(doc, id, String(args.flags.pose)), { params: existing ? isPuppet(existing) : !scene }));
         if (args.flags.setup) {
           if (!existing) throw new AiaError(`${id} has no clip "${clipId}"`);
           add(setupEntries(doc, existing));
@@ -541,94 +558,4 @@ export function animationCommands(ctx) {
       },
     },
   };
-}
-
-/**
- * The moment the render and bounds flags ask for: --clip and --at (a time), --param (values), each checked; with
- * --times, several times. Undefined when none is given.
- * @param {Doc} doc @param {import('./common.js').Args['flags']} flags
- * @returns {{ clip: string | null, times: number[], params: import('../../src/core/pose.js').Params } | undefined}
- */
-export function momentFlags(doc, flags) {
-  if (flags.clip === undefined && flags.at === undefined && flags.times === undefined && flags.param === undefined) return undefined;
-  /** @type {string | null} */
-  let clip = null;
-  if (flags.clip !== undefined) {
-    const found = typeof flags.clip === 'string' ? findObject(doc, flags.clip) : undefined;
-    if (found?.type !== 'clip') {
-      const clips = doc.objects.filter((o) => o.type === 'clip').map((o) => o.id);
-      throw new AiaError(`--clip names a clip, and there is none called "${flags.clip}" (clips: ${clips.join(', ') || 'none'})`);
-    }
-    clip = found.id;
-  }
-  if (flags.at !== undefined && flags.times !== undefined) throw new AiaError('Say --at t (one moment) or --times a,b,c (a strip), not both');
-  if ((flags.at !== undefined || flags.times !== undefined) && !clip) throw new AiaError('--at and --times are moments of a clip: say which with --clip <clip>');
-  let times = [0];
-  if (flags.at !== undefined) times = [timeFlag(flags.at, '--at')];
-  if (flags.times !== undefined) {
-    times = String(flags.times).split(',').map((s) => s.trim()).filter(Boolean).map((s) => timeFlag(s, '--times'));
-    if (times.length < 2) throw new AiaError('--times takes two or more times: --times 0,0.25,0.5,0.75,1');
-    if (times.length > 12) throw new AiaError('--times takes at most 12 times');
-  }
-  if (clip && flags.at === undefined && flags.times === undefined) times = [Number(findObject(doc, clip)?.duration ?? 1)];
-  /** @type {import('../../src/core/pose.js').Params} */
-  const params = {};
-  const scene = clip ? findObject(doc, clip) : undefined;
-  if (flags.param !== undefined && scene && isScene(scene)) throw new AiaError(`${clip} is a scene: it plays only its keys, with no params (params are Puppet's)`);
-  if (flags.param !== undefined) {
-    if (typeof flags.param !== 'string') throw new AiaError('--param takes params and values: --param head_turn=0.5,viseme=o');
-    // A pad's x,y has a comma too: a piece without = belongs to the one before (look=0.5,-1).
-    /** @type {string[]} */
-    const items = [];
-    for (const piece of flags.param.split(',').map((s) => s.trim()).filter(Boolean)) {
-      if (!piece.includes('=') && items.length) items[items.length - 1] += `,${piece}`;
-      else items.push(piece);
-    }
-    for (const item of items) {
-      const [name, value, ...rest] = item.split('=');
-      const param = findObject(doc, name);
-      if (param?.type !== 'param') throw new AiaError(`there is no param "${name}" (--param)`);
-      if (rest.length || value === undefined || value === '') throw new AiaError(`"${item}": --param takes name=value, like head_turn=0.5`);
-      if (param.kind === 'enum') {
-        if (!(/** @type {string[]} */ (param.options ?? [])).includes(value)) throw new AiaError(`"${item}": ${name} is one of ${(/** @type {string[]} */ (param.options ?? [])).join(', ')}`);
-        params[name] = value;
-      } else if (param.kind === 'pad') {
-        const [x, y, ...more] = value.split(',').map(Number);
-        if (more.length || !Number.isFinite(x) || !Number.isFinite(y)) throw new AiaError(`"${item}": ${name} is a pad and takes x,y, like ${name}=0.5,-1`);
-        params[name] = { x, y };
-      } else {
-        const n = Number(value);
-        if (!Number.isFinite(n)) throw new AiaError(`"${item}": ${name} takes a number`);
-        params[name] = n;
-      }
-    }
-  }
-  return { clip, times, params };
-}
-
-/**
- * The animated values at one time of a moment, with a test pose's turns added on top.
- * @param {Doc} doc @param {{ clip: string | null, params: import('../../src/core/pose.js').Params } | undefined} moment @param {number} t
- * @param {Record<string, number> | undefined} turns
- */
-export function momentValues(doc, moment, t, turns) {
-  const values = moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
-  return turnValues(doc, turns, values) ?? values;
-}
-
-/**
- * What a moment is, for an answer: "wave at 0.5 s; params head_turn 0.5 (wave keys it)".
- * @param {Doc} doc @param {{ clip: string | null, params: import('../../src/core/pose.js').Params }} moment @param {number} [t]
- */
-export function momentText(doc, moment, t) {
-  const at = moment.clip ? `${moment.clip}${t !== undefined ? ` at ${short(t)} s` : ''}` : '';
-  const now = paramsAt(doc, { clip: moment.clip, t: t ?? 0, params: moment.params });
-  const set = Object.entries(now).filter(([name, v]) => name in moment.params || JSON.stringify(v) !== JSON.stringify(restOf(/** @type {DocObject} */ (findObject(doc, name)))));
-  const described = set.map(([name, v]) => {
-    const param = /** @type {DocObject} */ (findObject(doc, name));
-    const shown = [...poseWeights(param, v)].filter(([pose]) => pose !== moment.clip);
-    const where = shown.map(([pose, w]) => `${pose} ${Math.round(w * 100)} %`).join(', ');
-    return `${name} ${said(v)}${where ? ` (${where})` : ''}`;
-  });
-  return [at, described.length ? `params ${described.join(', ')}` : ''].filter(Boolean).join('; ');
 }

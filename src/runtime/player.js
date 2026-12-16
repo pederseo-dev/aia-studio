@@ -11,6 +11,7 @@
 //   player.set({ head_turn: 0.5 });            // params: the poses they blend show, playing or not
 //   player.play('intro');                      // a scene (Animate) plays alone, from its start
 //   player.show({ clip: 'wave', t: 0.3 });     // one moment, still
+//   player.manifest();                       // its params and puppet clips, for the app's AI (decision 16)
 //   player.update(changedDoc);
 //
 // The live layer is src/core/live.js, the same the editor's ▶ Live plays.
@@ -23,7 +24,8 @@
 
 import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { advance, createLive, momentOf, play, set, shownOf, stop } from '../core/live.js';
+import { FRAME_MAX, advance, clear, createLive, momentOf, play, set, shownOf, stop } from '../core/live.js';
+import { manifestOf } from '../core/manifest.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -93,7 +95,7 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
     let last = null;
     /** @param {number} now */
     const tick = (now) => {
-      dt = last === null ? 0 : (now - last) / 1000;
+      dt = last === null ? 0 : Math.min(FRAME_MAX, (now - last) / 1000);
       last = now;
       const going = step();
       draw();
@@ -115,6 +117,10 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
     get document() {
       return current;
     },
+    /** What an app's AI reads to drive it: its params and puppet clips (aia manifest gives the same). */
+    manifest() {
+      return manifestOf(current);
+    },
     /** Plays another version of the document (for example after a change). @param {Doc} next */
     update(next) {
       current = next;
@@ -129,6 +135,8 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       const found = current.objects.find((o) => o.id === id && o.type === 'clip');
       if (!found) throw new Error(`There is no clip "${id}"`);
       if (isScene(found)) {
+        // A scene plays alone: what played live goes.
+        clear(live);
         clip = id;
         time = 0;
         const once = (found.loop ?? 'once') === 'once';
@@ -147,10 +155,7 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
      * @param {string} [id]
      */
     stop(id) {
-      if (clip) {
-        halt();
-        if (id === undefined || id === clip) return;
-      }
+      if (clip && (id === undefined || id === clip)) return halt();
       stop(live, current, id);
       if (shownOf(live, current).length) runLive();
     },
@@ -164,7 +169,7 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       time = moment.t ?? 0;
       if (moment.params) set(live, moment.params);
       // A still moment: what played live is gone.
-      live.playing = [];
+      clear(live);
       draw();
     },
     /** Sets params (the others keep theirs); the poses they blend show. @param {Params} values */

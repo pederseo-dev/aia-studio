@@ -27,6 +27,18 @@ const doc = applyOps(schema, newDocument(), [
   { op: 'create', type: 'clip', id: 'scene', props: { tracks: { upper: { rotation: [{ t: 1, value: 5 }] } } } },
 ]).document;
 
+test('a clip under half its weight leaves a switch to what is below, a pose included', () => {
+  const shown = applyOps(schema, doc, [{ op: 'create', type: 'clip', id: 'shut', props: { usage: 'puppet', loop: 'loop', fade: 0.4, tracks: { mouth: { active: [{ t: 0, value: 'mouth_rest' }] } } } }]).document;
+  const live = createLive();
+  set(live, { viseme: 'o' });
+  assert.equal(evaluate(shown, momentOf(live, shown)).mouth.active, 'mouth_o', 'the pose shows');
+  play(live, shown, 'shut');
+  advance(live, shown, 0.05);
+  assert.equal(evaluate(shown, momentOf(live, shown)).mouth.active, 'mouth_o', 'coming in, under half: still the pose');
+  advance(live, shown, 0.3);
+  assert.equal(evaluate(shown, momentOf(live, shown)).mouth.active, 'mouth_rest', 'over half: the clip');
+});
+
 test('the fade a clip has when it has none is the schema’s', () => {
   assert.equal(schema.get('clip')?.properties.fade.default, FADE);
 });
