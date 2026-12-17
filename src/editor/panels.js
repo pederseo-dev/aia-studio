@@ -1,5 +1,5 @@
-// The columns beside the canvas are stacks of panels (Layers on the left; Inspector, Export and Document JSON on the
-// right), each folded or unfolded by a click on its title, as the property groups of Rive. A folded panel keeps only
+// The columns beside the canvas are stacks of panels (Layers on the left; Clips, Poses, Parameters and the Inspector on
+// the right), each folded or unfolded by a click on its title, as the property groups of Rive. A folded panel keeps only
 // its header, so the others take its room. What is folded is kept per person in the browser.
 
 const KEY = 'aia.panels';

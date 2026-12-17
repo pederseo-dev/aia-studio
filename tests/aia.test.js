@@ -372,6 +372,11 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match(whole.file?.data ?? '', /viewBox="0 0 400 300"/);
   assert.match((await aia.run('export face --format html')).file?.data ?? '', /aiaRuntime\.createPlayer/);
   assert.match((await aia.run('export face box --format html')).text, /whole document/);
+  const runtime = await aia.run('export face --format runtime');
+  assert.equal(runtime.file?.name, 'aia-runtime.js');
+  assert.match(String(runtime.file?.data), /^\/\/ aia-studio runtime: plays a \.aia file[\s\S]*globalThis\.aiaRuntime = \{ createPlayer: runtime\.createPlayer, open: runtime\.openAia, load: runtime\.loadAia \}/);
+  assert.match((await aia.run('export face box --format aia')).text, /aia is for the whole document/);
+  assert.match((await aia.run('export face box --format runtime')).text, /runtime is for the whole document/);
   const json = await aia.run('export face ink --format json');
   assert.deepEqual(JSON.parse(json.file?.data ?? '[]').map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
   assert.match((await aia.run('export face --format gif')).text, /--format is one of: png, svg, html, json/);

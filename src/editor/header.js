@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { icon } from './icons.js';
 import { close, createDocument, deleteDocument, notify, open, run, state } from './state.js';
 import { forgetView, zoomFit } from './navigate.js';
+import { openExportDialog } from './exportSection.js';
 
 const $ = (/** @type {string} */ selector) => /** @type {HTMLElement} */ (document.querySelector(selector));
 
@@ -44,6 +45,7 @@ const newDialog = /** @type {HTMLDialogElement} */ ($('#new-dialog'));
 const openDialog = /** @type {HTMLDialogElement} */ ($('#open-dialog'));
 const settingsDialog = /** @type {HTMLDialogElement} */ ($('#settings-dialog'));
 const shortcutsDialog = /** @type {HTMLDialogElement} */ ($('#shortcuts-dialog'));
+const exportDialog = /** @type {HTMLDialogElement} */ ($('#export-dialog'));
 
 /** @param {HTMLDialogElement} dialog */
 const form = (dialog) => /** @type {HTMLFormElement} */ (dialog.querySelector('form'));
@@ -86,6 +88,9 @@ export const actions = {
     field('transparent').checked = background === null;
     settingsDialog.showModal();
   },
+  export() {
+    openExportDialog();
+  },
   close() {
     if (state.active) close(state.active);
   },
@@ -99,7 +104,7 @@ export const actions = {
 };
 
 export function setupHeader() {
-  for (const dialog of [newDialog, openDialog, settingsDialog, shortcutsDialog]) closable(dialog);
+  for (const dialog of [newDialog, openDialog, settingsDialog, shortcutsDialog, exportDialog]) closable(dialog);
 
   document.addEventListener('click', (event) => {
     const item = /** @type {HTMLElement} */ (event.target).closest('[data-action]');

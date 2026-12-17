@@ -7,6 +7,8 @@
 // (decision 11 in docs/rebuild.md).
 
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -42,12 +44,19 @@ const server = new McpServer(
   },
 );
 
+/** A file bigger than this (a .aia with pictures, the runtime, a page) is saved to disk, not read back as text. */
+const FILE_INLINE_MAX = 50_000;
+
 /** @param {import('../server/aia.js').Result} result */
 function reply(result) {
   /** @type {any[]} */
   const content = [{ type: 'text', text: result.text }];
   if (result.image) content.push({ type: 'image', data: result.image.toString('base64'), mimeType: 'image/png' });
-  if (result.file) content.push({ type: 'text', text: result.file.data });
+  if (result.file && result.file.data.length > FILE_INLINE_MAX) {
+    const file = path.join(os.tmpdir(), `aia-${result.file.name}`);
+    fs.writeFileSync(file, result.file.data);
+    content.push({ type: 'text', text: `Saved to ${file} (too big to read back here).` });
+  } else if (result.file) content.push({ type: 'text', text: result.file.data });
   return { content, ...(result.ok ? {} : { isError: true }) };
 }
 

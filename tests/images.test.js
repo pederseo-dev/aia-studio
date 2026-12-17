@@ -144,6 +144,16 @@ test('aia image adds a reference to trace, and render and export carry the pictu
   assert.match(String(html.file?.data), /<script type="application\/json" id="aia-assets">\{"robot_front.png":"data:image\/png;base64,/);
   const svg = await aia.run('export trace --format svg');
   assert.match(String(svg.file?.data), /<image href="data:image\/png;base64,/);
+  // The .aia an app loads carries the picture too, and leaves the editor's lock out (decision 17).
+  assert.ok((await aia.run(['ops', 'trace', JSON.stringify([{ op: 'set', target: 'ref', props: { locked: true } }])])).ok);
+  const aiaFile = await aia.run('export trace --format aia');
+  assert.match(aiaFile.text, /^trace\.aia: [\d.]+ KB, the whole document as an app plays it/);
+  const read = JSON.parse(String(aiaFile.file?.data));
+  assert.deepEqual(Object.keys(read), ['format', 'version', 'document', 'assets']);
+  assert.match(read.assets['robot_front.png'], /^data:image\/png;base64,/);
+  assert.equal(read.document.objects[0].locked, undefined);
+  assert.equal((await store.get('trace', 'ai')).document.objects[0].locked, true, 'the document keeps it');
+  assert.ok((await aia.run(['ops', 'trace', JSON.stringify([{ op: 'set', target: 'ref', props: { locked: false } }])])).ok);
 
   // The layer transforms as any layer, and --replace changes the picture.
   assert.ok((await aia.run('transform trace ref --rotate 90')).ok);

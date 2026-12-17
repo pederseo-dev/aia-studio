@@ -1,5 +1,5 @@
 // The editor's entry point: the top bar (tools, the options of the selection, Design / Animate / Puppet), Layers, the
-// canvas, the Inspector and the Document JSON panel; the timeline in Animate and Puppet; Clips and Parameters in
+// canvas and the Inspector; the timeline in Animate and Puppet; Clips and Parameters in
 // Puppet.
 
 import { findObject } from '../core/document.js';
@@ -19,7 +19,6 @@ import { renderToolbar, setupToolbar } from './toolbar.js';
 import { renderOptions } from './options.js';
 import { renderInspector } from './inspector.js';
 import { setupPanels } from './panels.js';
-import { render as renderJson, setupJson } from './json.js';
 import { setupConnectAi } from './connectAi.js';
 import { renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
 import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
@@ -41,7 +40,6 @@ setupSelectShapeTool();
 setupBoneTools();
 setupSelectTool();
 setupPointEdit();
-setupJson();
 setupImageDrop();
 setupConnectAi();
 setupNavigation(renderCanvas);
@@ -62,7 +60,6 @@ onChange(() => {
   renderPuppetPanels();
   renderCanvas();
   renderTimeline();
-  renderJson();
 });
 
 /** @type {Record<string, typeof state.tool>} */

@@ -13,7 +13,7 @@ const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*'([^']+)';?[ \t]*$/gm;
 const EXPORT = /^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
 
 /**
- * The runtime as a script that sets `globalThis.aiaRuntime = { createPlayer }`.
+ * The runtime as a script that sets `globalThis.aiaRuntime = { createPlayer, open, load }`.
  * @returns {string}
  */
 export function bundleRuntime() {
@@ -57,5 +57,5 @@ export function bundleRuntime() {
   }
 
   visit(ENTRY);
-  return `// aia-studio runtime (built from src/runtime/player.js)\n(() => {\n'use strict';\nconst modules = {};\n${[...done.values()].join('\n')}\nglobalThis.aiaRuntime = { createPlayer: modules[${JSON.stringify(name(ENTRY))}].createPlayer };\n})();\n`;
+  return `// aia-studio runtime (built from src/runtime/player.js)\n(() => {\n'use strict';\nconst modules = {};\n${[...done.values()].join('\n')}\nconst runtime = modules[${JSON.stringify(name(ENTRY))}];\nglobalThis.aiaRuntime = { createPlayer: runtime.createPlayer, open: runtime.openAia, load: runtime.loadAia };\n})();\n`;
 }

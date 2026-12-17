@@ -1133,10 +1133,65 @@ What was fixed:
 - **Left as they are:** `state.js` (about 800 lines) and `renderTimeline` (about 300) keep growing; split them when a
   part touches them again.
 
+### 17. Purpose and export: the live character leads; `.aia` as one JSON, video with ffmpeg (2026-12-17)
+
+Open topics 1 and 6, debated with the user to unblock part 7. Decided:
+
+- **Purpose (topic 1):** the live character in apps leads the design: the runtime and the manifest are the contract
+  each part must play in (decision 5). Animate scenes are the second use: they tell something from start to finish
+  and go out as video, sampled by the same evaluator. When the two pull apart, the live character wins.
+- **The `.aia` file (topic 6):** what an app loads to have the character.
+  - One JSON file, with the images inside as data URLs (base64), so the runtime loads it with one `fetch` and nothing
+    else. Images weigh about a third more; that is accepted.
+  - It holds the document as it plays: no history, nothing only the editor uses.
+  - The manifest is not inside: the runtime computes it (`player.manifest()`), so there is one source.
+  - The runtime for apps goes out with it as one script with no dependencies, as `aia export --format html` already
+    bundles it.
+- **Video:** mp4, webm and gif with ffmpeg inside the app (an npm package with its binary), so the editor and
+  `aia export` make the same file (editor ↔ AI parity). The app grows by about 70 MB; accepted. A scene is sampled
+  at the document's fps through the same evaluator and drawn with the same renderer as `aia render`.
+  - To check when it is built: the ffmpeg binary's license (the usual builds are GPL), so the installer carries what
+    it requires.
+- **Later, not in this part:** Lottie (bones and blended poses baked frame by frame: a lot of work for little next to
+  the runtime and video), `auto` clips (a blink now and then) and gestures.
+- **What part 7 brings, in steps** (each step decided in detail when it starts):
+  1. **`.aia` and the runtime for apps:** `aia export --format aia`, the runtime as one script, loading a `.aia` in
+     the runtime; the editor's Export does the same. Tests in the runtime contract.
+  2. **Video:** `aia export --format mp4|webm|gif` of a scene (fps, size, background); the editor's Export does the
+     same.
+  3. Closing: the reviews and an AI test (an app that loads the `.aia` and drives it from the manifest).
+
+**Step 1, `.aia` and the runtime for apps (2026-12-17):**
+- `src/core/aiaFile.js`: `aiaFileOf(doc, assets)` writes the file and `readAiaFile(value)` checks it.
+  - The file is `{ format: "aia", version: 1, document, assets }`. The assets are data URLs; the editor's `locked`
+    is left out.
+  - A file that is not a `.aia`, has no document or is newer than the runtime is refused, saying why.
+- `aia export <doc> --format aia` writes `<doc>.aia`, and `--format runtime` writes `aia-runtime.js`: the bundled
+  runtime with how to use it at its top. Both are for the whole document, without ids. The editor's Export has the
+  same two formats (`.aia`, Runtime), through the same `exportFile`.
+- The runtime: `openAia(svg, file)` takes a file already read and `loadAia(svg, url)` fetches one. In the bundled
+  script they are `aiaRuntime.open` and `aiaRuntime.load`, besides `createPlayer`.
+- The MCP saves a file over 50 KB to the temp folder and says the path, instead of reading it back as text (the
+  runtime is 227 KB).
+- `aia guide animation` says how to put the character in an app.
+- Tests: `tests/runtime.test.js` (a `.aia` plays as its document, from the module and the bundled script with a stand-in
+  `fetch`), `tests/aia.test.js` and `tests/images.test.js` (the pictures go inside, `locked` stays out).
+- Tried: a page with `aia-runtime.js` and `demo_puppet.aia`, served over http. It loaded, talked, waved and blinked
+  stacked, with a mood and a look set, and read the manifest.
+- **Export in the editor, one view divided by mode (asked by the user):** in Puppet and Animate the Inspector is
+  short under Clips, Poses, Parameters and the timeline, so Export was hard to find, and having to switch modes to
+  reach a mode's export would confuse. The menu has **Export…** (☰), one dialog with a part for each mode, the
+  current one marked:
+  - **Design:** the drawing or what is selected, as PNG (scale), SVG or JSON, with their options.
+  - **Animate:** HTML, the page that plays the document (video comes in step 2).
+  - **Puppet:** `.aia` and Runtime, with a note that an app needs both.
+
+  The Inspector keeps Design's part at its end, in Design only.
+  - **The Document JSON panel is gone** (the user does not use it for now; `aia show` and Export → JSON give the same).
+
 ## Open topics
 
-1. **Purpose and priority:** the live character in apps as the design driver (the runtime as the contract), with
-   Animate scenes for video as a secondary use? Or both at the same level?
+1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).
 2. ~~**Document model**~~: decided. Drawing: decision 10; bones and binding: decision 13; poses, clips and params:
    decisions 14 and 15.
 3. **The command language itself:** which commands, their syntax, what replaces the sugars inside `set`. A first cut
@@ -1144,7 +1199,8 @@ What was fixed:
 4. **Guide and craft recipes:** guide split by topic (`aia guide <topic>`), and the craft recipes (drawing from a
    reference, rig order, 3/4 view, clip recipes, walk cycle without sliding, how to review, AIs without vision).
 5. **Editor structure.**
-6. **Runtime and export as a contract** (`.aia` + JS runtime, video, Lottie).
+6. ~~**Runtime and export as a contract**~~: decided in decision 17 (`.aia` as one JSON, video with ffmpeg; Lottie
+   later).
 
 ## Build plan
 
@@ -1161,7 +1217,7 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 4 | **Drawing**: one drawing model (paths with named, shared and followed points: decisions 6 and 8, no mesh), Create Shape for regions (shapes with holes), the stroke of stretches | the idea of v1's `regions` (painting between lines); written new on `core/points`, `core/weld`; editor drawing tools | topic 2 (its drawing part) |
 | 5 ✅ | **Skeleton and binding** (closed 2026-12-01: two AI tests, the core and editor audits, the architecture review; still by `aia ops`: open lines) | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
 | 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; closed 2026-12-03; the live layer: decision 16, closed 2026-12-16) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
-| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, `auto` clips and gestures (v1's decision-animacion §9), video and Lottie. The live layer and the manifest are done: decision 16 | rewrite: the export | topics 1 and 6 |
+| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, and video (decision 17, in 3 steps). The live layer and the manifest are done: decision 16. Later: Lottie, `auto` clips and gestures (v1's decision-animacion §9) | rewrite: the export | decided (decision 17) |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
 

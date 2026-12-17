@@ -18,6 +18,7 @@
             <button type="button" role="menuitem" data-action="open">Open…</button>
             <hr />
             <button type="button" role="menuitem" data-action="settings" data-requires-doc>Project Settings…</button>
+            <button type="button" role="menuitem" data-action="export" data-requires-doc title="The document as a file: a picture, a page, or the .aia an app loads">Export…</button>
             <hr />
             <button type="button" role="menuitem" data-action="close" data-requires-doc>Close tab <kbd>Alt+W</kbd></button>
             <button type="button" role="menuitem" data-action="delete" data-requires-doc class="danger">Delete document…</button>
@@ -110,14 +111,6 @@
           <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="inspector"><span class="chevron" data-icon="chevron"></span><h2>Inspector</h2></button><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
           <div id="inspector" class="inspector"></div>
         </section>
-        <section id="json-panel" class="section" data-panel="json">
-          <div class="header">
-            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="json"><span class="chevron" data-icon="chevron"></span><h2>Document JSON</h2></button>
-            <span class="spacer"></span>
-            <button id="json-copy" type="button" class="icon" title="Copy the JSON" aria-label="Copy the JSON" data-icon="copy"></button>
-          </div>
-          <pre id="json" class="json" aria-label="The document as it is saved"></pre>
-        </section>
       </aside>
       <!-- Animate and Puppet: the open scene's or clip's timeline, under Layers and the canvas (src/editor/timeline.js) -->
       <section id="timeline" class="timeline-only" aria-label="Timeline" tabindex="-1"></section>
@@ -156,6 +149,12 @@
       </form>
     </dialog>
 
+    <dialog id="export-dialog" class="export-dialog">
+      <h2>Export</h2>
+      <div class="export-section"></div>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
+    </dialog>
+
     <dialog id="connect-dialog" class="connect-dialog">
       <h2>Connect AI</h2>
       <p class="faint">An AI works on these documents through aia-studio's MCP server, with the app open or closed. One AI at a time, so two never overwrite each other's work.</p>
@@ -170,7 +169,7 @@
       <section class="connect-way" data-client="other">
         <div class="connect-head"><h3>Another AI</h3><span class="badge" hidden>Active</span><span class="spacer"></span><span class="connect-state faint"></span></div>
         <p class="faint">Paste this into the MCP settings of your AI (Cursor, VS Code, Claude Code, Codex…), then restart it. Copying it makes it the active AI.</p>
-        <pre id="connect-json" class="json connect-json"></pre>
+        <pre id="connect-json" class="connect-json"></pre>
         <div class="buttons"><button type="button" data-connect="other" class="main"><span class="with-icon" data-icon="copy">Copy</span></button></div>
       </section>
       <div class="buttons"><button type="button" data-close>Close</button></div>

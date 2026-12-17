@@ -5,6 +5,8 @@
 //   svg   the same drawing as vector graphics
 //   html  one page that plays the whole document with the runtime inside
 //   json  the objects as they are saved (with what is inside them), or with shared points placed (resolved)
+//   aia   the file an app loads to have the character: the document as it plays, its pictures inside (decision 17)
+//   runtime  the runtime for apps as one script with no dependencies, that plays a .aia (aia-runtime.js)
 // With ids, only those objects are drawn (and what is inside them, in the layers that hold them), framed around
 // them; `around` draws everything in that frame instead.
 
@@ -12,6 +14,7 @@ import { findObject, subtree } from '../src/core/document.js';
 import { DEFAULTS, toSvg } from '../src/core/draw.js';
 import { measure, unionBox } from '../src/core/measure.js';
 import { resolveDoc } from '../src/core/points.js';
+import { aiaFileOf } from '../src/core/aiaFile.js';
 import { svgToPng } from './png.js';
 import { bundleRuntime } from './bundle.js';
 import { StoreError } from './store.js';
@@ -20,7 +23,7 @@ import { StoreError } from './store.js';
  * @typedef {import('../src/core/document.js').Doc} Doc
  * @typedef {import('../src/core/document.js').DocObject} DocObject
  * @typedef {import('../src/core/geometry.js').Box} Box
- * @typedef {'png' | 'svg' | 'html' | 'json'} ExportFormat
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime'} ExportFormat
  * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean }} ExportOptions
  *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
  *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
@@ -28,7 +31,7 @@ import { StoreError } from './store.js';
  * @typedef {{ name: string, mime: string, data: string | Buffer, box: Box }} ExportFile
  */
 
-export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json']);
+export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime']);
 const PNG_MAX = 8000;
 
 /** @param {string} message */
@@ -65,7 +68,10 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
     const value = ids.length ? [...new Set(ids.flatMap((n) => subtree(source, n)))] : source;
     return { name: `${stem}.json`, mime: 'application/json', data: `${JSON.stringify(value, null, 2)}\n`, box: ids.length ? frameOf(document, ids) : artboard };
   }
+  if ((format === 'aia' || format === 'runtime') && ids.length) throw refuse(`${format} is for the whole document: export it without ids`);
+  if (format === 'runtime') return { name: 'aia-runtime.js', mime: 'text/javascript', data: runtimeScript(), box: artboard };
   const assets = await store.assetUrls(id, document);
+  if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
   if (format === 'html') {
     if (ids.length) throw refuse('html plays the whole document: export it without ids');
     return { name: `${id}.html`, mime: 'text/html', data: htmlPage(document, assets), box: artboard };
@@ -78,6 +84,23 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   const width = Math.round(region.width * scale);
   if (width > PNG_MAX || region.height * scale > PNG_MAX) throw refuse(`At ${scale}× the image would be over ${PNG_MAX} px: use a smaller scale`);
   return { name: `${stem}${scale === 1 ? '' : `@${scale}x`}.png`, mime: 'image/png', data: svgToPng(svg, Math.max(1, width)), box: region };
+}
+
+/** The runtime for apps, with how to use it at its top. */
+function runtimeScript() {
+  return `// aia-studio runtime: plays a .aia file in a web page, with no dependencies.
+//   <svg id="character"></svg>
+//   <script src="aia-runtime.js"></script>
+//   <script>
+//     aiaRuntime.load(document.getElementById('character'), 'character.aia').then((player) => {
+//       player.play('idle');                  // puppet clips stack; stop('idle') fades one out, stop() all
+//       player.set({ head_turn: 0.5 });       // params blend the poses
+//       console.log(player.manifest());       // the params and clips, for the app's AI
+//     });
+//   </script>
+// aiaRuntime.open(svg, file) takes a .aia already read (its JSON parsed); aiaRuntime.createPlayer(svg, doc) a document.
+// load fetches the file, so the page is served over http(s), not opened from a file.
+${bundleRuntime()}`;
 }
 
 /**

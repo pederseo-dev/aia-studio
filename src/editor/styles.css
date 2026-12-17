@@ -13,7 +13,7 @@
   --error: #ff8a80;
   --canvas: #67635d;
   --left: 210px; /* Layers, and the tools above it (as v1) */
-  --right: 300px; /* Inspector and Document JSON (as v1) */
+  --right: 300px; /* Clips, Poses, Parameters and the Inspector (as v1) */
   color-scheme: dark;
   font: 12px/1.4 system-ui, sans-serif;
 }
@@ -126,6 +126,9 @@ button.connect { align-self: center; margin: 0 0 6px 8px; display: inline-flex; 
 button.connect:hover { color: var(--text); }
 button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #7bd88f; }
 .connect-dialog { width: min(560px, 92vw); }
+.export-dialog { width: min(440px, 92vw); }
+.export-part { padding: 4px 0 8px; }
+.export-part.current h3.section { text-decoration: underline; text-underline-offset: 3px; }
 .connect-dialog > p { margin: 0 0 12px; }
 .connect-way { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
 .connect-way.active { border-color: var(--accent); }
@@ -134,7 +137,7 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 .connect-head { display: flex; align-items: center; gap: 8px; }
 .connect-head h3 { margin: 0; font-size: 13px; }
 .badge { background: var(--accent); color: var(--on-accent); border-radius: 4px; padding: 0 6px; font-size: 11px; }
-.connect-json { margin: 8px 0 0; max-height: 180px; overflow: auto; user-select: text; white-space: pre; }
+.connect-json { margin: 8px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; user-select: text; white-space: pre; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--soft); }
 .shortcuts td { padding: 3px 12px 3px 0; }
 
 /* ---------- Workspace ---------- */
@@ -216,17 +219,6 @@ button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #
 .menu kbd { color: var(--faint); font-size: 11px; }
 #canvas .artboard { stroke: #0005; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .empty-state { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--soft); }
-
-/* ---------- Document JSON ---------- */
-
-.json { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--soft); white-space: pre; }
-.json .line { display: inline-block; min-width: 100%; }
-.json .changed { animation: changed 1.8s ease-out; }
-@keyframes changed { from { background: color-mix(in srgb, var(--accent) 35%, transparent); } to { background: transparent; } }
-.j-key { color: #e8c48a; }
-.j-string { color: #a9d68f; }
-.j-number { color: #8fc7e8; }
-.j-literal { color: #e88aa0; }
 
 /* ---------- Tools ---------- */
 

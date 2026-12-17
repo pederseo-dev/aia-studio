@@ -11,7 +11,7 @@
 // sections: its Element (the part drawn with its own points: order, fill and stroke, square swatches) and its Shape
 // (the shapes Create Shape made on it: a dropdown, delete, and each one's fill and stroke with their own order, as
 // beans); a click on a shape on the canvas shows the element it belongs to with that shape picked. Stroke cap and
-// stroke join share one row. The last section is Export (exportSection.js), for what is selected.
+// stroke join share one row. In Design the last section is Export (exportSection.js), for what is selected.
 
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
@@ -566,7 +566,7 @@ export function renderInspector() {
   const single = objects.length === 1 && objects[0].type === 'path' && !state.editing ? objects[0] : null;
   const element = single ? elementOf(doc, single) : null;
   const related = element ? [element, ...shapesOf(doc, element).flatMap((sh) => [sh.fill, sh.stroke])] : [];
-  const key = JSON.stringify([state.active, targets, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
+  const key = JSON.stringify([state.active, state.mode, targets, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
   if (key === builtFrom) return;
   builtFrom = key;
   title.textContent = heading;
@@ -602,7 +602,8 @@ export function renderInspector() {
       if (only?.type === 'vector' && isTransformed(only)) parts.push(applyTransformRow(only));
     }
   }
-  // Clips and params are not drawn: nothing to export of them alone.
-  if (!objects.some((o) => o.type === 'clip' || o.type === 'param')) parts.push(exportSection());
+  // Export is here in Design (Animate and Puppet have it in the menu, where there is room); clips and params are not
+  // drawn: nothing to export of them alone.
+  if (state.mode === 'design' && !objects.some((o) => o.type === 'clip' || o.type === 'param')) parts.push(exportSection());
   panel.replaceChildren(...parts);
 }

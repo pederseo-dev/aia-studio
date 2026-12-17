@@ -301,7 +301,11 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   (0.1/1.6 s)); bounds takes --live with --at too.
 - The app's AI drives the character from its manifest (aia manifest puppet; player.manifest() in the runtime): the
   params with their range or options and poses, the puppet clips with their length, loop, fade, the params they key
-  and what else they animate (two clips that animate the same thing do not add up), and each one's description. Describe every param and puppet clip: that is how that AI chooses.
+  and what else they animate (two clips that animate the same thing do not add up), and each one's description.
+  Describe every param and puppet clip: that is how that AI chooses.
+- To put the character in an app: aia export puppet --format aia (puppet.aia: the document as it plays, its pictures
+  inside) and aia export puppet --format runtime (aia-runtime.js, which plays it in any web page with no
+  dependencies: aiaRuntime.load(svg, 'puppet.aia'), then play, stop, set and manifest; its top says how).
 
 What the store keeps right for you: renaming what a clip animates (an object, a point, a variant, a param) renames it
 in the clip; deleting it takes it out of the clip. Renaming a pose renames it in the stops; deleting it (or an option,

@@ -34,17 +34,21 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json [--scale n] [--background none] [--context] [--resolved] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime [--scale n] [--background none] [--context] [--resolved] [--out file]',
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
         'vector graphics. --background none leaves them clear instead of the document’s background. html: one page that\n' +
         'plays the whole document in any browser with nothing else (the same drawing code as the editor). json: the\n' +
         'objects as they are saved, with what is inside them (--resolved: shared points with their x, y).\n' +
+        'aia: the file an app loads to have the character live: the document as it plays, its pictures inside (no\n' +
+        'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
+        '(aiaRuntime.load(svg, "character.aia"), then play, stop, set and manifest; its top says how). Both are for\n' +
+        'the whole document, without ids.\n' +
         'With ids, only those objects (and what is inside them) are drawn, framed around them with room for their\n' +
         'strokes; --context draws everything in that frame instead. The editor’s Export section does the same.\n' +
         'From the CLI the file goes to --out, or to the temp folder (the path is printed); over MCP a png comes back\n' +
-        'as an image and the other formats as text.\n' +
+        'as an image and the other formats as text, or saved to the temp folder when big (the path is said).\n' +
         'Example: aia export face head eye_l eye_r --format png --scale 2 --background none',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -63,7 +67,13 @@ export function outputCommands(ctx) {
         });
         const { x, y, width, height } = file.box;
         const size = typeof file.data === 'string' ? file.data.length : file.data.byteLength;
-        const text = `${file.name}: ${Math.round(size / 102.4) / 10} KB, the region ${x},${y},${width},${height} of the artboard.`;
+        const kb = `${file.name}: ${Math.round(size / 102.4) / 10} KB`;
+        const text =
+          format === 'aia'
+            ? `${kb}, the whole document as an app plays it (aia manifest says what it can drive).`
+            : format === 'runtime'
+              ? `${kb}, the runtime that plays a .aia in a web page (how to use it is at its top).`
+              : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
         if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
         return { ok: true, text, file: { name: file.name, data: String(file.data) } };
       },

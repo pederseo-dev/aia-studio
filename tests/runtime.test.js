@@ -9,7 +9,8 @@ import { loadSchema } from '../server/schema.js';
 import { newDocument } from '../src/core/document.js';
 import { applyOps } from '../src/core/operations.js';
 import { ellipseVertices } from '../src/core/geometry.js';
-import { createPlayer } from '../src/runtime/player.js';
+import { createPlayer, openAia } from '../src/runtime/player.js';
+import { aiaFileOf, readAiaFile } from '../src/core/aiaFile.js';
 import { bundleRuntime } from '../server/bundle.js';
 
 const schema = loadSchema();
@@ -229,6 +230,29 @@ test('the runtime plays puppet clips live, stacked, frame by frame (decision 16)
   const clips = player.manifest().clips.map((c) => c.id);
   assert.deepEqual(clips.slice(-2), ['tint', 'dim']);
   assert.deepEqual(player.manifest().clips.find((c) => c.id === 'dim'), { id: 'dim', description: '', duration: 1, loop: 'once', fade: 0, params: [], animates: ['hand'] });
+});
+
+test('a .aia file plays in the runtime as its document does, from the module and the bundled script (decision 17)', async () => {
+  const doc = fixture('animated');
+  const file = JSON.parse(JSON.stringify(aiaFileOf({ ...doc, objects: doc.objects.map((o, i) => (i ? o : { ...o, locked: true })) }, { 'x.png': 'data:image/png;base64,AA==' })));
+  assert.equal(file.document.objects[0].locked, undefined, 'the editor’s lock is left out');
+  assert.deepEqual(readAiaFile(file).assets, { 'x.png': 'data:image/png;base64,AA==' });
+  const direct = new FakePage().createElementNS('', 'svg');
+  createPlayer(/** @type {any} */ (direct), doc).show({ clip: 'wave', t: 0.7 });
+  const opened = new FakePage().createElementNS('', 'svg');
+  openAia(/** @type {any} */ (opened), file).show({ clip: 'wave', t: 0.7 });
+  assert.deepEqual(opened.values(), direct.values());
+  // The bundled script loads it with fetch, as an app's page does.
+  const context = vm.createContext({ fetch: async (/** @type {string} */ url) => ({ ok: url === 'char.aia', status: 404, statusText: 'Not Found', json: async () => file }) });
+  vm.runInContext(bundleRuntime(), context);
+  const loaded = new FakePage().createElementNS('', 'svg');
+  (await context.aiaRuntime.load(loaded, 'char.aia')).show({ clip: 'wave', t: 0.7 });
+  assert.deepEqual(loaded.values(), direct.values());
+  await assert.rejects(context.aiaRuntime.load(loaded, 'gone.aia'), /Could not load gone\.aia: 404/);
+  // What is not a .aia, or is newer than the runtime, says so.
+  assert.throws(() => readAiaFile(doc), /not a \.aia file/);
+  assert.throws(() => readAiaFile({ ...file, version: 99 }), /version 99, newer than this runtime reads/);
+  assert.throws(() => readAiaFile({ format: 'aia', version: 1 }), /no document/);
 });
 
 test('the bundled runtime of exported pages runs on its own and draws the same', () => {

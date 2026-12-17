@@ -14,6 +14,9 @@
 //   player.manifest();                       // its params and puppet clips, for the app's AI (decision 16)
 //   player.update(changedDoc);
 //
+// A .aia file (decision 17: the document as it plays, its pictures inside) plays with
+//   const player = await loadAia(svg, 'character.aia');    // fetches it; openAia(svg, file) takes it already read
+//
 // The live layer is src/core/live.js, the same the editor's ▶ Live plays.
 //
 // Image layers find their files in `assets/<name>` next to the page, or in `options.assets` ({ "face.png": url }),
@@ -26,6 +29,7 @@ import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
 import { FRAME_MAX, advance, clear, createLive, momentOf, play, set, shownOf, stop } from '../core/live.js';
 import { manifestOf } from '../core/manifest.js';
+import { readAiaFile } from '../core/aiaFile.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -178,4 +182,23 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       if (frame === null) draw();
     },
   };
+}
+
+/**
+ * A player for a `.aia` file already read (its JSON parsed): its document, with its pictures.
+ * @param {SVGSVGElement} svg @param {unknown} file
+ */
+export function openAia(svg, file) {
+  const { document: doc, assets } = readAiaFile(file);
+  return createPlayer(svg, doc, { assets });
+}
+
+/**
+ * Fetches a `.aia` file and plays it on an <svg> element.
+ * @param {SVGSVGElement} svg @param {string} url
+ */
+export async function loadAia(svg, url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not load ${url}: ${response.status} ${response.statusText}`);
+  return openAia(svg, await response.json());
 }
