@@ -2,10 +2,10 @@
 // Documents: `--documents <folder>` or AIA_DOCUMENTS if given; otherwise the user's data folder when installed
 // (on Windows %APPDATA%\aia-studio\documents) and the repo's documents/ when run from source (`npm run app`).
 
-import { app, BrowserWindow, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveDocumentsFolder } from '../server/folder.js';
+import { moveV1Documents, resolveDocumentsFolder } from '../server/folder.js';
 import { startServer } from '../server/app.js';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -24,6 +24,12 @@ function log(message) {
 
 if (app.isPackaged) process.env.AIA_DOCUMENTS ||= path.join(userData, 'documents');
 const documents = resolveDocumentsFolder();
+
+// v1 used the same folder in a format this version cannot read: its documents move to documents-v1 next to it
+// (decision 18). Once they are moved there is nothing left to move, so the notice shows only once.
+const v1Folder = path.join(path.dirname(documents), 'documents-v1');
+const movedV1 = app.isPackaged ? moveV1Documents(documents, v1Folder) : [];
+if (movedV1.length) log(`Moved ${movedV1.length} v1 document(s) to ${v1Folder}: ${movedV1.join(', ')}`);
 
 // The editor keeps per-site things (open tabs, folded panels) in localStorage, so the address must not change from
 // one launch to the next: the port that worked last time is tried first.
@@ -101,6 +107,17 @@ const server = await start();
 let window;
 app.whenReady().then(() => {
   window = createWindow(server.url);
+  if (movedV1.length) {
+    const shown = window;
+    shown.once('ready-to-show', () => {
+      dialog.showMessageBox(shown, {
+        type: 'info',
+        title: 'aia-studio',
+        message: 'Documents from the previous version were moved',
+        detail: `This version cannot open documents made with aia-studio v1, so ${movedV1.length} of them were moved, unchanged, to:\n${v1Folder}`,
+      });
+    });
+  }
 });
 
 app.on('second-instance', () => {

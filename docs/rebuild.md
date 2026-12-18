@@ -1326,6 +1326,16 @@ The choices of part 8, debated with the user before building. Decided:
 
      Then the reviews, and the first GitHub release.
 
+**Step 1, the v1 documents (2026-12-18):**
+- `moveV1Documents(documents, target)` in `server/folder.js` moves each document folder whose `document.json` has
+  `format` and no `aia` field, whole (history and assets too), to `documents-v1`. A name already taken there gets
+  `_2`, `_3`…
+  - It moves nothing else: a current document, a broken file, a folder without `document.json`.
+  - A folder that cannot be read or moved stays where it is.
+- `electron/main.js` calls it on start, only when packaged. It logs what moved to `main.log` and shows a message box
+  once the window is ready. With nothing left to move after the first start, the message shows once.
+- Tests in `tests/folder.test.js`. Tried in the packaged app in step 4 (from source it does not run).
+
 ## Open topics
 
 1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).
