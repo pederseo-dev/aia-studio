@@ -9,12 +9,12 @@ previews.
 **The human comes second, but has the last word.** Everything the AI makes opens in a visual editor where a person
 sees it live and can change all of it by hand.
 
-> **Status: rebuild in progress.** This branch rebuilds aia-studio from scratch, in parts. Here so far: the desktop
+> **Status: rebuild in progress.** aia-studio is being rebuilt from scratch, in parts. Here so far: the desktop
 > app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
 > groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
 > live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, the
 > `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). The decisions and open topics are in
-> [docs/rebuild.md](docs/rebuild.md). The previous version stays on `main` until this one replaces it.
+> [docs/rebuild.md](docs/rebuild.md). The previous version stays in the tag `v1-final`.
 
 ## Why HTML, CSS, JS and SVG
 

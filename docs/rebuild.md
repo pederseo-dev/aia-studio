@@ -1,7 +1,8 @@
 # Rebuild
 
-> Status: **in progress** (started 2026-11-16). The decisions below are agreed with the user and built on the
-> `rebuild` branch; the open topics are listed below. `main` keeps the v1 app until `rebuild` replaces it.
+> Status: **in progress** (started 2026-11-16). The decisions below are agreed with the user; the open topics are
+> listed below. The rebuild was made on the `rebuild` branch, which replaced `main` on 2026-12-18 (decision 18); v1
+> stays in the tag `v1-final`. Work goes on `main`.
 
 ## Why
 
@@ -1282,6 +1283,49 @@ Left as they are, for later:
 - `ffmpeg-static` downloads the binary for the system where `npm install` runs. Each installer is built on its own
   system (part 8).
 
+### 18. Release: Windows first, no signing, a notice for updates; `rebuild` becomes `main` (2026-12-18)
+
+The choices of part 8, debated with the user before building. Decided:
+
+- **Platforms:** Windows only for now. The config also gets a macOS target (a `.dmg`, built on a Mac, unsigned), so
+  that a Mac can make it later. It is not tried until then.
+  - It works on a Mac because `ffmpeg-static` fetches the binary of the system where `npm install` runs, and Connect AI
+    already knows Claude Desktop's config path on macOS.
+  - iOS (iPhone, iPad) is out: Electron makes desktop apps only.
+- **Signing:** none for now. Windows SmartScreen warns on the first run ("More info → Run anyway"), and the README
+  says so.
+  - Later options: an OV certificate, Azure Trusted Signing or SignPath.
+- **Installer:** stays one-click and per user. The FFmpeg (GPL) notice goes in an About / Licenses entry of the ☰
+  menu, together with the app's version.
+- **Updates:** a notice only. On start the app asks GitHub for its latest release. If there is a newer version, a
+  notice offers a link to download the installer, and the user installs it by hand. Nothing downloads or installs by
+  itself. No `electron-updater`, and the unused `app-update.yml` goes.
+  - It needs the repo to be public. If it is not, or there is no network, the app says nothing.
+- **The `aia` CLI on the PATH:** no. AIs use the MCP, which Connect AI sets up. The CLI stays for development, from
+  the repo.
+- **Documents of v1:** v1 installed with the same app id and used the same folder (`%APPDATA%\aia-studio\documents`),
+  so a v1 user upgrading would see documents this version cannot read. When the installed app starts, it moves each
+  v1 document (a `document.json` with `format` and no `aia` field) to a `documents-v1` folder next to it. It logs
+  that in `main.log` and tells the user once. Nothing is deleted.
+- **Version and branch:** the first release is **0.8.0**; 1.0.0 waits until the installed app is tried. `rebuild`
+  replaces `main` now. It is merged with `-s ours`, so `main` moves forward to `rebuild` without a force push, and
+  v1's history stays reachable. The tag `v1-final` was already there. From here on, work goes on `main`.
+  - Releases go on GitHub Releases, with the installer built by `npm run dist:win`.
+- **What part 8 brings, in steps:**
+  1. **The v1 documents** move to `documents-v1` on start, with tests.
+  2. **About / Licenses and the update notice:** the ☰ entry shows the version, the licenses and the FFmpeg note; the
+     update check runs on start.
+  3. **The build config:** version 0.8.0, the mac target, `app-update.yml` gone, and a README "Install" section
+     (the SmartScreen warning, where the documents live).
+  4. **Closing:** build the installer and try the packaged app by hand:
+     - install it;
+     - Connect AI with Claude Desktop: the entry points at the exe, the tools are seen, the MCP dot turns on;
+     - render, `.aia` and mp4 from the packaged MCP;
+     - the "Other AI" JSON;
+     - reinstall over it, then uninstall: the documents stay.
+
+     Then the reviews, and the first GitHub release.
+
 ## Open topics
 
 1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).
@@ -1294,6 +1338,34 @@ Left as they are, for later:
 5. **Editor structure.**
 6. ~~**Runtime and export as a contract**~~: decided in decision 17 (`.aia` as one JSON, video with ffmpeg; Lottie
    later).
+7. **An AI-ready character: what comes with the `.aia` and what each app has to write** (to debate after the
+   release; it does not block part 8). It came from a trial on 2026-12-18. A mascot, Pip, was built with `aia`
+   commands only: 6 mouth shapes as a `viseme` enum, plus `mood`, a `look` pad, `head_turn`, and the `idle`, `blink`,
+   `wave` and `talk` clips. It was exported as `.aia` and driven from a Claude artifact that asks Claude with the
+   viewer's session and speaks with TTS.
+   - **What worked:** the contract holds. Claude read the manifest and drove Pip with no code written for Pip. The
+     files are light: the `.aia` is 22 KB and the runtime 229 KB.
+   - **The cost:** drawing by commands was the heavy part. It took a batch of 58 operations and about a dozen fixes
+     and renders, and the result looks geometric. Each `mood` pose touches brows, lids, smile and cheeks.
+   - **What the page had to add:** about 200 lines, almost none specific to Pip:
+     - a blink timer;
+     - gliding params, because `set()` jumps;
+     - lip sync from the text (letters to visemes at a pace in letters per second);
+     - the prompt built from the manifest;
+     - the list of clips that belong to the page (`idle`, `blink`, `talk`) and not to the AI.
+   - **The gap with decision 17:** being "AI-ready" rests on conventions aia-studio does not know: that `viseme`
+     is the mouth, that `idle` is the base loop, that `blink` fires by itself. Every app would write the same glue
+     again. The manifest does not say what a param means (`mood: 0–1` does not say that 0 is sad), and the editor
+     does not tell a maker what a character still lacks.
+   - **Candidates to debate:**
+     - `auto` clips that the runtime fires by itself (already "later" in decision 17);
+     - `set()` with a duration and easing;
+     - a role and a description per param in the manifest (`role: "viseme"`, "0 sad, 1 happy");
+     - `player.speak(text)` in the runtime, mapping text to visemes;
+     - a check in the editor and in `aia` ("ready for AI: missing X");
+     - better drawing by commands, or a guide recipe for characters (topic 4).
+   - **The trial's files** are outside the repo: the page, `pip.aia` and `build-pip.mjs`, published as the private
+     artifact "Habla con el personaje". The document is `documents/prueba_pip`.
 
 ## Build plan
 
@@ -1312,7 +1384,7 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; closed 2026-12-03; the live layer: decision 16, closed 2026-12-16) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
 | 7 ✅ | **Runtime and export**: `.aia` + the JS runtime for apps, and video (decision 17, in 3 steps; closed 2026-12-18). The live layer and the manifest are done: decision 16. Later: Lottie, `auto` clips and gestures (v1's decision-animacion §9) | rewrite: the export | topic 6 (decided: decision 17) |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
-| End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
+| End ✅ | `rebuild` replaces `main`; the old code stays in the tag `v1-final` (done 2026-12-18, before part 8: decision 18) | — | — |
 
 Not brought over: the `painted` type and the coexisting drawing models, the 46 KB guide (replaced by
 `aia guide <topic>`), the 20 MCP tools (replaced by `aia(command)` + `render`), the `.claude/agents/` written for
