@@ -7,6 +7,7 @@ import { loadSchema } from '../server/schema.js';
 import { createStore } from '../server/store.js';
 import { compactJson, createAia, tokenize } from '../server/aia.js';
 import { classifyChange } from '../server/events.js';
+import { filmScene, videoPlan } from '../server/video.js';
 import { guide } from '../src/core/guide.js';
 
 const schema = loadSchema();
@@ -370,7 +371,7 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match(String((await aia.run('export face box --format svg --context')).file?.data), /data-id="far"/);
   const whole = await aia.run('export face --format svg');
   assert.match(String(whole.file?.data), /viewBox="0 0 400 300"/);
-  assert.match(String((await aia.run('export face --format html')).file?.data), /aiaRuntime\.createPlayer/);
+  assert.match(String((await aia.run('export face --format html')).file?.data), /aiaRuntime\.open\(/);
   assert.match((await aia.run('export face box --format html')).text, /whole document/);
   const runtime = await aia.run('export face --format runtime');
   assert.equal(runtime.file?.name, 'aia-runtime.js');
@@ -413,6 +414,34 @@ test('aia export: a scene as mp4, webm or gif, made by ffmpeg from the same fram
   assert.match((await aia.run('export clip --format mp4 --clip slide --background none')).text, /An mp4 has no clear background/);
   assert.match((await aia.run('export clip box --format gif --clip slide')).text, /films a whole scene/);
   assert.match((await aia.run('export clip --format gif --clip slide --fps 90')).text, /fps is a whole number from 1 to 60/);
+  assert.match((await aia.run('export clip --format gif --clip slide --scale 0.001')).text, /under 2 px/);
+  // Each format takes only its own flags: the rest is refused, not ignored.
+  assert.match((await aia.run('export clip --format png --clip slide --at 1')).text, /--clip does nothing for png; png takes --scale, --background, --context/);
+  assert.match((await aia.run('export clip --format png --at 1')).text, /--at does nothing for png \(a moment of a clip as an image: aia render/);
+  assert.match((await aia.run('export clip --format mp4 --clip slide --context')).text, /--context does nothing for mp4/);
+  assert.match((await aia.run('export clip --format runtime --clip slide')).text, /runtime takes no other flags/);
+  // The web page plays a scene over and over, from its .aia.
+  const page = String((await aia.run('export clip --format html --clip other')).file?.data);
+  assert.match(page, /"format":"aia"/);
+  // other plays once (1 s): it starts again a second after its end.
+  assert.match(page, /player\.play\("other"\);\nsetInterval\(\(\) => player\.play\("other"\), 2000\);/);
+  assert.match((await aia.run('export clip --format html --clip wave')).text, /--clip for html names a scene it plays \(scenes: slide, other\)/);
+});
+
+test('a video is as big as its frames are drawn, whatever the rounding (part 7 closing)', async () => {
+  // 800 × 605 at 1.3: 1040 wide, and 786.5 rounds one way here and another in resvg; the frames' own size is used.
+  await ok('new "Tall" --width 800 --height 605');
+  await ok('rect tall ink box --box 10,10,40,40');
+  await ok('key tall slide --at 0 ink.x=0');
+  await ok('key tall slide --at 0.4 ink.x=300');
+  const doc = (await store.get('tall', 'ai')).document;
+  const plan = videoPlan(doc, { format: 'gif', fps: 5, scale: 1.3 });
+  assert.ok(!('problem' in plan));
+  const video = await filmScene(doc, {}, plan);
+  assert.equal(video.frames, 6, '1 s at 5 fps, ending on its last moment');
+  assert.equal(video.width, 1040);
+  assert.ok(Math.abs(video.height - 787) <= 1, String(video.height));
+  assert.equal(video.data.readUInt16LE(8), video.height, 'the gif says the same height');
 });
 
 test('small fixes from the "after" test: rename, copy --id, ids shared by layers and parts, reorder answers', async () => {

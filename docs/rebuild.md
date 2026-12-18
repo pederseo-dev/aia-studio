@@ -1149,7 +1149,7 @@ Open topics 1 and 6, debated with the user to unblock part 7. Decided:
     bundles it.
 - **Video:** mp4, webm and gif with ffmpeg inside the app (an npm package with its binary), so the editor and
   `aia export` make the same file (editor ↔ AI parity). The app grows by about 70 MB; accepted. A scene is sampled
-  at the document's fps through the same evaluator and drawn with the same renderer as `aia render`.
+  at a frame rate the export says (30 fps, a gif 15; the document keeps none) through the same evaluator and drawn with the same renderer as `aia render`.
   - To check when it is built: the ffmpeg binary's license (the usual builds are GPL), so the installer carries what
     it requires.
 - **Later, not in this part:** Lottie (bones and blended poses baked frame by frame: a lot of work for little next to
@@ -1229,6 +1229,59 @@ Open topics 1 and 6, debated with the user to unblock part 7. Decided:
   - Before filming, it says the length, frames and size; then Export. The HTML page stays under it.
 - The Animate tab's title and the clip help no longer promise Lottie or SVG: scenes go out as video (Lottie is later).
 
+**Step 3, closing part 7 (2026-12-18):** the three reviews ran (architecture, auditor, and an AI test,
+[docs/ai-tests/2026-12-18-export.md](ai-tests/2026-12-18-export.md): a face with a param and two described puppet
+clips, its `.aia`, the runtime and a page driven only by `player.manifest()`, an mp4 and a gif, all by command).
+Fixed:
+- **Filming could take the whole process down** (the CLI, the MCP server, the editor's server). A frame that failed
+  to draw (a scale that makes it 0 px) left ffmpeg's end unheard, and Node ends on that. Now:
+  - its end is always heard;
+  - a full pipe waits for room or for ffmpeg's end, whichever comes first;
+  - ffmpeg is stopped if it still runs;
+  - a video under 2 px is refused.
+- **The frames' size is the drawn one.** resvg rounds a height ending in .5 its own way, so at 1.3× of 800 × 605 each
+  frame came one row short and the video slid. The size ffmpeg is told is now the first frame's; a frame of another
+  size is an error.
+- **One source for what a scene is as a video:** `src/core/film.js` holds `scenesOf`, `artboardOf`, `frameTimes`,
+  `filmSize` and `DEFAULT_FPS`. The server (`videoPlan`) and the editor's Export use it, so the frames and size said
+  before filming are the file's. The editor's state and timeline list scenes with it too.
+  - A pingpong scene is filmed there and back (2 × its length, without its start again).
+  - A gif loops forever, as gifs do; a scene that plays once ends each round on its last frame.
+- **A gif is 15 fps from the editor too:** the editor keeps a frame rate for each format, starting at the same
+  defaults as `aia export`.
+- **The Export dialog follows the document:** Animate's part (scenes, length, frames) refreshes a moment after a
+  change, as the previews do, but not while filming. The scene picked is kept for next time (`lastScene`). A preview
+  no longer on screen lets go of its image URL. Kept choices are checked one by one (a value that is not offered is
+  the default).
+- **`aia export` refuses flags its format does not take** instead of ignoring them (`--clip` on a png, `--param` on
+  an mp4). `--at`, `--times`, `--param` point to `aia render … --clip c --at t --out file.png` for a still moment.
+  The editor sends each format only its own options.
+  - The CLI's `--out` refuses a name whose extension is not the file's (a gif named `.mp4`).
+- **The html page plays a scene:** it said it played the document but showed the setup still.
+  - It carries the `.aia` (`aiaRuntime.open`), not the raw document.
+  - It plays the scene `--clip` names (or the first) over and over; one that plays once starts again a second after
+    its end.
+  - Its player is `window.player`, for the rest.
+- **The runtime's `set` (and `show`'s params) refuse what they cannot set**, as `play` does:
+  - a name that is not a param;
+  - a number for an enum, or anything but one of its options;
+  - text for a fader;
+  - anything but `{ x, y }` for a pad.
+
+  A number out of range is still kept in it (`setError` in `src/core/live.js`).
+- **`readAiaFile`** tells an invalid version (0, -1, 1.5, "1") from a newer one.
+- **README** brought up to date (what is built, the editor, the FFmpeg license note).
+
+Left as they are, for later:
+- The schema could mark editor-only properties instead of `EDITOR_ONLY` in `aiaFile.js` (one property today).
+- The Design preview asks the server for an SVG a moment after each change. That gives the same pixels as the export,
+  at the cost of sending the pictures each time; drawing it in the browser would need `frameOf` in core.
+- The other `meta.width ?? 800` places move to `artboardOf` when they are touched.
+- The manifest lists params and puppet clips, not scenes (it is the live character's contract). A scene still plays
+  with `player.play`.
+- `ffmpeg-static` downloads the binary for the system where `npm install` runs. Each installer is built on its own
+  system (part 8).
+
 ## Open topics
 
 1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).
@@ -1257,7 +1310,7 @@ not start while the open topics it depends on are undecided. «From v1» names t
 | 4 | **Drawing**: one drawing model (paths with named, shared and followed points: decisions 6 and 8, no mesh), Create Shape for regions (shapes with holes), the stroke of stretches | the idea of v1's `regions` (painting between lines); written new on `core/points`, `core/weld`; editor drawing tools | topic 2 (its drawing part) |
 | 5 ✅ | **Skeleton and binding** (closed 2026-12-01: two AI tests, the core and editor audits, the architecture review; still by `aia ops`: open lines) | rewrite: `core/skeleton`, `bindPoints`; `editor/bones` | topic 2 |
 | 6 ✅ | **Animation**: poses and clips, params and drivers, the timeline (decision 14, in 5 steps; closed 2026-12-03; the live layer: decision 16, closed 2026-12-16) | rewrite: `core/animation`, `blend`, `poseValues`; `editor/timeline`, `poses`, `parameters` | topic 2 (decided) |
-| 7 | **Runtime and export**: `.aia` + the JS runtime for apps, and video (decision 17, in 3 steps). The live layer and the manifest are done: decision 16. Later: Lottie, `auto` clips and gestures (v1's decision-animacion §9) | rewrite: the export | decided (decision 17) |
+| 7 ✅ | **Runtime and export**: `.aia` + the JS runtime for apps, and video (decision 17, in 3 steps; closed 2026-12-18). The live layer and the manifest are done: decision 16. Later: Lottie, `auto` clips and gestures (v1's decision-animacion §9) | rewrite: the export | topic 6 (decided: decision 17) |
 | 8 | **Connect your AI and release**: Claude Desktop setup, installer, signing (Connect AI is done: decision 11, `server/connect.js`, `editor/connectAi.js`; still to check in the packaged app, where the MCP server runs from inside `app.asar`) | keep: `server/aiClients`, `mcpStatus`, `aiRoutes`; `editor/connectAi` | — |
 | End | `rebuild` replaces `main`; the old code stays in the tag `v1-final` | — | — |
 

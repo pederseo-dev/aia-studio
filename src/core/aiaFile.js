@@ -39,7 +39,8 @@ export function aiaFileOf(doc, assets) {
 export function readAiaFile(value) {
   const file = /** @type {Partial<AiaFile> | null} */ (value && typeof value === 'object' ? value : null);
   if (!file || file.format !== 'aia') throw new Error('This is not a .aia file (it has no "format": "aia")');
-  if (typeof file.version !== 'number' || file.version > AIA_VERSION) {
+  if (!Number.isInteger(file.version) || /** @type {number} */ (file.version) < 1) throw new Error('This .aia file has no valid version (a whole number from 1)');
+  if (/** @type {number} */ (file.version) > AIA_VERSION) {
     throw new Error(`This .aia file is version ${file.version}, newer than this runtime reads (${AIA_VERSION}): use a newer runtime`);
   }
   const doc = file.document;

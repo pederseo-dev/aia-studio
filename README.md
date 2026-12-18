@@ -10,10 +10,10 @@ previews.
 sees it live and can change all of it by hand.
 
 > **Status: rebuild in progress.** This branch rebuilds aia-studio from scratch, in parts. Here so far: the desktop
-> app shell and local server; Design mode (vector layers with paths, named and shared points, followed curves, point
-> groups, layer transforms, the Pen, Rectangle and Ellipse, point editing, a live Document JSON panel); the `aia`
-> command language with its CLI and a thin MCP; rendered previews; and a minimal runtime that exported pages carry.
-> Animation, bones and the final export format are still to come. The decisions and open topics are in
+> app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
+> groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
+> live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, the
+> `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). The decisions and open topics are in
 > [docs/rebuild.md](docs/rebuild.md). The previous version stays on `main` until this one replaces it.
 
 ## Why HTML, CSS, JS and SVG
@@ -71,12 +71,16 @@ choose another one.
 | `src/runtime/` | The runtime: plays a document in any web page, with no dependencies (the export carries it). |
 | `bin/`, `mcp/` | The `aia` CLI and the thin MCP server, both over the interpreter in `server/aia.js`. |
 | `server/` | The local server on `127.0.0.1` (and the same API inside Vite in development), the documents on disk with their history, the documents folder. |
-| `src/editor/` | The visual editor (plain JS, built with Vite): Design mode with Layers, the canvas tools, the Inspector and the Document JSON panel. |
+| `src/editor/` | The visual editor (plain JS, built with Vite): Design, Animate and Puppet modes with Layers, the canvas tools, the timeline, the Inspector and Export. |
 | `tests/` | Tests (`node --test`). |
 | `docs/` | [rebuild.md](docs/rebuild.md) and, in [docs/v1/](docs/v1/), the records and design docs of the previous version. |
 
-Planned, once their design is decided: animation (poses, clips, parameters), bones and binding, the `.aia`
-format and the other exports (video, Lottie), and `aia open` to open the editor from the AI's side.
+Planned, once their design is decided: Lottie, clips that play by themselves (a blink now and then) and gestures,
+and `aia open` to open the editor from the AI's side.
+
+Video is made by [FFmpeg](https://ffmpeg.org/), included through the `ffmpeg-static` package and run as its own
+program. That FFmpeg build is licensed under the GPL v3: its license and where its source is go with it
+(`ffmpeg.exe.LICENSE` and `ffmpeg.exe.README` in the package).
 
 ## Credits
 

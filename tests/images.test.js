@@ -141,7 +141,7 @@ test('aia image adds a reference to trace, and render and export carry the pictu
   assert.deepEqual(at(2, 2), [255, 255, 255]);
 
   const html = await aia.run('export trace --format html');
-  assert.match(String(html.file?.data), /<script type="application\/json" id="aia-assets">\{"robot_front.png":"data:image\/png;base64,/);
+  assert.match(String(html.file?.data), /<script type="application\/json" id="aia-file">\{"format":"aia"[^<]*"assets":\{"robot_front.png":"data:image\/png;base64,/);
   const svg = await aia.run('export trace --format svg');
   assert.match(String(svg.file?.data), /<image href="data:image\/png;base64,/);
   // The .aia an app loads carries the picture too, and leaves the editor's lock out (decision 17).

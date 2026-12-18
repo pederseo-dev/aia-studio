@@ -6,6 +6,7 @@ import { findObject, idFromName } from '../core/document.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
 import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
+import { scenesOf } from '../core/film.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
 import { advance as advanceLive, createLive, momentOf as liveMoment, play as playLive, shownOf, stop as stopLive } from '../core/live.js';
@@ -191,7 +192,7 @@ export function open(id) {
 }
 
 /** The first scene of the active document. */
-const firstScene = () => state.document?.objects.find((o) => o.type === 'clip' && isScene(o))?.id ?? null;
+const firstScene = () => (state.document ? scenesOf(state.document)[0]?.id ?? null : null);
 
 /** Whether a clip belongs to a mode: scenes to Animate, puppet clips to Puppet. @param {string | null} id @param {Mode} mode */
 function clipOfMode(id, mode) {

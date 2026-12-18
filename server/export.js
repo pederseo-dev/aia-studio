@@ -19,6 +19,7 @@ import { svgToPng } from './png.js';
 import { bundleRuntime } from './bundle.js';
 import { StoreError } from './store.js';
 import { VIDEO_FORMATS, filmScene, videoPlan } from './video.js';
+import { artboardOf, scenesOf } from '../src/core/film.js';
 
 /**
  * @typedef {import('../src/core/document.js').Doc} Doc
@@ -62,7 +63,7 @@ function frameOf(doc, ids) {
 export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps }) {
   if (!EXPORT_FORMATS.includes(format)) throw refuse(`The format is one of: ${EXPORT_FORMATS.join(', ')}`);
   for (const n of ids) if (!findObject(document, n)) throw refuse(`${id} has no object "${n}"`);
-  const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
+  const artboard = { x: 0, y: 0, ...artboardOf(document) };
   const stem = ids.length ? `${id}-${ids.slice(0, 3).join('-')}${ids.length > 3 ? '-etc' : ''}` : id;
   if (format === 'json') {
     const source = resolved ? resolveDoc(document) : document;
@@ -73,17 +74,19 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   if (format === 'mp4' || format === 'webm' || format === 'gif') {
     if (ids.length) throw refuse(`${format} films a whole scene: export it without ids (--clip says which scene)`);
     const plan = videoPlan(document, { format, clip, fps, scale, background });
-    if (plan.problem !== undefined) throw refuse(plan.problem);
-    const video = await filmScene(document, await store.assetUrls(id, document), { format, clip: plan.id, fps: plan.fps, scale, background });
+    if ('problem' in plan) throw refuse(plan.problem);
+    const video = await filmScene(document, await store.assetUrls(id, document), plan);
     const mime = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif' }[format];
-    return { name: `${id}-${plan.id}.${format}`, mime, data: video.data, box: artboard, video };
+    return { name: `${id}-${plan.scene}.${format}`, mime, data: video.data, box: artboard, video };
   }
   if (format === 'runtime') return { name: 'aia-runtime.js', mime: 'text/javascript', data: runtimeScript(), box: artboard };
   const assets = await store.assetUrls(id, document);
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
   if (format === 'html') {
     if (ids.length) throw refuse('html plays the whole document: export it without ids');
-    return { name: `${id}.html`, mime: 'text/html', data: htmlPage(document, assets), box: artboard };
+    const scenes = scenesOf(document).map((o) => o.id);
+    if (clip !== undefined && !scenes.includes(clip)) throw refuse(`--clip for html names a scene it plays (scenes: ${scenes.join(', ') || 'none'})`);
+    return { name: `${id}.html`, mime: 'text/html', data: htmlPage(document, assets, clip ?? scenes[0]), box: artboard };
   }
   const region = ids.length ? frameOf(document, ids) : artboard;
   const drawn = background ? document : { ...document, meta: { ...document.meta, background: null } };
@@ -113,14 +116,18 @@ ${bundleRuntime()}`;
 }
 
 /**
- * A web page that plays a document with the runtime, with nothing else to load (its pictures go inside).
- * @param {Doc} doc @param {Record<string, string>} assets data URLs by name
+ * A web page that plays a document with the runtime, with nothing else to load: its .aia goes inside. It plays a
+ * scene over and over (a scene that plays once starts again a second after its end); with no scene, it shows the
+ * setup, and the page's player (window.player) plays what is asked.
+ * @param {Doc} doc @param {Record<string, string>} assets data URLs by name @param {string | undefined} scene
  */
-function htmlPage(doc, assets) {
+function htmlPage(doc, assets, scene) {
   /** @param {string} text */
   const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const json = JSON.stringify(doc).replace(/</g, '\\u003c');
-  const assetJson = JSON.stringify(assets).replace(/</g, '\\u003c');
+  const file = JSON.stringify(aiaFileOf(doc, assets)).replace(/</g, '\\u003c');
+  const clip = scene ? findObject(doc, scene) : undefined;
+  const again = clip && (clip.loop ?? 'once') === 'once' ? (Number(clip.duration ?? 1) + 1) * 1000 : 0;
+  const name = JSON.stringify(scene ?? '').replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -131,13 +138,12 @@ function htmlPage(doc, assets) {
 </head>
 <body>
 <svg id="aia" xmlns="http://www.w3.org/2000/svg"></svg>
-<script type="application/json" id="aia-document">${json}</script>
-<script type="application/json" id="aia-assets">${assetJson}</script>
+<script type="application/json" id="aia-file">${file}</script>
 <script>
 ${bundleRuntime()}</script>
 <script>
-const read = (id) => JSON.parse(document.getElementById(id).textContent);
-aiaRuntime.createPlayer(document.getElementById('aia'), read('aia-document'), { assets: read('aia-assets') });
+window.player = aiaRuntime.open(document.getElementById('aia'), JSON.parse(document.getElementById('aia-file').textContent));
+${scene ? `player.play(${name});${again ? `\nsetInterval(() => player.play(${name}), ${again});` : ''}` : ''}
 </script>
 </body>
 </html>

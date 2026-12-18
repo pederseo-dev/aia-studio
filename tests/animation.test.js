@@ -18,6 +18,7 @@ import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
 import { easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries, withStop, withoutDrivers } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
 import { manifestOf } from '../src/core/manifest.js';
+import { filmSize, frameTimes, scenesOf } from '../src/core/film.js';
 import { apply } from '../src/core/geometry.js';
 import { namePoint } from '../src/core/weld.js';
 
@@ -755,4 +756,16 @@ test('the manifest: the params and puppet clips an app’s AI drives, from aia a
   await ok(`key ${id} blink --at 0.1 hand.visible=false --puppet`);
   await ok(`clip ${id} blink --duration 0.1 --fade 0.5 --description "blinks"`);
   assert.equal(manifestOf((await store.get(id, 'user')).document).clips[1].fade, 0.05);
+});
+
+test('a scene’s frames as a video: once ends on its last moment, a loop goes once round, a pingpong there and back', () => {
+  const at = (/** @type {Record<string, unknown>} */ props) => frameTimes(/** @type {any} */ ({ id: 's', type: 'clip', parent: null, duration: 1, ...props }), 4);
+  assert.deepEqual(at({}), [0, 0.25, 0.5, 0.75, 1]);
+  assert.deepEqual(at({ loop: 'loop' }), [0, 0.25, 0.5, 0.75]);
+  assert.deepEqual(at({ loop: 'pingpong' }), [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75]);
+  // Played by the evaluator, a pingpong's second half comes back: 1.25 is 0.75 again.
+  assert.equal(localTime(/** @type {any} */ ({ duration: 1, loop: 'pingpong' }), 1.25), 0.75);
+  const doc = /** @type {any} */ ({ meta: { width: 800, height: 605 }, objects: [{ id: 'a', type: 'clip' }, { id: 'p', type: 'clip', usage: 'puppet' }] });
+  assert.deepEqual(scenesOf(doc).map((o) => o.id), ['a']);
+  assert.deepEqual(filmSize(doc, 0.5), { width: 400, height: 303 });
 });

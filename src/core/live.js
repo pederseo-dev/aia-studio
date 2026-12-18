@@ -11,7 +11,7 @@
 //   advance(live, doc, 0.016); evaluate(doc, momentOf(live));
 
 import { findObject } from './document.js';
-import { eased, isPose, isScene, localTime } from './pose.js';
+import { eased, isPose, isScene, localTime, optionsOf, rangeOf } from './pose.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -105,6 +105,28 @@ export function set(live, values) {
     else next[id] = v;
   }
   live.params = next;
+}
+
+/**
+ * Why values cannot be set, or null: a name that is not a param, or a value of the wrong kind (a number for a fader,
+ * one of its options for an enum, { x, y } for a pad). A number out of its range is fine: it is kept in it. Undefined
+ * puts a param back to its rest.
+ * @param {Doc} doc @param {Record<string, unknown>} values
+ */
+export function setError(doc, values) {
+  if (values === null || typeof values !== 'object') return 'set takes params and values: set({ head_turn: 0.5 })';
+  for (const [id, v] of Object.entries(values)) {
+    const param = findObject(doc, id);
+    if (param?.type !== 'param') return `there is no param "${id}"`;
+    if (v === undefined) continue;
+    if (param.kind === 'enum') {
+      if (typeof v !== 'string' || !optionsOf(param).includes(v)) return `${id} is one of ${optionsOf(param).join(', ')}`;
+    } else if (param.kind === 'pad') {
+      const p = /** @type {{ x?: unknown, y?: unknown }} */ (v);
+      if (typeof v !== 'object' || v === null || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return `${id} is a pad: set it to { x, y }, each from -1 to 1`;
+    } else if (typeof v !== 'number' || !Number.isFinite(v)) return `${id} takes a number from ${rangeOf(param).join(' to ')}`;
+  }
+  return null;
 }
 
 /**

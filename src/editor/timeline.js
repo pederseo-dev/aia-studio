@@ -12,6 +12,7 @@
 
 import { findObject } from '../core/document.js';
 import { ANIMATABLE, EASES, easeError, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
+import { scenesOf } from '../core/film.js';
 import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { FADE } from '../core/live.js';
 import { icon } from './icons.js';
@@ -342,7 +343,7 @@ function tabs(doc, clip) {
   const row = el('div', 'tl-tabs');
   row.setAttribute('role', 'tablist');
   const animate = state.mode === 'animate';
-  const list = animate ? doc.objects.filter((o) => o.type === 'clip' && isScene(o)) : clip ? [clip] : [];
+  const list = animate ? scenesOf(doc) : clip ? [clip] : [];
   for (const c of list) {
     const active = c.id === clip?.id;
     const tab = el('div', `tab${active ? ' active' : ''}`);

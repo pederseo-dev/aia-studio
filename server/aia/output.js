@@ -28,6 +28,18 @@ import { AiaError, boxLine, ok, short } from './common.js';
  */
 
 const RENDER_MAX = 2000;
+/** The flags each export format takes (besides --format and --out); another one is refused, not ignored. */
+const EXPORT_FLAGS = /** @type {Record<import('../export.js').ExportFormat, string[]>} */ ({
+  png: ['scale', 'background', 'context'],
+  svg: ['background', 'context'],
+  html: ['clip'],
+  json: ['resolved'],
+  aia: [],
+  runtime: [],
+  mp4: ['clip', 'fps', 'scale', 'background'],
+  webm: ['clip', 'fps', 'scale', 'background'],
+  gif: ['clip', 'fps', 'scale', 'background'],
+});
 
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function outputCommands(ctx) {
@@ -39,7 +51,8 @@ export function outputCommands(ctx) {
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
         'vector graphics. --background none leaves them clear instead of the document’s background. html: one page that\n' +
-        'plays the whole document in any browser with nothing else (the same drawing code as the editor). json: the\n' +
+        'plays a scene over and over in any browser with nothing else (--clip, or the first scene; none: the setup, still;\n' +
+        'its window.player plays what is asked), with the same drawing code as the editor. json: the\n' +
         'objects as they are saved, with what is inside them (--resolved: shared points with their x, y).\n' +
         'aia: the file an app loads to have the character live: the document as it plays, its pictures inside (no\n' +
         'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
@@ -52,12 +65,19 @@ export function outputCommands(ctx) {
         'strokes; --context draws everything in that frame instead. The editor’s Export section does the same.\n' +
         'From the CLI the file goes to --out, or to the temp folder (the path is printed); over MCP a png comes back\n' +
         'as an image and the other formats as text, or saved to the temp folder when big (the path is said).\n' +
+        'Each format takes only its own flags; another is refused. A still moment of a clip or a pose as an image is\n' +
+        'aia render <doc> --clip <clip> --at t --out file.png.\n' +
         'Examples: aia export face head eye_l eye_r --format png --scale 2 --background none;\n' +
         'aia export demo --format mp4 --clip intro',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const format = args.flags.format ?? 'svg';
         if (typeof format !== 'string' || !EXPORT_FORMATS.includes(/** @type {any} */ (format))) throw new AiaError(`--format is one of: ${EXPORT_FORMATS.join(', ')}`);
+        for (const flag of Object.keys(args.flags)) {
+          if (flag === 'format' || flag === 'out' || EXPORT_FLAGS[/** @type {import('../export.js').ExportFormat} */ (format)].includes(flag)) continue;
+          const moment = ['at', 'times', 'param', 'live', 'turn'].includes(flag) ? ' (a moment of a clip as an image: aia render <doc> --clip <clip> --at t --out file.png)' : '';
+          throw new AiaError(`--${flag} does nothing for ${format}${moment}; ${format} takes ${EXPORT_FLAGS[/** @type {import('../export.js').ExportFormat} */ (format)].map((f) => `--${f}`).join(', ') || 'no other flags'}`);
+        }
         const background = args.flags.background;
         if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
         const { document } = await store.get(id, ORIGIN);

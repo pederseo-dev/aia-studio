@@ -253,6 +253,24 @@ test('a .aia file plays in the runtime as its document does, from the module and
   assert.throws(() => readAiaFile(doc), /not a \.aia file/);
   assert.throws(() => readAiaFile({ ...file, version: 99 }), /version 99, newer than this runtime reads/);
   assert.throws(() => readAiaFile({ format: 'aia', version: 1 }), /no document/);
+  for (const version of [0, -1, 1.5, '1', null]) assert.throws(() => readAiaFile({ ...file, version }), /no valid version/, String(version));
+});
+
+test('the runtime refuses params it cannot set, as play refuses clips (part 7 closing)', () => {
+  const doc = applyOps(schema, fixture('animated'), [
+    { op: 'create', type: 'param', id: 'mood', props: { min: -1, max: 1 } },
+    { op: 'create', type: 'param', id: 'viseme', props: { kind: 'enum', options: ['rest', 'a', 'o'] } },
+    { op: 'create', type: 'param', id: 'look', props: { kind: 'pad' } },
+  ]).document;
+  const player = createPlayer(/** @type {any} */ (new FakePage().createElementNS('', 'svg')), doc);
+  player.set({ mood: 5, viseme: 'o', look: { x: 0.5, y: -1 } }); // out of range is kept in it, not refused
+  player.set({ mood: undefined }); // back to its rest
+  assert.throws(() => player.set({ smile: 1 }), /there is no param "smile"/);
+  assert.throws(() => player.set({ wave: 1 }), /there is no param "wave"/, 'a clip is not a param');
+  assert.throws(() => player.set({ mood: 'happy' }), /mood takes a number from -1 to 1/);
+  assert.throws(() => player.set({ viseme: 'e' }), /viseme is one of rest, a, o/);
+  assert.throws(() => player.set({ look: 0.5 }), /look is a pad: set it to \{ x, y \}/);
+  assert.throws(() => player.show({ params: { nope: 1 } }), /there is no param "nope"/);
 });
 
 test('the bundled runtime of exported pages runs on its own and draws the same', () => {

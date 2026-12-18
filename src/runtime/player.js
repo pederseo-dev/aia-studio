@@ -27,7 +27,7 @@
 
 import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { FRAME_MAX, advance, clear, createLive, momentOf, play, set, shownOf, stop } from '../core/live.js';
+import { FRAME_MAX, advance, clear, createLive, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
 import { manifestOf } from '../core/manifest.js';
 import { readAiaFile } from '../core/aiaFile.js';
 
@@ -171,13 +171,21 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       halt();
       clip = moment.clip ?? null;
       time = moment.t ?? 0;
+      const error = moment.params ? setError(current, moment.params) : null;
+      if (error) throw new Error(error);
       if (moment.params) set(live, moment.params);
       // A still moment: what played live is gone.
       clear(live);
       draw();
     },
-    /** Sets params (the others keep theirs); the poses they blend show. @param {Params} values */
+    /**
+     * Sets params (the others keep theirs); the poses they blend show. A name that is not a param or a value of the
+     * wrong kind is refused, saying why (a number out of its range is kept in it).
+     * @param {Params} values
+     */
     set(values) {
+      const error = setError(current, values);
+      if (error) throw new Error(error);
       set(live, values);
       if (frame === null) draw();
     },

@@ -211,7 +211,7 @@ export function restOf(param) {
 }
 
 /** @param {DocObject} param @returns {string[]} */
-const optionsOf = (param) => (Array.isArray(param.options) ? param.options.map(String) : []);
+export const optionsOf = (param) => (Array.isArray(param.options) ? param.options.map(String) : []);
 
 /** A number param's range, [min, max], with the schema's defaults (0 to 1). @param {DocObject} param @returns {[number, number]} */
 export const rangeOf = (param) => [Number(param.min ?? 0), Number(param.max ?? 1)];

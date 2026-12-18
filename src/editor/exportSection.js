@@ -7,12 +7,14 @@
 // person and the AI get the same pixels. The choices are kept per person in the browser.
 
 import { api } from './api.js';
-import { isScene } from '../core/pose.js';
+import { DEFAULT_FPS, filmSize, frameTimes, scenesOf } from '../core/film.js';
 import { onChange, state } from './state.js';
 
 /**
  * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'mp4' | 'webm' | 'gif'} Format
- * @typedef {{ format: 'mp4' | 'webm' | 'gif', fps: number, scale: number, background: boolean }} VideoChoices
+ * @typedef {import('../core/film.js').VideoFormat} VideoFormat
+ * @typedef {{ format: VideoFormat, rates: Record<VideoFormat, number>, scale: number, background: boolean }} VideoChoices
+ *   rates: frames a second for each format (a gif has fewer by default, as aia export)
  * @typedef {{ format: Format, scale: number, background: boolean, around: boolean, resolved: boolean, video: VideoChoices }} ExportChoices
  *   format: the drawing's last format (Design); video: Animate's
  */
@@ -24,7 +26,7 @@ const FORMATS = {
   png: ['PNG', 'An image of the drawing, at the scale chosen'],
   svg: ['SVG', 'The drawing as vector graphics'],
   json: ['JSON', 'The objects as they are saved, with what is inside them'],
-  html: ['HTML', 'One web page that plays the whole document, with nothing else to load'],
+  html: ['HTML', 'One web page that plays the scene over and over, with nothing else to load (its player plays the rest)'],
   aia: ['.aia', 'The file an app loads to have the character live: the whole document as it plays, its pictures inside'],
   runtime: ['Runtime', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
   mp4: ['MP4', 'A video that plays everywhere (H.264), with the background'],
@@ -32,7 +34,7 @@ const FORMATS = {
   gif: ['GIF', 'A looping animation for chats and pages: few colors, bigger files'],
 };
 /** A video's formats (Animate). */
-const VIDEO = /** @type {VideoChoices['format'][]} */ (['mp4', 'webm', 'gif']);
+const VIDEO = /** @type {VideoFormat[]} */ (['mp4', 'webm', 'gif']);
 const RATES = [12, 15, 24, 30, 60];
 /** The drawing's formats (Design), picked in a list with their options. */
 const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
@@ -40,12 +42,27 @@ const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
 /** @returns {ExportChoices} */
 function loadChoices() {
   /** @type {ExportChoices} */
-  const fallback = { format: 'png', scale: 1, background: true, around: false, resolved: false, video: { format: 'mp4', fps: 30, scale: 1, background: true } };
+  const fallback = { format: 'png', scale: 1, background: true, around: false, resolved: false, video: { format: 'mp4', rates: { ...DEFAULT_FPS }, scale: 1, background: true } };
   try {
-    const saved = { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
-    const video = { ...fallback.video, ...saved.video };
-    if (!VIDEO.includes(video.format)) video.format = 'mp4';
-    return { ...saved, video, format: DRAWING.includes(saved.format) ? saved.format : 'png' };
+    // What was kept, each value checked: one that is not a choice here (an older or edited one) is the default.
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {};
+    /** @param {unknown} v @param {unknown[]} allowed @param {any} other */
+    const pick = (v, allowed, other) => (allowed.includes(v) ? v : other);
+    const yes = (/** @type {unknown} */ v, /** @type {boolean} */ other) => (typeof v === 'boolean' ? v : other);
+    const video = saved.video ?? {};
+    return {
+      format: pick(saved.format, DRAWING, 'png'),
+      scale: pick(saved.scale, SCALES, 1),
+      background: yes(saved.background, true),
+      around: yes(saved.around, false),
+      resolved: yes(saved.resolved, false),
+      video: {
+        format: pick(video.format, VIDEO, 'mp4'),
+        rates: /** @type {Record<VideoFormat, number>} */ (Object.fromEntries(VIDEO.map((f) => [f, pick(video.rates?.[f], RATES, DEFAULT_FPS[f])]))),
+        scale: pick(video.scale, SCALES, 1),
+        background: yes(video.background, true),
+      },
+    };
   } catch {
     return fallback;
   }
@@ -128,9 +145,10 @@ function saveFile(blob, name) {
 }
 
 /**
- * The previews on screen (the modal's and the Inspector's), each with how to draw it again: they follow the document
- * as it changes, a moment after the last change.
- * @type {Set<{ element: HTMLElement, refresh: () => void }>}
+ * The parts on screen that show the document (the previews, Animate's scene and frames), each with how to show it
+ * again: they follow the document as it changes, a moment after the last change. One no longer on screen lets go of
+ * what it holds (dispose).
+ * @type {Set<{ element: HTMLElement, refresh: () => void, dispose?: () => void }>}
  */
 const previews = new Set();
 /** @type {unknown} */
@@ -144,7 +162,10 @@ onChange(() => {
   previewTimer = setTimeout(() => {
     for (const p of previews) {
       if (p.element.isConnected) p.refresh();
-      else previews.delete(p);
+      else {
+        p.dispose?.();
+        previews.delete(p);
+      }
     }
   }, 400);
 });
@@ -189,7 +210,19 @@ function preview(ids, format) {
       size.textContent = /** @type {Error} */ (e).message;
     }
   };
-  previews.add({ element: box, refresh });
+  const dispose = () => {
+    asked++;
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+  };
+  // What is no longer on screen lets go now, not only at the next change.
+  for (const p of previews) {
+    if (!p.element.isConnected) {
+      p.dispose?.();
+      previews.delete(p);
+    }
+  }
+  previews.add({ element: box, refresh, dispose });
   previewedDoc = state.document;
   void refresh();
   return box;
@@ -205,14 +238,21 @@ const helpText = (text) => {
 
 /**
  * Saves the active document's file in a format, saying how it went in `status`.
- * @param {Format} format @param {string[]} ids @param {HTMLElement} status
+ * @param {Format} format @param {string[]} ids @param {HTMLElement} status @param {string} [clip] the scene (html)
  */
-async function save(format, ids, status) {
+async function save(format, ids, status, clip) {
   const docId = state.active;
   if (!docId) return;
   status.textContent = '…';
   try {
-    const { blob, name } = await api.exportFile(docId, { format, ids, scale: choices.scale, background: choices.background, around: choices.around, resolved: choices.resolved });
+    // Only what the format takes, as aia export (which refuses the rest).
+    /** @type {Record<string, unknown>} */
+    const options = { format, ids };
+    if (format === 'png') options.scale = choices.scale;
+    if (format === 'png' || format === 'svg') Object.assign(options, { background: choices.background, around: choices.around });
+    if (format === 'json') options.resolved = choices.resolved;
+    if (format === 'html' && clip) options.clip = clip;
+    const { blob, name } = await api.exportFile(docId, options);
     saveFile(blob, name);
     status.textContent = name;
   } catch (e) {
@@ -289,24 +329,31 @@ function drawingControls(box, ids) {
   build();
 }
 
+/** The scene last filmed or picked in Export, for the next time it opens. @type {string | null} */
+let lastScene = null;
+
 /**
- * Animate's part: a scene as a video, with its options, and the web page that plays the whole document.
+ * Animate's part: a scene as a video, with its options, and the web page that plays it. It follows the document: a
+ * scene made, renamed or deleted, or a new length, shows.
  * @param {HTMLElement} box
  */
 function videoControls(box) {
-  const doc = state.document;
-  const scenes = (doc?.objects ?? []).filter((o) => o.type === 'clip' && isScene(o)).map((o) => o.id);
-  const page = document.createElement('div');
-  fileButtons(page, 'Or one web page that plays the whole document, with nothing else to load.', ['html']);
-  if (!scenes.length) {
-    box.replaceChildren(helpText('No scene to film yet: make one in Animate’s timeline.'), page);
-    return;
-  }
-  // The scene open in the timeline, or the last one filmed, or the first.
-  let scene = state.clip && scenes.includes(state.clip) ? state.clip : scenes.includes(String(box.dataset.scene)) ? String(box.dataset.scene) : scenes[0];
   const v = choices.video;
+  /** @type {string | null} */
+  let picked = state.clip;
+  let filming = false;
   const build = () => {
-    box.dataset.scene = scene;
+    const doc = state.document;
+    if (!doc) return;
+    const scenes = scenesOf(doc);
+    const page = document.createElement('div');
+    fileButtons(page, 'Or one web page that plays the scene over and over, with nothing else to load.', ['html'], () => scene ?? undefined);
+    // The scene open in the timeline, or the last one picked, or the first.
+    const scene = [picked, lastScene].find((id) => id && scenes.some((o) => o.id === id)) ?? scenes[0]?.id ?? null;
+    if (!scene) {
+      box.replaceChildren(helpText('No scene to film yet: make one in Animate’s timeline.'), page);
+      return;
+    }
     /** @param {string} label @param {Array<[string, string]>} options @param {string} value @param {(value: string) => void} set */
     const select = (label, options, value, set) => {
       const pick = document.createElement('select');
@@ -319,49 +366,53 @@ function videoControls(box) {
       });
       return pick;
     };
-    const clip = doc?.objects.find((o) => o.id === scene);
-    const seconds = Number(clip?.duration ?? 1);
-    const frames = Math.max(1, Math.round(seconds * v.fps) + (clip?.loop === 'loop' ? 0 : 1));
-    const width = Math.round(Number(doc?.meta.width ?? 800) * v.scale);
-    const height = Math.round((Number(doc?.meta.height ?? 600) * width) / Number(doc?.meta.width ?? 800));
+    const clip = /** @type {import('../core/document.js').DocObject} */ (scenes.find((o) => o.id === scene));
+    const fps = v.rates[v.format];
+    const { width, height } = filmSize(doc, v.scale);
     const rows = [
-      row('Scene', 'The scene to film, from its start to its end (a loop once round)', select('Scene', scenes.map((id) => [id, id]), scene, (value) => (scene = value))),
-      row('Format', FORMATS[v.format][1], select('Format', VIDEO.map((f) => [FORMATS[f][0], f]), v.format, (value) => (v.format = /** @type {VideoChoices['format']} */ (value)))),
-      row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(v.fps), (value) => (v.fps = Number(value)))),
+      row('Scene', 'The scene to film, from its start to its end (a loop once round, a pingpong there and back)', select('Scene', scenes.map((o) => [o.id, o.id]), scene, (value) => (picked = lastScene = value))),
+      row('Format', FORMATS[v.format][1], select('Format', VIDEO.map((f) => [FORMATS[f][0], f]), v.format, (value) => (v.format = /** @type {VideoFormat} */ (value)))),
+      row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(fps), (value) => (v.rates[v.format] = Number(value)))),
       row('Scale', 'Pixels per unit of the artboard', select('Scale', SCALES.map((x) => [`${x}×`, String(x)]), String(v.scale), (value) => (v.scale = Number(value)))),
     ];
     if (v.format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
     const status = document.createElement('span');
     status.className = 'export-status';
-    status.textContent = `${seconds} s · ${frames} frames · ${width} × ${height} px`;
+    status.textContent = filming ? 'Filming…' : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps).length} frames · ${width} × ${height} px`;
     const go = button('Export', 'Film the scene and save the video', async () => {
       if (!state.active) return;
+      filming = true;
       go.disabled = true;
       status.textContent = 'Filming…';
       try {
-        const { blob, name } = await api.exportFile(state.active, { format: v.format, clip: scene, fps: v.fps, scale: v.scale, background: v.format === 'mp4' || v.background });
+        const { blob, name } = await api.exportFile(state.active, { format: v.format, clip: scene, fps, scale: v.scale, background: v.format === 'mp4' || v.background });
+        lastScene = scene;
         saveFile(blob, name);
         status.textContent = name;
       } catch (e) {
         status.textContent = /** @type {Error} */ (e).message;
       } finally {
+        filming = false;
         go.disabled = false;
       }
     });
+    go.disabled = filming;
     rows.push(row('', '', go, status));
     box.replaceChildren(...rows, page);
   };
+  previews.add({ element: box, refresh: () => !filming && build() });
   build();
 }
 
 /**
  * A part whose files take the whole document and no options: one button for each.
  * @param {HTMLElement} box @param {string} about @param {Format[]} formats
+ * @param {() => string | undefined} [clip] the scene the file plays (html)
  */
-function fileButtons(box, about, formats) {
+function fileButtons(box, about, formats, clip) {
   const status = document.createElement('span');
   status.className = 'export-status';
-  const buttons = formats.map((f) => button(FORMATS[f][0], FORMATS[f][1], () => void save(f, [], status)));
+  const buttons = formats.map((f) => button(FORMATS[f][0], FORMATS[f][1], () => void save(f, [], status, clip?.())));
   box.replaceChildren(helpText(about), row('', '', ...buttons, status));
 }
 
