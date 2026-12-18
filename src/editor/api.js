@@ -21,6 +21,10 @@ async function call(path, { method = 'GET', body } = {}) {
 const doc = (/** @type {string} */ id) => `documents/${encodeURIComponent(id)}`;
 
 export const api = {
+  /** @returns {Promise<{ app: string, version: string, documents: string }>} */
+  status: () => call('status'),
+  /** A newer release, if there is one (only the installed app asks GitHub). @returns {Promise<{ current: string, latest?: string, url?: string }>} */
+  update: () => call('update'),
   /** @returns {Promise<{ id: string, name: string }[]>} */
   list: () => call('documents'),
   /** @param {Record<string, unknown>} meta @returns {Promise<{ id: string } & DocumentState>} */

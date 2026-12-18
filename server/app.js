@@ -5,7 +5,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApi, respond } from './api.js';
+import { createApi, respond, version } from './api.js';
+import { createUpdateCheck } from './update.js';
 import { createConnect } from './connect.js';
 import { createEvents } from './events.js';
 import { refusal } from './guard.js';
@@ -59,15 +60,21 @@ async function serveFile(res, root, pathname) {
 }
 
 /**
- * @param {{ documents?: string, dist?: string, port?: number }} [options] port 0 = any free port
+ * @param {{ documents?: string, dist?: string, port?: number, updates?: boolean }} [options] port 0 = any free port;
+ *   updates: ask GitHub whether there is a newer release (the installed app)
  * @returns {Promise<{ url: string, port: number, documents: string, close(): Promise<void> }>}
  */
-export async function startServer({ documents = resolveDocumentsFolder(), dist = DIST_FOLDER, port = 0 } = {}) {
+export async function startServer({ documents = resolveDocumentsFolder(), dist = DIST_FOLDER, port = 0, updates = false } = {}) {
   const host = '127.0.0.1';
   const root = path.resolve(dist);
   await fs.mkdir(documents, { recursive: true });
   const events = createEvents(documents);
-  const api = createApi({ store: createStore({ folder: documents, schema: loadSchema() }), events, connect: createConnect({ documents }) });
+  const api = createApi({
+    store: createStore({ folder: documents, schema: loadSchema() }),
+    events,
+    connect: createConnect({ documents }),
+    update: updates ? createUpdateCheck({ current: version }) : undefined,
+  });
   const server = http.createServer(async (req, res) => {
     const refused = refusal(req);
     if (refused) return respond(res, 403, { error: refused });

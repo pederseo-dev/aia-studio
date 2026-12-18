@@ -588,3 +588,12 @@ select.param-connect option { background: var(--panel); color: var(--text); }
 .param-stops .stop .out { border: 0; background: none; color: var(--faint); padding: 0 2px; cursor: pointer; font-size: 11px; line-height: 1; }
 .param-stops .stop .out:hover { color: var(--text); }
 body:not([data-mode="design"]) #options .draw-style { display: none !important; }
+
+/* About (☰ menu) and the update notice */
+a.update { align-self: center; margin: 0 0 6px 8px; padding: 2px 8px; border-radius: 4px; background: var(--accent); color: #1b1a18; font-weight: 600; text-decoration: none; white-space: nowrap; }
+a.update:hover { filter: brightness(1.1); }
+.about-dialog { width: min(520px, 92vw); }
+.about-dialog h2 { display: flex; align-items: center; gap: 8px; }
+.about-dialog h3 { margin: 14px 0 4px; font-size: 1em; }
+.about-dialog p { margin: 6px 0; }
+.about-dialog code { font-size: 0.92em; word-break: break-all; }

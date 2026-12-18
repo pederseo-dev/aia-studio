@@ -1336,6 +1336,26 @@ The choices of part 8, debated with the user before building. Decided:
   once the window is ready. With nothing left to move after the first start, the message shows once.
 - Tests in `tests/folder.test.js`. Tried in the packaged app in step 4 (from source it does not run).
 
+**Step 2, About / Licenses and the update notice (2026-12-18):**
+- **About aia-studio…**, last in the ☰ menu (`src/editor/about.js`, `#about-dialog`). It shows:
+  - the version, from `/api/status`;
+  - the documents folder;
+  - the licenses: MIT for aia-studio, then FFmpeg's GPL v3 with where its license and source note are inside the
+    installed app (`resources\app.asar.unpacked\node_modules\ffmpeg-static`), then the libraries;
+  - links to Releases and the source.
+- **The update check:** `server/update.js` and `GET /api/update` → `{ current, latest?, url? }`.
+  - It asks GitHub's latest release once per run, with an 8 s limit. Drafts, pre-releases and tags that are not
+    `x.y.z` count as nothing newer.
+  - The link is the release page only when it is under the repo's releases; otherwise the releases list.
+  - Any failure (no network, no releases yet, a refusal) means nothing newer.
+  - Only the installed app asks: `startServer({ updates: app.isPackaged })`. In development the route only says the
+    current version.
+- **The notice:** when there is a newer release, a link at the right of the tabs row ("Version 0.9.0 is out") opens
+  its page in the browser.
+- The repo is public, so the check works without a token. It has no releases yet, so for now the answer is "nothing
+  newer".
+- Tests in `tests/update.test.js` and `tests/server.test.js`. The dialog and the link were tried in the editor.
+
 ## Open topics
 
 1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).

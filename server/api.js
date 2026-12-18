@@ -1,6 +1,7 @@
 // The editor's local API, as a plain Node (req, res) handler. The Vite plugin mounts it in development and
 // server/app.js in the desktop app, so both serve exactly the same routes. Everything done here has the origin "user".
 //   GET    /api/status                      which app this is and where its documents live
+//   GET    /api/update                      { current, latest?, url? }: a newer release, if any (update.js)
 //   GET    /api/documents                   the documents: [{ id, name }]
 //   POST   /api/documents                   { name, width?, height?, background? } → a new document
 //   GET    /api/documents/<id>              { document, canUndo, canRedo }
@@ -18,7 +19,8 @@ import { IMAGE_MAX } from '../src/core/images.js';
 import { StoreError } from './store.js';
 import { exportFile } from './export.js';
 
-const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+// The app's version, from package.json: /api/status and the update check say it.
+export const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ORIGIN = 'user';
 const BODY_MAX = 4 * 1024 * 1024;
 
@@ -85,17 +87,19 @@ function exportOptions(body) {
  *   store: ReturnType<typeof import('./store.js').createStore>,
  *   events?: ReturnType<typeof import('./events.js').createEvents>,
  *   connect?: ReturnType<typeof import('./connect.js').createConnect>,
- * }} options
+ *   update?: ReturnType<typeof import('./update.js').createUpdateCheck>,
+ * }} options without update, GET /api/update never says there is a newer version (development)
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<boolean>}
  *   true when the request was an API route and has been answered
  */
-export function createApi({ store, events, connect }) {
+export function createApi({ store, events, connect, update }) {
   /** @param {import('node:http').IncomingMessage} req @param {string[]} parts @param {URLSearchParams} query */
   async function route(req, parts, query) {
     const method = req.method;
     if (parts[0] === 'status' && parts.length === 1 && method === 'GET') {
       return { app: 'aia-studio', version, documents: store.folder };
     }
+    if (parts[0] === 'update' && parts.length === 1 && method === 'GET') return update ? update() : { current: version };
     if (parts[0] === 'ai' && connect && parts.length <= 2) return connect(method, parts[1]);
     if (parts[0] !== 'documents') return null;
     const [, id, action] = parts;

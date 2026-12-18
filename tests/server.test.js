@@ -77,6 +77,12 @@ test('the server serves the editor and the status to local requests', async () =
   assert.equal(JSON.parse(status.body).documents, server.documents);
 });
 
+test('without updates (development), /api/update only says the current version', async () => {
+  const update = await request('/api/update');
+  assert.equal(update.status, 200);
+  assert.deepEqual(Object.keys(JSON.parse(update.body)), ['current']);
+});
+
 test('the server refuses a foreign Host (DNS rebinding)', async () => {
   const { status } = await request('/api/status', { host: `evil.example:${server.port}` });
   assert.equal(status, 403);

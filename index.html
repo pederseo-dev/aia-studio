@@ -24,12 +24,14 @@
             <button type="button" role="menuitem" data-action="delete" data-requires-doc class="danger">Delete document…</button>
             <hr />
             <button type="button" role="menuitem" data-action="shortcuts">Keyboard shortcuts</button>
+            <button type="button" role="menuitem" data-about>About aia-studio…</button>
           </div>
         </div>
         <strong class="mark"><img src="/logo.svg" alt="" width="18" height="18" />aia-studio</strong>
         <div id="tabs" role="tablist" aria-label="Open documents"></div>
         <button id="tab-new" type="button" class="icon" title="New file" aria-label="New file" data-icon="add"></button>
         <span id="notice" role="status"></span>
+        <a id="update-link" class="update" target="_blank" rel="noopener" hidden></a>
         <button id="connect-button" type="button" class="connect" title="Connect AI: Claude Desktop or another AI" aria-haspopup="dialog"><span class="with-icon" data-icon="plug"><span id="connect-label">Connect AI</span></span><span id="connect-dot" class="dot" hidden></span></button>
       </div>
       <!-- Row 2, in the columns of the panels below: the tools (over Layers), the selection (over the canvas), and
@@ -214,6 +216,18 @@
         <tr><td>Drag in Layers</td><td>Reorder; drop on the middle of a group to put it inside</td></tr>
         <tr><td><kbd>Alt+W</kbd></td><td>Close the tab</td></tr>
       </table>
+      <div class="buttons"><button type="button" data-close>Close</button></div>
+    </dialog>
+
+    <dialog id="about-dialog" class="about-dialog">
+      <h2><img src="/logo.svg" alt="" width="22" height="22" /> aia-studio</h2>
+      <p><strong id="about-version"></strong></p>
+      <p class="faint">Documents in <code id="about-documents"></code></p>
+      <h3>Licenses</h3>
+      <p>aia-studio is free software under the <a href="https://github.com/pederseo-dev/aia-studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>. What you draw and animate with it is yours.</p>
+      <p>Video is made by <a href="https://ffmpeg.org/" target="_blank" rel="noopener">FFmpeg</a>, which comes with the app as its own program. That build is licensed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL v3</a>: its license (<code>ffmpeg.exe.LICENSE</code>) and where its source is (<code>ffmpeg.exe.README</code>) are in the app's folder, under <code>resources\app.asar.unpacked\node_modules\ffmpeg-static</code>.</p>
+      <p>Built with <a href="https://www.electronjs.org/" target="_blank" rel="noopener">Electron</a>, <a href="https://github.com/thx/resvg-js" target="_blank" rel="noopener">resvg-js</a>, the <a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">MCP SDK</a> and <a href="https://zod.dev/" target="_blank" rel="noopener">Zod</a> (MIT and similar licenses).</p>
+      <p><a href="https://github.com/pederseo-dev/aia-studio/releases" target="_blank" rel="noopener">Releases</a> · <a href="https://github.com/pederseo-dev/aia-studio" target="_blank" rel="noopener">Source</a></p>
       <div class="buttons"><button type="button" data-close>Close</button></div>
     </dialog>
 

@@ -49,9 +49,9 @@ async function start() {
   const settings = readSettings();
   let server;
   try {
-    server = await startServer({ documents, port: settings.port ?? DEFAULT_PORT });
+    server = await startServer({ documents, port: settings.port ?? DEFAULT_PORT, updates: app.isPackaged });
   } catch {
-    server = await startServer({ documents, port: 0 });
+    server = await startServer({ documents, port: 0, updates: app.isPackaged });
   }
   if (server.port !== settings.port) {
     fs.mkdirSync(userData, { recursive: true });
