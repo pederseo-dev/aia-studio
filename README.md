@@ -44,6 +44,23 @@ npm run aia -- export face --format html --out face.html   # a page that plays i
 The MCP server for chats without a terminal is `node mcp/server.js` (stdio, two tools: `aia` and `render`); the
 repo's `.mcp.json` registers it for Claude Code.
 
+## Install
+
+Windows: download `aia-studio-Setup-<version>.exe` from [Releases](https://github.com/pederseo-dev/aia-studio/releases)
+and run it. It installs for your user only, with no admin rights, and opens aia-studio.
+
+- **The installer is not signed yet**, so Windows SmartScreen may warn on the first run. Click **More info → Run
+  anyway**.
+- **Your documents** live in `%APPDATA%\aia-studio\documents`. Installing a newer version over it, or uninstalling,
+  leaves them where they are. Documents made with the first version (v1) cannot be opened by this one, so on its first
+  start it moves them, unchanged, to `%APPDATA%\aia-studio\documents-v1`.
+- **Connect AI**, at the top right, sets up Claude Desktop, or gives the JSON for another AI.
+- **New versions:** when one is out, a link shows at the top right. Download its installer and run it.
+- **About aia-studio…** in the ☰ menu shows the version and the licenses.
+
+macOS: the build is set up (`npm run dist:mac` on a Mac makes an unsigned `.dmg` for that Mac's architecture), but it
+has not been tried and is not released yet.
+
 ## From source
 
 Requires Node.js 20.19+ or 22.12+.
@@ -55,6 +72,7 @@ npm test           # tests (node --test)
 npm run typecheck  # type check (tsc over JS with JSDoc)
 npm run app        # the desktop app from the repo (Electron)
 npm run dist:win   # the Windows installer, into release/
+npm run dist:mac   # on a Mac: an unsigned .dmg, into release/ (not tried yet)
 ```
 
 Documents live in the repo's `documents/` folder (ignored by git) when run from source, and in

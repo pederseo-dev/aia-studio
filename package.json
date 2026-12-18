@@ -1,7 +1,7 @@
 {
   "name": "aia-studio",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.8.0",
   "description": "A 2D drawing, animation and character tool made for AI first, fully editable by a human (HTML, CSS, JS and SVG).",
   "license": "MIT",
   "author": "pederseo-dev",
@@ -23,6 +23,7 @@
     "start": "node server/app.js",
     "app": "vite build && electron .",
     "dist:win": "vite build && electron-builder --win",
+    "dist:mac": "vite build && electron-builder --mac",
     "test": "node --test tests/*.test.js",
     "typecheck": "tsc -p jsconfig.json",
     "aia": "node bin/aia.js",
@@ -66,6 +67,18 @@
       "oneClick": true,
       "perMachine": false,
       "artifactName": "aia-studio-Setup-${version}.exe"
+    },
+    "publish": null,
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.graphics-design",
+      "identity": null
+    },
+    "dmg": {
+      "artifactName": "aia-studio-${version}-${arch}.dmg"
     }
   },
   "dependencies": {

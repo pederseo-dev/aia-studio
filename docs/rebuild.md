@@ -1356,6 +1356,20 @@ The choices of part 8, debated with the user before building. Decided:
   newer".
 - Tests in `tests/update.test.js` and `tests/server.test.js`. The dialog and the link were tried in the editor.
 
+**Step 3, the build config (2026-12-18):**
+- **Version 0.8.0**, in `package.json` and the lockfile.
+- **`"publish": null`:** electron-builder took the `repository` field as a GitHub publish target and wrote
+  `app-update.yml` (and `latest.yml`) for an auto-updater we do not use. Without it they are gone. Checked with
+  `electron-builder --win --dir`: the resources hold `app.asar` and the unpacked ffmpeg with its LICENSE and README.
+- **The mac target:** `npm run dist:mac` builds a `.dmg` with no signing (`identity: null`) for the Mac's own
+  architecture. That has to be the Mac's own, because `ffmpeg-static` fetches the binary of the system where
+  `npm install` ran. Not tried.
+- **README "Install":**
+  - the download, the SmartScreen warning;
+  - where the documents live and that they stay across a reinstall or an uninstall;
+  - `documents-v1`, Connect AI, the update link, About;
+  - the mac build's state.
+
 ## Open topics
 
 1. ~~**Purpose and priority**~~: decided in decision 17 (the live character leads; scenes go out as video).
