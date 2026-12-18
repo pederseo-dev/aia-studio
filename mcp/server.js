@@ -52,10 +52,10 @@ function reply(result) {
   /** @type {any[]} */
   const content = [{ type: 'text', text: result.text }];
   if (result.image) content.push({ type: 'image', data: result.image.toString('base64'), mimeType: 'image/png' });
-  if (result.file && result.file.data.length > FILE_INLINE_MAX) {
+  if (result.file && (Buffer.isBuffer(result.file.data) || result.file.data.length > FILE_INLINE_MAX)) {
     const file = path.join(os.tmpdir(), `aia-${result.file.name}`);
     fs.writeFileSync(file, result.file.data);
-    content.push({ type: 'text', text: `Saved to ${file} (too big to read back here).` });
+    content.push({ type: 'text', text: `Saved to ${file}${Buffer.isBuffer(result.file.data) ? '' : ' (too big to read back here)'}.` });
   } else if (result.file) content.push({ type: 'text', text: result.file.data });
   return { content, ...(result.ok ? {} : { isError: true }) };
 }

@@ -12,7 +12,7 @@ import { takenBy } from '../../src/core/operations.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
- * @typedef {{ ok: boolean, text: string, image?: Buffer, name?: string, file?: { name: string, data: string } }} Result
+ * @typedef {{ ok: boolean, text: string, image?: Buffer, name?: string, file?: { name: string, data: string | Buffer } }} Result
  *   image: a PNG to look at; file: something to save (the CLI writes it, the MCP returns it)
  * @typedef {{ positional: string[], flags: Record<string, string | true> }} Args
  * @typedef {{ usage: string, summary: string, details?: string, run: (args: Args) => Promise<Result> }} Command

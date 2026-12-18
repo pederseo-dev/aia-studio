@@ -1187,7 +1187,47 @@ Open topics 1 and 6, debated with the user to unblock part 7. Decided:
   - **Puppet:** `.aia` and Runtime, with a note that an app needs both.
 
   The Inspector keeps Design's part at its end, in Design only.
+  - Each part sits between lines, with its title, a word on what it is for, and «This mode» on the current one
+    (tinted).
+  - **A preview of the image** (asked by the user, as Rive's), in the modal and the Inspector. It is the server's SVG
+    of the export, fitted to the box (a small part shows big and sharp), over a checkerboard where it is clear, with
+    the size it will have (px at the scale, or units for SVG). It follows the document a moment after each change.
+  - The rows are aligned (a label, then its control), as the Inspector's.
   - **The Document JSON panel is gone** (the user does not use it for now; `aia show` and Export → JSON give the same).
+
+**Step 2, video (2026-12-18):** `server/video.js`.
+- **ffmpeg:** the `ffmpeg-static` package (5.3.0, an ffmpeg 6.1.1 build from gyan.dev, about 80 MB), run as its own
+  program. aia-studio stays MIT.
+  - The binary is **GPL-3.0**. The package carries `ffmpeg.exe.LICENSE` (the GPL) and `ffmpeg.exe.README` (where its
+    source is) next to it, and both go into the app with it.
+  - `package.json`'s build unpacks it from the asar archive (`asarUnpack`), where it can run; `ffmpegPath()` points at
+    the unpacked copy.
+  - **For part 8, the installer:** say in its license screen or an about box that ffmpeg is included under the GPL,
+    with those two files.
+- **Frames:** each frame is the scene at its time, through the same evaluator as the editor and the runtime
+  (`evaluate` + `posedDoc`). It is drawn by the same renderer as `aia render` (`toSvg` + resvg), and resvg's raw
+  RGBA pixels are piped to ffmpeg, so no PNG is made per frame.
+  - A scene that plays once ends on its last moment: duration × fps + 1 frames. A loop goes once round without
+    repeating its first frame.
+- **Formats:**
+  - **mp4:** H.264, yuv420p (odd sides padded), faststart. It has no clear background, so `--background none` is
+    refused.
+  - **webm:** VP9 with alpha; it can be clear.
+  - **gif:** with its own palette, clear where the drawing is clear, looping.
+- **Limits:** fps 1-60, 4000 px a side, 3600 frames.
+  - The demo's 4 s `intro` at 800 × 600 takes about 2.7 s as an mp4 (131 KB), 7 s as a webm and 0.8 s as a gif at
+    15 fps.
+- **`aia export <doc> --format mp4|webm|gif [--clip scene] [--fps n] [--scale n] [--background none]`.**
+  - The scene is needed only when there are several; puppet clips and poses are refused, saying what they are.
+  - fps is 30 by default, 15 for a gif.
+  - It films the whole artboard, so ids are refused.
+  - The answer says the scene, its length, frames, fps and size.
+  - The API takes `clip` and `fps` as well. Over MCP, a binary file is always saved to the temp folder, and the path
+    is said.
+- **The editor:** Export's Animate part has Scene, Format (MP4, WebM, GIF), Frame rate, Scale and Background.
+  - The scene is the one open in the timeline, or the first. Background is offered for WebM and GIF only.
+  - Before filming, it says the length, frames and size; then Export. The HTML page stays under it.
+- The Animate tab's title and the clip help no longer promise Lottie or SVG: scenes go out as video (Lottie is later).
 
 ## Open topics
 

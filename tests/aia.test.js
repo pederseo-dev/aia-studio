@@ -363,14 +363,14 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match(png.text, /^face-box@2x\.png: .* KB, the region 7,7,46,26 of the artboard\./);
   const svg = await aia.run('export face box --format svg --background none');
   assert.ok(svg.file);
-  assert.match(svg.file.data, /viewBox="7 7 46 26"/);
-  assert.doesNotMatch(svg.file.data, /data-id="far"/);
-  assert.doesNotMatch(svg.file.data, /<rect /, 'no background');
+  assert.match(String(svg.file.data), /viewBox="7 7 46 26"/);
+  assert.doesNotMatch(String(svg.file.data), /data-id="far"/);
+  assert.doesNotMatch(String(svg.file.data), /<rect /, 'no background');
   // --context draws everything, not only the ids (what is outside the frame is cut off by it).
-  assert.match((await aia.run('export face box --format svg --context')).file?.data ?? '', /data-id="far"/);
+  assert.match(String((await aia.run('export face box --format svg --context')).file?.data), /data-id="far"/);
   const whole = await aia.run('export face --format svg');
-  assert.match(whole.file?.data ?? '', /viewBox="0 0 400 300"/);
-  assert.match((await aia.run('export face --format html')).file?.data ?? '', /aiaRuntime\.createPlayer/);
+  assert.match(String(whole.file?.data), /viewBox="0 0 400 300"/);
+  assert.match(String((await aia.run('export face --format html')).file?.data), /aiaRuntime\.createPlayer/);
   assert.match((await aia.run('export face box --format html')).text, /whole document/);
   const runtime = await aia.run('export face --format runtime');
   assert.equal(runtime.file?.name, 'aia-runtime.js');
@@ -378,11 +378,41 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match((await aia.run('export face box --format aia')).text, /aia is for the whole document/);
   assert.match((await aia.run('export face box --format runtime')).text, /runtime is for the whole document/);
   const json = await aia.run('export face ink --format json');
-  assert.deepEqual(JSON.parse(json.file?.data ?? '[]').map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
-  assert.match((await aia.run('export face --format gif')).text, /--format is one of: png, svg, html, json/);
+  assert.deepEqual(JSON.parse(String(json.file?.data ?? '[]')).map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
+  assert.match((await aia.run('export face --format mov')).text, /--format is one of: png, svg, html, json, aia, runtime, mp4, webm, gif/);
+  assert.match((await aia.run('export face --format gif')).text, /no scene to film/);
   assert.match((await aia.run('export face nope --format png')).text, /no object "nope"/);
   assert.match((await aia.run('export face --format png --scale 40')).text, /over 8000 px/);
   assert.match((await aia.run('export face --format png --background white')).text, /only none/);
+});
+
+test('aia export: a scene as mp4, webm or gif, made by ffmpeg from the same frames as render (decision 17)', async () => {
+  await ok('new "Clip" --width 101 --height 61');
+  await ok('rect clip ink box --box 10,10,20,20');
+  await ok('key clip slide --at 0 ink.x=0');
+  await ok('key clip slide --at 1 ink.x=60');
+  const mp4 = await aia.run('export clip --format mp4 --fps 10');
+  assert.ok(mp4.ok && mp4.file && Buffer.isBuffer(mp4.file.data), mp4.text);
+  assert.equal(mp4.file.name, 'clip-slide.mp4');
+  assert.equal(mp4.file.data.subarray(4, 8).toString('latin1'), 'ftyp');
+  // A scene that plays once ends on its last moment: 1 s at 10 fps is 11 frames; odd sides are padded for the mp4.
+  assert.match(mp4.text, /the scene slide: 1 s, 11 frames at 10 fps, 101 × 61 px\./);
+  const gif = await aia.run('export clip --format gif --scale 0.5 --background none');
+  assert.ok(gif.file && Buffer.isBuffer(gif.file.data));
+  assert.equal(gif.file.data.subarray(0, 6).toString('latin1'), 'GIF89a');
+  assert.match(gif.text, /16 frames at 15 fps, 51 × 31 px/);
+  const webm = await aia.run('export clip --format webm --fps 5');
+  assert.ok(webm.file && Buffer.isBuffer(webm.file.data));
+  assert.equal(webm.file.data.subarray(0, 4).toString('hex'), '1a45dfa3');
+  await ok('clip clip wave --puppet --duration 1');
+  assert.match((await aia.run('export clip --format mp4')).text, /the scene slide:/, 'the only scene, puppet clips aside');
+  await ok('key clip other --at 0.5 ink.y=0');
+  assert.match((await aia.run('export clip --format mp4')).text, /Say which scene to film: slide, other/);
+  assert.match((await aia.run('export clip --format mp4 --clip wave')).text, /wave is a puppet clip, not a scene/);
+  assert.match((await aia.run('export clip --format mp4 --clip nope')).text, /no scene called "nope"/);
+  assert.match((await aia.run('export clip --format mp4 --clip slide --background none')).text, /An mp4 has no clear background/);
+  assert.match((await aia.run('export clip box --format gif --clip slide')).text, /films a whole scene/);
+  assert.match((await aia.run('export clip --format gif --clip slide --fps 90')).text, /fps is a whole number from 1 to 60/);
 });
 
 test('small fixes from the "after" test: rename, copy --id, ids shared by layers and parts, reorder answers', async () => {

@@ -247,8 +247,8 @@ export function animationCommands(ctx) {
       details:
         'A clip holds keys over time (aia key). Time 0 is the setup: a track with no key at 0 starts from the setup.\n' +
         'Clips are not drawn and not layers. A clip is one of three things:\n' +
-        '  --scene (the default): a timeline of Animate mode, to export as video, Lottie or SVG. It plays the setup and\n' +
-        '  its own keys, nothing else (no params; copy a pose into it with aia key --pose).\n' +
+        '  --scene (the default): a timeline of Animate mode, to export as video (aia export <doc> --format mp4 --clip\n' +
+        '  <scene>). It plays the setup and its own keys, nothing else (no params; copy a pose into it with aia key --pose).\n' +
         '  --puppet: a clip of Puppet mode, that an app or its AI plays live (wave, blink, idle). It can key params.\n' +
         '  --pose: a still shape of Puppet mode (a smile, a head turned, a mouth shape), keyed at one moment (usually\n' +
         '  its end, t = 1), that params blend: aia param <doc> <param> --stop 1=<pose> puts it at a value. It keys no\n' +

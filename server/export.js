@@ -18,20 +18,21 @@ import { aiaFileOf } from '../src/core/aiaFile.js';
 import { svgToPng } from './png.js';
 import { bundleRuntime } from './bundle.js';
 import { StoreError } from './store.js';
+import { VIDEO_FORMATS, filmScene, videoPlan } from './video.js';
 
 /**
  * @typedef {import('../src/core/document.js').Doc} Doc
  * @typedef {import('../src/core/document.js').DocObject} DocObject
  * @typedef {import('../src/core/geometry.js').Box} Box
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime'} ExportFormat
- * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean }} ExportOptions
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | import('./video.js').VideoFormat} ExportFormat
+ * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number }} ExportOptions
  *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
  *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
- *   points placed
- * @typedef {{ name: string, mime: string, data: string | Buffer, box: Box }} ExportFile
+ *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second
+ * @typedef {{ name: string, mime: string, data: string | Buffer, box: Box, video?: Awaited<ReturnType<typeof filmScene>> }} ExportFile
  */
 
-export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime']);
+export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime', ...VIDEO_FORMATS]);
 const PNG_MAX = 8000;
 
 /** @param {string} message */
@@ -58,7 +59,7 @@ function frameOf(doc, ids) {
  * @param {string} id @param {Doc} document @param {ExportOptions} options
  * @returns {Promise<ExportFile>}
  */
-export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false }) {
+export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps }) {
   if (!EXPORT_FORMATS.includes(format)) throw refuse(`The format is one of: ${EXPORT_FORMATS.join(', ')}`);
   for (const n of ids) if (!findObject(document, n)) throw refuse(`${id} has no object "${n}"`);
   const artboard = { x: 0, y: 0, width: Number(document.meta.width ?? 800), height: Number(document.meta.height ?? 600) };
@@ -69,6 +70,14 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
     return { name: `${stem}.json`, mime: 'application/json', data: `${JSON.stringify(value, null, 2)}\n`, box: ids.length ? frameOf(document, ids) : artboard };
   }
   if ((format === 'aia' || format === 'runtime') && ids.length) throw refuse(`${format} is for the whole document: export it without ids`);
+  if (format === 'mp4' || format === 'webm' || format === 'gif') {
+    if (ids.length) throw refuse(`${format} films a whole scene: export it without ids (--clip says which scene)`);
+    const plan = videoPlan(document, { format, clip, fps, scale, background });
+    if (plan.problem !== undefined) throw refuse(plan.problem);
+    const video = await filmScene(document, await store.assetUrls(id, document), { format, clip: plan.id, fps: plan.fps, scale, background });
+    const mime = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif' }[format];
+    return { name: `${id}-${plan.id}.${format}`, mime, data: video.data, box: artboard, video };
+  }
   if (format === 'runtime') return { name: 'aia-runtime.js', mime: 'text/javascript', data: runtimeScript(), box: artboard };
   const assets = await store.assetUrls(id, document);
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };

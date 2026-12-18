@@ -227,8 +227,9 @@ exports unless asked (render --bones); the person sees them in the editor, with 
     text: `A clip holds keys over time. Clips and params live at the root of the document, are never drawn and are not
 layers. The setup stays as it is: a clip only says how things differ from it at each moment. A clip is one of three
 things, as the editor's modes and lists:
-- A scene (Animate mode, the default): a long timeline to export as video, Lottie or SVG. It plays the setup and
-  its own keys, nothing else: no params. What it shows is what is exported.
+- A scene (Animate mode, the default): a long timeline to export as video: aia export puppet --format mp4 --clip
+  intro (or webm, which can be clear with --background none, or gif; --fps, --scale). It plays the setup and its
+  own keys, nothing else: no params. What it shows is what is exported, frame by frame as aia render draws it.
 - A puppet clip (Puppet mode, --puppet): a short animation an app or its AI plays live (wave, blink, idle). It can
   key params.
 - A pose (Puppet mode, aia clip <doc> <pose> --pose): a still shape (a smile, a head turned, a mouth shape), keyed

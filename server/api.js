@@ -75,6 +75,8 @@ function exportOptions(body) {
     background: body.background !== false,
     around: body.around === true,
     resolved: body.resolved === true,
+    ...(typeof body.clip === 'string' ? { clip: body.clip } : {}),
+    ...(body.fps === undefined ? {} : { fps: Number(body.fps) }),
   };
 }
 

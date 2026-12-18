@@ -15,7 +15,7 @@ import { momentFlags, momentText, momentValues } from './moment.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
-import { AiaError, boxLine, ok } from './common.js';
+import { AiaError, boxLine, ok, short } from './common.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -34,7 +34,7 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime [--scale n] [--background none] [--context] [--resolved] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|mp4|webm|gif [--clip scene] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--out file]',
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
@@ -45,11 +45,15 @@ export function outputCommands(ctx) {
         'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
         '(aiaRuntime.load(svg, "character.aia"), then play, stop, set and manifest; its top says how). Both are for\n' +
         'the whole document, without ids.\n' +
+        'mp4, webm, gif: a scene of Animate as a video, from its start to its end (a loop once round). --clip says\n' +
+        'which scene (needed when there are several), --fps its frames a second (30; a gif 15), --scale px per unit\n' +
+        '(1). --background none: clear, in a webm or a gif (an mp4 has no clear). Whole artboard, without ids.\n' +
         'With ids, only those objects (and what is inside them) are drawn, framed around them with room for their\n' +
         'strokes; --context draws everything in that frame instead. The editor’s Export section does the same.\n' +
         'From the CLI the file goes to --out, or to the temp folder (the path is printed); over MCP a png comes back\n' +
         'as an image and the other formats as text, or saved to the temp folder when big (the path is said).\n' +
-        'Example: aia export face head eye_l eye_r --format png --scale 2 --background none',
+        'Examples: aia export face head eye_l eye_r --format png --scale 2 --background none;\n' +
+        'aia export demo --format mp4 --clip intro',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const format = args.flags.format ?? 'svg';
@@ -64,18 +68,22 @@ export function outputCommands(ctx) {
           background: background !== 'none',
           around: args.flags.context === true,
           resolved: args.flags.resolved === true,
+          ...(typeof args.flags.clip === 'string' ? { clip: args.flags.clip } : {}),
+          ...(number(args, 'fps') === undefined ? {} : { fps: number(args, 'fps') }),
         });
         const { x, y, width, height } = file.box;
         const size = typeof file.data === 'string' ? file.data.length : file.data.byteLength;
         const kb = `${file.name}: ${Math.round(size / 102.4) / 10} KB`;
-        const text =
-          format === 'aia'
+        const v = file.video;
+        const text = v
+          ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.`
+          : format === 'aia'
             ? `${kb}, the whole document as an app plays it (aia manifest says what it can drive).`
             : format === 'runtime'
               ? `${kb}, the runtime that plays a .aia in a web page (how to use it is at its top).`
               : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
         if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
-        return { ok: true, text, file: { name: file.name, data: String(file.data) } };
+        return { ok: true, text, file: { name: file.name, data: Buffer.isBuffer(file.data) ? file.data : String(file.data) } };
       },
     },
 
