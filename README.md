@@ -9,12 +9,12 @@ previews.
 **The human comes second, but has the last word.** Everything the AI makes opens in a visual editor where a person
 sees it live and can change all of it by hand.
 
-> **Status: rebuild in progress.** aia-studio is being rebuilt from scratch, in parts. Here so far: the desktop
-> app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
+> **Status: 0.8.0, the first release of the rebuild** ([Releases](https://github.com/pederseo-dev/aia-studio/releases)).
+> aia-studio was rebuilt from scratch, in parts. Here so far: the desktop app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
 > groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
 > live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, the
-> `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). The decisions and open topics are in
-> [docs/rebuild.md](docs/rebuild.md). The previous version stays in the tag `v1-final`.
+> `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). Where it stands, what
+> is next and the open topics are in [docs/roadmap.md](docs/roadmap.md) (the full history in [docs/rebuild.md](docs/rebuild.md)). The previous version stays in the tag `v1-final`.
 
 ## Why HTML, CSS, JS and SVG
 
@@ -91,7 +91,7 @@ choose another one.
 | `server/` | The local server on `127.0.0.1` (and the same API inside Vite in development), the documents on disk with their history, the documents folder. |
 | `src/editor/` | The visual editor (plain JS, built with Vite): Design, Animate and Puppet modes with Layers, the canvas tools, the timeline, the Inspector and Export. |
 | `tests/` | Tests (`node --test`). |
-| `docs/` | [rebuild.md](docs/rebuild.md) and, in [docs/v1/](docs/v1/), the records and design docs of the previous version. |
+| `docs/` | [roadmap.md](docs/roadmap.md) (where it stands, what is next), [rebuild.md](docs/rebuild.md) (the rebuild's history and decisions in full) and, in [docs/v1/](docs/v1/), the records and design docs of the previous version. |
 
 Planned, once their design is decided: Lottie, clips that play by themselves (a blink now and then) and gestures,
 and `aia open` to open the editor from the AI's side.

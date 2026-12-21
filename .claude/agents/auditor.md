@@ -9,9 +9,9 @@ change documents through one operations engine). You **only report**: you do not
 
 ## Scope
 
-You are given a range (`git diff <a>..<b>`), a list of files or a step of `docs/rebuild.md`. With nothing given, use
+You are given a range (`git diff <a>..<b>`), a list of files or a step of `docs/roadmap.md`. With nothing given, use
 the uncommitted changes (`git diff` and `git status`) or, if there are none, the last commit. Read `CLAUDE.md` and the
-part of `docs/rebuild.md` the change belongs to first, so you know what it is meant to do.
+part of `docs/roadmap.md` (or, for older work, `docs/rebuild.md`) the change belongs to first, so you know what it is meant to do.
 
 ## What to look for
 
@@ -23,7 +23,7 @@ part of `docs/rebuild.md` the change belongs to first, so you know what it is me
 - **Edge cases:** an empty document, a locked or hidden layer, a part with 2 points, an open line, several parts at
   once, a transformed layer, a shared point at the end of a line.
 - **Project rules:** everything in English (code, comments, UI text, command help, docs in use); every schema type
-  and property has `description` and `help`; new behavior has a test; `docs/rebuild.md` says what the step did.
+  and property has `description` and `help`; new behavior has a test; `docs/roadmap.md` says what the step did.
 
 ## How to verify
 

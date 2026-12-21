@@ -10,7 +10,7 @@ run commands that change them, or commit.
 
 ## Read first
 
-1. `CLAUDE.md` and `docs/rebuild.md` (the decisions, the build plan and the steps done). The decisions are the
+1. `CLAUDE.md`, `docs/roadmap.md` (where it stands, what is next) and `docs/rebuild.md` (each decision in full and the steps done). The decisions are the
    standard you judge against; do not reopen one, but say when the code contradicts it.
 2. The layout: `schema/` (types), `src/core/` (document, operations, geometry, points, draw; no DOM), `src/runtime/`
    (plays a document), `src/editor/` (the editor, plain JS), `server/` (store, API, `aia` commands), `bin/aia.js`,

@@ -1,8 +1,9 @@
 # Rebuild
 
-> Status: **in progress** (started 2026-11-16). The decisions below are agreed with the user; the open topics are
-> listed below. The rebuild was made on the `rebuild` branch, which replaced `main` on 2026-12-18 (decision 18); v1
-> stays in the tag `v1-final`. Work goes on `main`.
+> Status: **history, closed on 2026-12-21.** What is current (where it stands, what is next, open topics, pending
+> items) is in [roadmap.md](roadmap.md); nothing is added here any more. This file keeps each decision in full and
+> each step and review of the rebuild (2026-11-16 to 2026-12-21). The rebuild was made on the `rebuild` branch,
+> which replaced `main` on 2026-12-18 (decision 18); v1 stays in the tag `v1-final`.
 
 ## Why
 
