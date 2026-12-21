@@ -21,10 +21,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          # The npm of Node 24 (11) reads the lock file as it is written here; the one of Node 22 refuses it.
+          node-version: 24
           cache: npm
       # No install scripts: the web build needs neither Electron's nor FFmpeg's binaries (so the tests, which film
       # videos, run before each commit instead: .githooks/pre-commit).
