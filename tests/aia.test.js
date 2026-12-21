@@ -380,7 +380,7 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match((await aia.run('export face box --format runtime')).text, /runtime is for the whole document/);
   const json = await aia.run('export face ink --format json');
   assert.deepEqual(JSON.parse(String(json.file?.data ?? '[]')).map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
-  assert.match((await aia.run('export face --format mov')).text, /--format is one of: png, svg, html, json, aia, runtime, mp4, webm, gif/);
+  assert.match((await aia.run('export face --format mov')).text, /--format is one of: png, svg, html, json, aia, runtime, project, mp4, webm, gif/);
   assert.match((await aia.run('export face --format gif')).text, /no scene to film/);
   assert.match((await aia.run('export face nope --format png')).text, /no object "nope"/);
   assert.match((await aia.run('export face --format png --scale 40')).text, /over 8000 px/);

@@ -42,7 +42,8 @@ button, input, select {
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.4; cursor: default; }
-button.active, button.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+a.button { display: inline-block; text-decoration: none; color: inherit; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; }
+button.active, button.main, a.button.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 input:focus, select:focus, button:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
 kbd { font: 11px ui-monospace, monospace; color: var(--soft); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
 .ico { display: block; }
@@ -126,6 +127,10 @@ button.connect { align-self: center; margin: 0 0 6px 8px; display: inline-flex; 
 button.connect:hover { color: var(--text); }
 button.connect .dot { width: 7px; height: 7px; border-radius: 50%; background: #7bd88f; }
 .connect-dialog { width: min(560px, 92vw); }
+.desktop-extras { margin: 8px 0 12px; padding-left: 18px; }
+.desktop-extras li { margin: 6px 0; }
+/* The web version (decision 19) has no AI and its own notes; the desktop app has neither. */
+body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { display: none; }
 .export-dialog { width: min(460px, 92vw); padding-bottom: 12px; }
 .export-dialog .buttons { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .export-dialog .buttons .spacer { flex: 1; }

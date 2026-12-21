@@ -17,6 +17,8 @@ export function setupAbout() {
     dialog.showModal();
   });
 
+  // The web version is always the latest; the update notice is the desktop app's.
+  if (api.web) return;
   api
     .update()
     .then(({ latest, url }) => {

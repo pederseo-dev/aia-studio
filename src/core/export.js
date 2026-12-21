@@ -1,0 +1,169 @@
+// Export: a document, or what is selected in it, as a file to use outside aia-studio. One function for the editor's
+// Export section (POST /api/documents/<id>/export, or the web version's own backend) and `aia export`, so the person
+// and the AI get the same file. What makes pictures and videos comes in as tools (server/export.js, src/web/export.js).
+//   png   the drawing as an image, at a scale, with the document's background or clear
+//   svg   the same drawing as vector graphics
+//   html  one page that plays the whole document with the runtime inside
+//   json  the objects as they are saved (with what is inside them), or with shared points placed (resolved)
+//   aia   the file an app loads to have the character: the document as it plays, its pictures inside (decision 17)
+//   project  the document with its history and all its assets, to open in aia-studio again (core/project.js)
+//   runtime  the runtime for apps as one script with no dependencies, that plays a .aia (aia-runtime.js)
+// With ids, only those objects are drawn (and what is inside them, in the layers that hold them), framed around
+// them; `around` draws everything in that frame instead.
+
+import { findObject, subtree } from './document.js';
+import { DEFAULTS, toSvg } from './draw.js';
+import { measure, unionBox } from './measure.js';
+import { resolveDoc } from './points.js';
+import { aiaFileOf } from './aiaFile.js';
+import { StoreError } from './store.js';
+import { VIDEO_FORMATS, artboardOf, scenesOf, videoPlan } from './film.js';
+import { PROJECT_EXTENSION } from './project.js';
+
+/**
+ * @typedef {import('./document.js').Doc} Doc
+ * @typedef {import('./document.js').DocObject} DocObject
+ * @typedef {import('./geometry.js').Box} Box
+ * @typedef {import('./film.js').VideoPlan} VideoPlan
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | import('./film.js').VideoFormat} ExportFormat
+ * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number }} ExportOptions
+ *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
+ *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
+ *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second
+ * @typedef {{ data: Uint8Array, scene: string, frames: number, fps: number, width: number, height: number, seconds: number }} Film
+ *   a filmed scene; seconds: the scene's length
+ * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film }} ExportFile
+ * @typedef {{
+ *   png(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
+ *   film(doc: Doc, assets: Record<string, string>, plan: VideoPlan): Promise<Film>,
+ *   runtime(): string | Promise<string>,
+ *   videoFormats: import('./film.js').VideoFormat[],
+ *   noVideo?: string,
+ * }} ExportTools
+ *   what each place has to make files with: in Node resvg and ffmpeg (server/export.js), in the web version the
+ *   browser's canvas and recorder (src/web/export.js). videoFormats: the ones it can film; noVideo: why the others
+ *   cannot be made there
+ * @typedef {ReturnType<typeof import('./store.js').createStore>} Store
+ */
+
+export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime', 'project', ...VIDEO_FORMATS]);
+const PNG_MAX = 8000;
+
+/** @param {string} message */
+const refuse = (message) => new StoreError(message, 400);
+
+/**
+ * The frame of some objects: their box, with room for half the widest stroke in them (strokes are drawn on the
+ * outline, half outside), in whole units.
+ * @param {Doc} doc @param {string[]} ids @returns {Box}
+ */
+function frameOf(doc, ids) {
+  const box = unionBox(measure(doc, ids).map((m) => m.box));
+  if (!box) throw refuse(`${ids.join(', ')} ${ids.length === 1 ? 'draws' : 'draw'} nothing to export`);
+  const parts = ids.flatMap((id) => subtree(doc, id)).filter((o) => o.type === 'path' && o.stroke !== null);
+  const pad = Math.max(0, ...parts.map((p) => Number(p.strokeWidth ?? DEFAULTS.strokeWidth) / 2)) + 1;
+  const x = Math.floor(box.x - pad);
+  const y = Math.floor(box.y - pad);
+  return { x, y, width: Math.ceil(box.x + box.width + pad) - x, height: Math.ceil(box.y + box.height + pad) - y };
+}
+
+/**
+ * A document, or some of its objects, as a file.
+ * @param {Store} store
+ * @param {string} id @param {Doc} document @param {ExportOptions} options @param {ExportTools} tools
+ * @returns {Promise<ExportFile>}
+ */
+export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps }, tools) {
+  if (!EXPORT_FORMATS.includes(format)) throw refuse(`The format is one of: ${EXPORT_FORMATS.join(', ')}`);
+  for (const n of ids) if (!findObject(document, n)) throw refuse(`${id} has no object "${n}"`);
+  const artboard = { x: 0, y: 0, ...artboardOf(document) };
+  const stem = ids.length ? `${id}-${ids.slice(0, 3).join('-')}${ids.length > 3 ? '-etc' : ''}` : id;
+  if (format === 'json') {
+    const source = resolved ? resolveDoc(document) : document;
+    const value = ids.length ? [...new Set(ids.flatMap((n) => subtree(source, n)))] : source;
+    return { name: `${stem}.json`, mime: 'application/json', data: `${JSON.stringify(value, null, 2)}\n`, box: ids.length ? frameOf(document, ids) : artboard };
+  }
+  if ((format === 'aia' || format === 'runtime' || format === 'project') && ids.length) throw refuse(`${format} is for the whole document: export it without ids`);
+  if (format === 'project') {
+    return { name: `${id}.${PROJECT_EXTENSION}`, mime: 'application/json', data: `${JSON.stringify(await store.project(id))}\n`, box: artboard };
+  }
+  if (format === 'mp4' || format === 'webm' || format === 'gif') {
+    if (ids.length) throw refuse(`${format} films a whole scene: export it without ids (--clip says which scene)`);
+    if (!tools.videoFormats.includes(format)) throw refuse(tools.noVideo ?? `${format} cannot be made here`);
+    const plan = videoPlan(document, { format, clip, fps, scale, background });
+    if ('problem' in plan) throw refuse(plan.problem);
+    const video = await tools.film(document, await store.assetUrls(id, document), plan);
+    const mime = { mp4: 'video/mp4', webm: 'video/webm', gif: 'image/gif' }[format];
+    return { name: `${id}-${plan.scene}.${format}`, mime, data: video.data, box: artboard, video };
+  }
+  if (format === 'runtime') return { name: 'aia-runtime.js', mime: 'text/javascript', data: runtimeScript(await tools.runtime()), box: artboard };
+  const assets = await store.assetUrls(id, document);
+  if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
+  if (format === 'html') {
+    if (ids.length) throw refuse('html plays the whole document: export it without ids');
+    const scenes = scenesOf(document).map((o) => o.id);
+    if (clip !== undefined && !scenes.includes(clip)) throw refuse(`--clip for html names a scene it plays (scenes: ${scenes.join(', ') || 'none'})`);
+    return { name: `${id}.html`, mime: 'text/html', data: htmlPage(document, assets, clip ?? scenes[0], await tools.runtime()), box: artboard };
+  }
+  const region = ids.length ? frameOf(document, ids) : artboard;
+  const drawn = background ? document : { ...document, meta: { ...document.meta, background: null } };
+  const svg = toSvg(drawn, { assetUrl: (src) => assets[src] ?? null, ...(ids.length && !around ? { only: ids } : {}), region });
+  if (format === 'svg') return { name: `${stem}.svg`, mime: 'image/svg+xml', data: svg, box: region };
+  if (!Number.isFinite(scale) || scale <= 0) throw refuse('The scale is a number above 0');
+  const width = Math.round(region.width * scale);
+  if (width > PNG_MAX || region.height * scale > PNG_MAX) throw refuse(`At ${scale}× the image would be over ${PNG_MAX} px: use a smaller scale`);
+  return { name: `${stem}${scale === 1 ? '' : `@${scale}x`}.png`, mime: 'image/png', data: await tools.png(svg, Math.max(1, width)), box: region };
+}
+
+/** The runtime for apps, with how to use it at its top. @param {string} runtime the bundled runtime */
+function runtimeScript(runtime) {
+  return `// aia-studio runtime: plays a .aia file in a web page, with no dependencies.
+//   <svg id="character"></svg>
+//   <script src="aia-runtime.js"></script>
+//   <script>
+//     aiaRuntime.load(document.getElementById('character'), 'character.aia').then((player) => {
+//       player.play('idle');                  // puppet clips stack; stop('idle') fades one out, stop() all
+//       player.set({ head_turn: 0.5 });       // params blend the poses
+//       console.log(player.manifest());       // the params and clips, for the app's AI
+//     });
+//   </script>
+// aiaRuntime.open(svg, file) takes a .aia already read (its JSON parsed); aiaRuntime.createPlayer(svg, doc) a document.
+// load fetches the file, so the page is served over http(s), not opened from a file.
+${runtime}`;
+}
+
+/**
+ * A web page that plays a document with the runtime, with nothing else to load: its .aia goes inside. It plays a
+ * scene over and over (a scene that plays once starts again a second after its end); with no scene, it shows the
+ * setup, and the page's player (window.player) plays what is asked.
+ * @param {Doc} doc @param {Record<string, string>} assets data URLs by name @param {string | undefined} scene
+ * @param {string} runtime the bundled runtime
+ */
+function htmlPage(doc, assets, scene, runtime) {
+  /** @param {string} text */
+  const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const file = JSON.stringify(aiaFileOf(doc, assets)).replace(/</g, '\\u003c');
+  const clip = scene ? findObject(doc, scene) : undefined;
+  const again = clip && (clip.loop ?? 'once') === 'once' ? (Number(clip.duration ?? 1) + 1) * 1000 : 0;
+  const name = JSON.stringify(scene ?? '').replace(/</g, '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(String(doc.meta.name ?? 'aia-studio'))}</title>
+<style>html, body { margin: 0; height: 100%; } body { display: grid; place-items: center; background: #2b2a33; } svg { max-width: 100vw; max-height: 100vh; height: auto; }</style>
+</head>
+<body>
+<svg id="aia" xmlns="http://www.w3.org/2000/svg"></svg>
+<script type="application/json" id="aia-file">${file}</script>
+<script>
+${runtime}</script>
+<script>
+window.player = aiaRuntime.open(document.getElementById('aia'), JSON.parse(document.getElementById('aia-file').textContent));
+${scene ? `player.play(${name});${again ? `\nsetInterval(() => player.play(${name}), ${again});` : ''}` : ''}
+</script>
+</body>
+</html>
+`;
+}

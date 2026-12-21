@@ -23,6 +23,38 @@
   2. The closing reviews: `architecture`, `auditor` and `ai-tester`.
   3. The fixes they bring, released as 0.8.1. That also tries the update notice from an installed 0.8.0.
 
+## Now: the web version (decision 19, 2026-12-21)
+
+aia-studio also runs as a static page on GitHub Pages, free to use in the browser. It is the same editor with
+another backend, not a fork: a Vite build (`npm run build:web`) swaps `src/editor/api.js` for `src/web/api.js`, which
+runs the same store (`src/core/store.js`) over the browser's IndexedDB instead of the documents folder.
+
+- **What the web has:** Design, Animate and Puppet whole; export to PNG, SVG, HTML, JSON, `.aia`, the runtime and
+  WebM (recorded by the browser, in real time).
+- **What only the desktop app has** (a "Desktop app" button in the web lists them and links to the releases): the
+  AI (Connect AI, the `aia` CLI and the MCP), MP4 and GIF, the documents as files in a folder, the update notice.
+- **The project file** (`.aiaproj`): a document with its pictures and its history in one file, saved with Export
+  and opened with Open project file…, in both. It is how work moves between the web and the desktop app (the
+  browser's storage can be cleared). `aia export --format project` and `aia import` do the same for the AI.
+- Published by a GitHub Actions workflow when a release is published (or by hand).
+
+**Built (2026-12-21):**
+- `src/core/store.js` is the store over a files interface; `server/store.js` gives it the folder, `src/web/files.js`
+  IndexedDB. `src/core/export.js` takes the tools that make pictures and videos (`server/export.js`: resvg and
+  ffmpeg; `src/web/export.js`: the canvas and MediaRecorder). `src/core/runtimeBundle.js` bundles the runtime from
+  sources it is given (the same bytes as before in Node).
+- The project file (`src/core/project.js`): Export → Project file, ☰ → Open project file…, `POST
+  /api/documents/import`, `aia export --format project`, `aia import`. Opening checks the document against the schema.
+- The web: `src/web/api.js`, `vite.web.config.js` (`npm run build:web`, `dev:web` and `preview:web`, on port 5175
+  so the desktop editor keeps 5174), the Desktop app button and dialog (`src/editor/desktopApp.js`), WebM only in
+  Animate's Export, About without the update notice. Tests in `tests/web.test.js`; tried in the browser (draw,
+  undo, pictures, every export, a project opened, a reload).
+- `.github/workflows/pages.yml` publishes `dist-web/` when a release is published, or by hand.
+
+**Left:** turn Pages on once (Settings → Pages → Source: GitHub Actions; Settings → Environments → github-pages:
+allow the tags `v*`, so a release can publish) and run the workflow; the WebM is recorded
+in real time, so a long scene takes as long to export; a link to the web version in the README once it is up.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -136,6 +168,8 @@ Each links to its full text in rebuild.md.
     the live character leads; `.aia` as one JSON; video with ffmpeg.
 18. [Release](rebuild.md#18-release-windows-first-no-signing-a-notice-for-updates-rebuild-becomes-main-2026-12-18):
     Windows first, no signing, an update notice, 0.8.0.
+19. [The web version](#now-the-web-version-decision-19-2026-12-21): the same editor as a static page, without the AI;
+    the project file moves work between the web and the app.
 
 ## How we work
 

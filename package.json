@@ -20,6 +20,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:web": "vite build --config vite.web.config.js",
+    "dev:web": "vite --config vite.web.config.js",
+    "preview:web": "vite preview --config vite.web.config.js",
     "start": "node server/app.js",
     "app": "vite build && electron .",
     "dist:win": "vite build && electron-builder --win",

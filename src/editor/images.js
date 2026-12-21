@@ -1,8 +1,9 @@
-// Image layers in the editor: the picture is uploaded to the document's assets folder (the server names it and reads
-// its size) and the layer is made with the same operations `aia image` uses (addImageOps in core/images.js). They
-// come in from Image… in the Layers menu or by dropping picture files on the canvas.
+// Image layers in the editor: the picture is saved in the document's assets (the store names it and reads its size)
+// and the layer is made with the same operations `aia image` uses (addImageOps in core/images.js). They come in from
+// Image… in the Layers menu or by dropping picture files on the canvas.
 
 import { addImageOps } from '../core/images.js';
+import { api } from './api.js';
 import { newLayerPlace } from './layers.js';
 import { notify, run, state } from './state.js';
 import { area, toDoc } from './view.js';
@@ -17,22 +18,18 @@ const PICTURE = /\.(png|jpe?g|webp|svg)$/i;
 const PICTURE_TYPE = /^image\/(png|jpeg|webp|svg\+xml)$/;
 
 /** Where the canvas asks for an asset file of the active document. @param {string} src */
-export const assetUrl = (src) => (state.active ? `/api/documents/${encodeURIComponent(state.active)}/assets/${encodeURIComponent(src)}` : null);
+export const assetUrl = (src) => (state.active ? api.assetUrl(state.active, src) : null);
 
 /** The files that are pictures. @param {Iterable<File>} files */
 const picturesOf = (files) => [...files].filter((f) => PICTURE_TYPE.test(f.type) || PICTURE.test(f.name));
 
 /**
- * Uploads a picture to the active document's assets folder.
+ * Saves a picture in the active document's assets.
  * @param {File} file
  * @returns {Promise<{ src: string, naturalWidth: number, naturalHeight: number }>}
  */
-async function upload(file) {
-  const id = encodeURIComponent(/** @type {string} */ (state.active));
-  const response = await fetch(`/api/documents/${id}/assets?name=${encodeURIComponent(file.name || 'image.png')}`, { method: 'POST', body: file });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error ?? `${response.status} ${response.statusText}`);
-  return data;
+function upload(file) {
+  return api.saveAsset(/** @type {string} */ (state.active), file);
 }
 
 /**

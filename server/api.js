@@ -6,6 +6,7 @@
 //   POST   /api/documents                   { name, width?, height?, background? } → a new document
 //   GET    /api/documents/<id>              { document, canUndo, canRedo }
 //   DELETE /api/documents/<id>
+//   POST   /api/documents/import            a project file (core/project.js) → it opened as a new document
 //   POST   /api/documents/<id>/ops          { ops, note? } → applies a batch
 //   POST   /api/documents/<id>/undo | redo   undo takes { skip: true } to drop a step that cannot be undone
 //   POST   /api/documents/<id>/assets?name=<file name>   the picture's bytes → { src, naturalWidth, naturalHeight, … }
@@ -23,6 +24,8 @@ import { exportFile } from './export.js';
 export const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ORIGIN = 'user';
 const BODY_MAX = 4 * 1024 * 1024;
+/** A project file carries its pictures inside. */
+const PROJECT_MAX = 256 * 1024 * 1024;
 
 /**
  * @param {import('node:http').ServerResponse} res
@@ -36,12 +39,12 @@ export function respond(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-/** @param {import('node:http').IncomingMessage} req */
-async function readBody(req) {
+/** @param {import('node:http').IncomingMessage} req @param {number} [max] */
+async function readBody(req, max = BODY_MAX) {
   let text = '';
   for await (const piece of req) {
     text += piece;
-    if (text.length > BODY_MAX) throw new StoreError('The request is too big', 413);
+    if (text.length > max) throw new StoreError('The request is too big', 413);
   }
   try {
     return JSON.parse(text || '{}');
@@ -109,6 +112,7 @@ export function createApi({ store, events, connect, update }) {
       return null;
     }
     if (!action) {
+      if (id === 'import' && method === 'POST') return store.importProject(await readBody(req, PROJECT_MAX));
       if (method === 'GET') return store.get(id, ORIGIN);
       if (method === 'DELETE') return store.remove(id).then(() => ({ deleted: id }));
       return null;

@@ -132,7 +132,8 @@ let sending = 0;
  * editor's own comes back too; it is the same document, so nothing moves.
  */
 export function followChanges() {
-  if (typeof EventSource === 'undefined') return;
+  // The web version has no AI, so nothing else changes its documents.
+  if (api.web || typeof EventSource === 'undefined') return;
   const events = new EventSource('/api/events');
   events.addEventListener('document', async (event) => {
     const { id } = JSON.parse(/** @type {MessageEvent} */ (event).data);
@@ -224,6 +225,28 @@ export function createDocument(meta) {
     setSelection([]);
     take(result);
   });
+}
+
+/**
+ * Opens a project file (core/project.js) as a new document, in a tab of its own. Its id may differ from the one it
+ * was saved with, when that one is taken here: the notice says so.
+ * @param {File} file
+ */
+export async function openProject(file) {
+  let project;
+  try {
+    project = JSON.parse(await file.text());
+  } catch {
+    return notify(`${file.name} is not a project file`);
+  }
+  try {
+    const { id } = await api.importProject(project);
+    await open(id);
+    const saved = typeof project?.id === 'string' ? project.id : '';
+    if (!state.notice) notify(saved && saved !== id ? `Opened ${file.name} as ${id} (${saved} is taken here)` : `Opened ${file.name}`);
+  } catch (e) {
+    notify(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** @param {string} id */

@@ -3,15 +3,17 @@
 //   Design   the drawing (or what is selected): PNG at a scale, SVG, or the raw JSON of the objects
 //   Animate  a scene as a video (MP4, WebM or GIF, made by ffmpeg on the server), or one HTML page that plays it all
 //   Puppet   the character for an app: the .aia it loads and the runtime that plays it (an app needs both)
-// The server makes each file (POST /api/documents/<id>/export, server/export.js), the same as `aia export`, so the
-// person and the AI get the same pixels. The choices are kept per person in the browser.
+//   Project file  the whole document with its history and pictures, to open in aia-studio again (decision 19)
+// The backend makes each file (POST /api/documents/<id>/export, server/export.js; in the web version src/web/api.js),
+// the same as `aia export`, so the person and the AI get the same pixels. The web version records only WebM (with
+// the background). The choices are kept per person in the browser.
 
 import { api } from './api.js';
 import { DEFAULT_FPS, filmSize, frameTimes, scenesOf } from '../core/film.js';
 import { onChange, state } from './state.js';
 
 /**
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'mp4' | 'webm' | 'gif'} Format
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'mp4' | 'webm' | 'gif'} Format
  * @typedef {import('../core/film.js').VideoFormat} VideoFormat
  * @typedef {{ format: VideoFormat, rates: Record<VideoFormat, number>, scale: number, background: boolean }} VideoChoices
  *   rates: frames a second for each format (a gif has fewer by default, as aia export)
@@ -29,12 +31,13 @@ const FORMATS = {
   html: ['HTML', 'One web page that plays the scene over and over, with nothing else to load (its player plays the rest)'],
   aia: ['.aia', 'The file an app loads to have the character live: the whole document as it plays, its pictures inside'],
   runtime: ['Runtime', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
+  project: ['Project file', 'The whole document with its history and pictures (.aiaproj), to open again with ☰ → Open project file…'],
   mp4: ['MP4', 'A video that plays everywhere (H.264), with the background'],
   webm: ['WebM', 'A video for the web (VP9) that can be clear around the drawing'],
   gif: ['GIF', 'A looping animation for chats and pages: few colors, bigger files'],
 };
-/** A video's formats (Animate). */
-const VIDEO = /** @type {VideoFormat[]} */ (['mp4', 'webm', 'gif']);
+/** A video's formats (Animate): the web version records only WebM, with the background (MP4 and GIF need ffmpeg). */
+const VIDEO = /** @type {VideoFormat[]} */ (api.web ? ['webm'] : ['mp4', 'webm', 'gif']);
 const RATES = [12, 15, 24, 30, 60];
 /** The drawing's formats (Design), picked in a list with their options. */
 const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
@@ -42,7 +45,7 @@ const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
 /** @returns {ExportChoices} */
 function loadChoices() {
   /** @type {ExportChoices} */
-  const fallback = { format: 'png', scale: 1, background: true, around: false, resolved: false, video: { format: 'mp4', rates: { ...DEFAULT_FPS }, scale: 1, background: true } };
+  const fallback = { format: 'png', scale: 1, background: true, around: false, resolved: false, video: { format: VIDEO[0], rates: { ...DEFAULT_FPS }, scale: 1, background: true } };
   try {
     // What was kept, each value checked: one that is not a choice here (an older or edited one) is the default.
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {};
@@ -57,8 +60,8 @@ function loadChoices() {
       around: yes(saved.around, false),
       resolved: yes(saved.resolved, false),
       video: {
-        format: pick(video.format, VIDEO, 'mp4'),
-        rates: /** @type {Record<VideoFormat, number>} */ (Object.fromEntries(VIDEO.map((f) => [f, pick(video.rates?.[f], RATES, DEFAULT_FPS[f])]))),
+        format: pick(video.format, VIDEO, VIDEO[0]),
+        rates: /** @type {Record<VideoFormat, number>} */ (Object.fromEntries(Object.entries(DEFAULT_FPS).map(([f, rate]) => [f, pick(video.rates?.[f], RATES, rate)]))),
         scale: pick(video.scale, SCALES, 1),
         background: yes(video.background, true),
       },
@@ -332,6 +335,9 @@ function drawingControls(box, ids) {
 /** The scene last filmed or picked in Export, for the next time it opens. @type {string | null} */
 let lastScene = null;
 
+/** What the status says while a scene is filmed: the web version records it as it plays. @param {import('../core/document.js').DocObject} clip */
+const filmingText = (clip) => (api.web ? `Recording (${Number(clip.duration ?? 1)} s, as it plays)…` : 'Filming…');
+
 /**
  * Animate's part: a scene as a video, with its options, and the web page that plays it. It follows the document: a
  * scene made, renamed or deleted, or a new length, shows.
@@ -375,17 +381,18 @@ function videoControls(box) {
       row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(fps), (value) => (v.rates[v.format] = Number(value)))),
       row('Scale', 'Pixels per unit of the artboard', select('Scale', SCALES.map((x) => [`${x}×`, String(x)]), String(v.scale), (value) => (v.scale = Number(value)))),
     ];
-    if (v.format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
+    if (api.web) rows.push(helpText('MP4, GIF and a WebM clear around the drawing are made by the desktop app (Desktop app, at the top right).'));
+    else if (v.format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
     const status = document.createElement('span');
     status.className = 'export-status';
-    status.textContent = filming ? 'Filming…' : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps).length} frames · ${width} × ${height} px`;
+    status.textContent = filming ? filmingText(clip) : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps).length} frames · ${width} × ${height} px`;
     const go = button('Export', 'Film the scene and save the video', async () => {
       if (!state.active) return;
       filming = true;
       go.disabled = true;
-      status.textContent = 'Filming…';
+      status.textContent = filmingText(clip);
       try {
-        const { blob, name } = await api.exportFile(state.active, { format: v.format, clip: scene, fps, scale: v.scale, background: v.format === 'mp4' || v.background });
+        const { blob, name } = await api.exportFile(state.active, { format: v.format, clip: scene, fps, scale: v.scale, background: api.web || v.format === 'mp4' || v.background });
         lastScene = scene;
         saveFile(blob, name);
         status.textContent = name;
@@ -455,12 +462,16 @@ export function openExportDialog() {
     { mode: 'design', title: 'Design', about: 'An image of the drawing' },
     { mode: 'animate', title: 'Animate', about: 'A scene as a video' },
     { mode: 'puppet', title: 'Puppet', about: 'The character for an app' },
+    { mode: 'project', title: 'Project file', about: 'To keep or move this document' },
   ].map(({ mode, title, about }) => {
     const box = document.createElement('div');
     box.className = 'export-body';
     if (mode === 'design') drawingControls(box, selectedDrawn());
     else if (mode === 'animate') videoControls(box);
-    else fileButtons(box, 'An app needs both files: the .aia (the character, its pictures inside) and Runtime (aia-runtime.js, which plays it: play, stop, set, manifest).', ['aia', 'runtime']);
+    else if (mode === 'project') {
+      const where = api.web ? ' Documents here live in this browser, and clearing its data deletes them: keep a copy.' : '';
+      fileButtons(box, `The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`, ['project']);
+    } else fileButtons(box, 'An app needs both files: the .aia (the character, its pictures inside) and Runtime (aia-runtime.js, which plays it: play, stop, set, manifest).', ['aia', 'runtime']);
     const head = document.createElement('header');
     const name = heading(title, about);
     const sub = document.createElement('span');

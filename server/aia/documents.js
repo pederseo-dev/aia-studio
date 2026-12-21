@@ -62,6 +62,26 @@ export function documentsCommands(ctx) {
       },
     },
 
+    import: {
+      usage: 'aia import <file.aiaproj>',
+      summary: 'Opens a project file (.aiaproj) as a new document, with its pictures and its history',
+      details:
+        'A project file is a whole document with its history and pictures, made by aia export <doc> --format project\n' +
+        'or by Export in the editor, the web version’s included. The new document keeps the project’s id (another one\n' +
+        'when that is taken: the answer says which), and its undo goes on as it was. <file> is a path on this computer.',
+      run: async (args) => {
+        const file = need(args, 0, 'the project file');
+        let value;
+        try {
+          value = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));
+        } catch (e) {
+          throw new AiaError(e.code === 'ENOENT' ? `There is no file ${file}` : `${file} is not a project file: ${e.message}`);
+        }
+        const { id, document } = await store.importProject(value);
+        return ok(`Opened ${file} as ${id} («${document.meta.name ?? id}», ${document.objects.length} objects). Next: aia bounds ${id}`);
+      },
+    },
+
     show: {
       usage: 'aia show <doc> [id] [--resolved]',
       summary: 'The document as it is saved (JSON), or one object with what is inside it',

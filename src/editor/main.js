@@ -20,6 +20,8 @@ import { renderOptions } from './options.js';
 import { renderInspector } from './inspector.js';
 import { setupPanels } from './panels.js';
 import { setupConnectAi } from './connectAi.js';
+import { setupDesktopApp } from './desktopApp.js';
+import { api } from './api.js';
 import { setupAbout } from './about.js';
 import { renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
 import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
@@ -27,6 +29,8 @@ import { setupImageDrop } from './images.js';
 import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
 import { followChanges, onChange, redo, restore, setTool, state, undo, walkParts } from './state.js';
 
+// The web version (decision 19) has no AI: the Desktop app button stands where Connect AI is.
+if (api.web) document.body.setAttribute('data-web', '');
 placeIcons(document);
 setupPanels();
 setupDropdowns();
@@ -42,7 +46,8 @@ setupBoneTools();
 setupSelectTool();
 setupPointEdit();
 setupImageDrop();
-setupConnectAi();
+if (api.web) setupDesktopApp();
+else setupConnectAi();
 setupAbout();
 setupNavigation(renderCanvas);
 setupPuppetPanels();

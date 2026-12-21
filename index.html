@@ -16,6 +16,7 @@
           <div id="menu" class="menu" role="menu" hidden>
             <button type="button" role="menuitem" data-action="new">New file…</button>
             <button type="button" role="menuitem" data-action="open">Open…</button>
+            <button type="button" role="menuitem" data-action="openProject" title="Open a project file (.aiaproj) as a new document: one saved with Export, here, in the web version or on another computer">Open project file…</button>
             <hr />
             <button type="button" role="menuitem" data-action="settings" data-requires-doc>Project Settings…</button>
             <button type="button" role="menuitem" data-action="export" data-requires-doc title="The document as a file: a picture, a page, or the .aia an app loads">Export…</button>
@@ -33,6 +34,7 @@
         <span id="notice" role="status"></span>
         <a id="update-link" class="update" target="_blank" rel="noopener" hidden></a>
         <button id="connect-button" type="button" class="connect" title="Connect AI: Claude Desktop or another AI" aria-haspopup="dialog"><span class="with-icon" data-icon="plug"><span id="connect-label">Connect AI</span></span><span id="connect-dot" class="dot" hidden></span></button>
+        <button id="desktop-button" type="button" class="connect" title="The desktop app: an AI draws and animates with you, MP4 and GIF video" aria-haspopup="dialog" hidden><span class="with-icon" data-icon="download">Desktop app</span></button>
       </div>
       <!-- Row 2, in the columns of the panels below: the tools (over Layers), the selection (over the canvas), and
            the modes (over the right panel) -->
@@ -177,6 +179,22 @@
       <div class="buttons"><button type="button" data-close>Close</button></div>
     </dialog>
 
+    <dialog id="desktop-dialog" class="connect-dialog">
+      <h2>aia-studio for your computer</h2>
+      <p class="faint">This is the web version: everything to draw, rig and animate, kept in this browser. The desktop app (Windows) is the same editor with more:</p>
+      <ul class="desktop-extras">
+        <li><strong>Your AI works with you.</strong> Connect Claude Desktop or another AI (Cursor, VS Code, Claude Code, Codex…): it draws, rigs and animates on the same documents through the <code>aia</code> commands and the MCP, and you see each change live.</li>
+        <li><strong>MP4 and GIF video</strong>, made by FFmpeg, and WebM with a clear background. Here, WebM with the background.</li>
+        <li><strong>Documents as files</strong> in a folder on your computer, not in the browser's storage.</li>
+        <li><strong>A notice when a new version is out.</strong></li>
+      </ul>
+      <p class="faint">To move a document between them, use Export → Project file here, and Open project file… there (or the other way round).</p>
+      <div class="buttons">
+        <button type="button" data-close>Close</button>
+        <a class="button main" href="https://github.com/pederseo-dev/aia-studio/releases/latest" target="_blank" rel="noopener">Download the desktop app</a>
+      </div>
+    </dialog>
+
     <dialog id="shortcuts-dialog">
       <h2>Keyboard shortcuts</h2>
       <table class="shortcuts">
@@ -223,10 +241,12 @@
       <h2><img src="/logo.svg" alt="" width="22" height="22" /> aia-studio</h2>
       <p><strong id="about-version"></strong></p>
       <p class="faint">Documents in <code id="about-documents"></code></p>
+      <p class="faint" data-web-only>This is the web version. Your documents stay in this browser: clearing its data for this site deletes them, so keep a copy with Export → Project file.</p>
       <h3>Licenses</h3>
       <p>aia-studio is free software under the <a href="https://github.com/pederseo-dev/aia-studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>. What you draw and animate with it is yours.</p>
-      <p>Video is made by <a href="https://ffmpeg.org/" target="_blank" rel="noopener">FFmpeg</a>, which comes with the app as its own program. That build is licensed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL v3</a>: its license (<code>ffmpeg.exe.LICENSE</code>) and where its source is (<code>ffmpeg.exe.README</code>) are in the app's folder, under <code>resources\app.asar.unpacked\node_modules\ffmpeg-static</code>.</p>
-      <p>Built with <a href="https://www.electronjs.org/" target="_blank" rel="noopener">Electron</a>, <a href="https://github.com/thx/resvg-js" target="_blank" rel="noopener">resvg-js</a>, the <a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">MCP SDK</a> and <a href="https://zod.dev/" target="_blank" rel="noopener">Zod</a> (MIT and similar licenses).</p>
+      <p data-desktop-only>Video is made by <a href="https://ffmpeg.org/" target="_blank" rel="noopener">FFmpeg</a>, which comes with the app as its own program. That build is licensed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL v3</a>: its license (<code>ffmpeg.exe.LICENSE</code>) and where its source is (<code>ffmpeg.exe.README</code>) are in the app's folder, under <code>resources\app.asar.unpacked\node_modules\ffmpeg-static</code>.</p>
+      <p data-desktop-only>Built with <a href="https://www.electronjs.org/" target="_blank" rel="noopener">Electron</a>, <a href="https://github.com/thx/resvg-js" target="_blank" rel="noopener">resvg-js</a>, the <a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">MCP SDK</a> and <a href="https://zod.dev/" target="_blank" rel="noopener">Zod</a> (MIT and similar licenses).</p>
+      <p data-web-only>Built with <a href="https://vite.dev/" target="_blank" rel="noopener">Vite</a> (MIT license).</p>
       <p><a href="https://github.com/pederseo-dev/aia-studio/releases" target="_blank" rel="noopener">Releases</a> · <a href="https://github.com/pederseo-dev/aia-studio" target="_blank" rel="noopener">Source</a></p>
       <div class="buttons"><button type="button" data-close>Close</button></div>
     </dialog>

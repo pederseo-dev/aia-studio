@@ -36,6 +36,7 @@ const EXPORT_FLAGS = /** @type {Record<import('../export.js').ExportFormat, stri
   json: ['resolved'],
   aia: [],
   runtime: [],
+  project: [],
   mp4: ['clip', 'fps', 'scale', 'background'],
   webm: ['clip', 'fps', 'scale', 'background'],
   gif: ['clip', 'fps', 'scale', 'background'],
@@ -46,7 +47,7 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|mp4|webm|gif [--clip scene] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|project|mp4|webm|gif [--clip scene] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--out file]',
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
@@ -58,6 +59,8 @@ export function outputCommands(ctx) {
         'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
         '(aiaRuntime.load(svg, "character.aia"), then play, stop, set and manifest; its top says how). Both are for\n' +
         'the whole document, without ids.\n' +
+        'project: the document with its history and all its pictures (<id>.aiaproj), to open in aia-studio again (the\n' +
+        'web version or another computer): aia import <file>, or Open project file… in the editor. Without ids.\n' +
         'mp4, webm, gif: a scene of Animate as a video, from its start to its end (a loop once round). --clip says\n' +
         'which scene (needed when there are several), --fps its frames a second (30; a gif 15), --scale px per unit\n' +
         '(1). --background none: clear, in a webm or a gif (an mp4 has no clear). Whole artboard, without ids.\n' +
@@ -101,7 +104,9 @@ export function outputCommands(ctx) {
             ? `${kb}, the whole document as an app plays it (aia manifest says what it can drive).`
             : format === 'runtime'
               ? `${kb}, the runtime that plays a .aia in a web page (how to use it is at its top).`
-              : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
+              : format === 'project'
+                ? `${kb}, the document with its history and pictures, to open again with aia import or Open project file….`
+                : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
         if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
         return { ok: true, text, file: { name: file.name, data: Buffer.isBuffer(file.data) ? file.data : String(file.data) } };
       },

@@ -3,7 +3,8 @@
 
 import { api } from './api.js';
 import { icon } from './icons.js';
-import { close, createDocument, deleteDocument, notify, open, run, state } from './state.js';
+import { close, createDocument, deleteDocument, notify, open, openProject, run, state } from './state.js';
+import { PROJECT_EXTENSION } from '../core/project.js';
 import { forgetView, zoomFit } from './navigate.js';
 import { openExportDialog } from './exportSection.js';
 
@@ -74,6 +75,17 @@ export const actions = {
       list.append(item);
     }
     openDialog.showModal();
+  },
+  /** The system's file picker for a project file (.aiaproj): it opens as a new document. */
+  openProject() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = `.${PROJECT_EXTENSION},application/json`;
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (file) openProject(file).then(() => zoomFit());
+    });
+    input.click();
   },
   settings() {
     if (!state.document) return;
