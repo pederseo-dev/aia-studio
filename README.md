@@ -9,6 +9,8 @@ previews.
 **The human comes second, but has the last word.** Everything the AI makes opens in a visual editor where a person
 sees it live and can change all of it by hand.
 
+![The aia-studio editor in Puppet mode: the layers on the left, Pip the mascot waving on the canvas, the wave clip's keys on the timeline, and its clips, poses and parameters on the right](docs/screenshot.jpg)
+
 > **Status: 0.8.0, the first release of the rebuild** ([Releases](https://github.com/pederseo-dev/aia-studio/releases)).
 > aia-studio was rebuilt from scratch, in parts. Here so far: the desktop app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
 > groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
