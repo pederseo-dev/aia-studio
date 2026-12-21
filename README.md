@@ -9,6 +9,9 @@ previews.
 **The human comes second, but has the last word.** Everything the AI makes opens in a visual editor where a person
 sees it live and can change all of it by hand.
 
+**Try it in your browser: [aiastudio.pederseo.com](https://aiastudio.pederseo.com/)**, nothing to install. The web
+version is the whole editor (Design, Animate, Puppet and Export) without the AI; the [desktop app](#install) adds it.
+
 ![The aia-studio editor in Puppet mode: the layers on the left, Pip the mascot waving on the canvas, the wave clip's keys on the timeline, and its clips, poses and parameters on the right](docs/screenshot.jpg)
 
 > **Status: 0.8.0, the first release of the rebuild** ([Releases](https://github.com/pederseo-dev/aia-studio/releases)).
@@ -48,7 +51,12 @@ repo's `.mcp.json` registers it for Claude Code.
 
 ## Install
 
-Windows: download `aia-studio-Setup-<version>.exe` from [Releases](https://github.com/pederseo-dev/aia-studio/releases)
+**In the browser:** [aiastudio.pederseo.com](https://aiastudio.pederseo.com/). Your documents stay in that browser
+(clearing its data for the site deletes them), so keep a copy with **Export → Project file** (`.aiaproj`). What only the
+desktop app has: the AI (Connect AI, the `aia` CLI and the MCP), MP4 and GIF video (the web records WebM), and the
+documents as files in a folder. A project file opens in either one with **☰ → Open project file…**.
+
+**Windows:** download `aia-studio-Setup-<version>.exe` from [Releases](https://github.com/pederseo-dev/aia-studio/releases)
 and run it. It installs for your user only, with no admin rights, and opens aia-studio.
 
 - **The installer is not signed yet**, so Windows SmartScreen may warn on the first run. Click **More info → Run

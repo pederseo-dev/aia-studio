@@ -51,9 +51,10 @@ runs the same store (`src/core/store.js`) over the browser's IndexedDB instead o
   undo, pictures, every export, a project opened, a reload).
 - `.github/workflows/pages.yml` publishes `dist-web/` when a release is published, or by hand.
 
-**Left:** turn Pages on once (Settings → Pages → Source: GitHub Actions; Settings → Environments → github-pages:
-allow the tags `v*`, so a release can publish) and run the workflow; the WebM is recorded
-in real time, so a long scene takes as long to export; a link to the web version in the README once it is up.
+**Live** at [aiastudio.pederseo.com](https://aiastudio.pederseo.com/) (2026-12-21): GitHub Pages from Actions, the
+custom domain a CNAME in Cloudflare (DNS only), linked from the README. A release publishes it again once
+Settings → Environments → github-pages allows the tags `v*`. Left: the WebM is recorded in real time, so a long
+scene takes as long to export.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
