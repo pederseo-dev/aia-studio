@@ -143,8 +143,6 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 .export-part .about { color: var(--soft); }
 .export-part .here { margin-left: auto; font-size: 11px; color: var(--accent); }
 .export-dialog .type-help { margin: 0 0 8px; color: var(--faint); }
-/* The web page and the sprite sheet under the video, apart from it. */
-.export-part .apart { margin-top: 12px; }
 .export-dialog input[type="text"] { height: 22px; width: 180px; }
 .export-dialog .prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; }
 .export-dialog .prop-name { color: var(--soft); }

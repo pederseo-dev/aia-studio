@@ -1,5 +1,6 @@
 // Export: the document, or what is selected, as a file. One view, divided by mode, so nobody has to switch modes
-// first: the menu's Export… dialog has a part for each mode, and the Inspector keeps Design's part at its end.
+// first: the menu's Export… dialog has a part for each mode, and the Inspector keeps Design's part at its end. Each
+// part is one list of formats, the options of the one picked, and one Export button.
 //   Design   the drawing (or what is selected): PNG at a scale, SVG, or the raw JSON of the objects
 //   Animate  a scene as a video (MP4, WebM or GIF, made by ffmpeg on the server), a sprite sheet of some clips for a
 //            game (its PNG and JSON in one .zip), or one HTML page that plays it all
@@ -18,15 +19,15 @@ import { isPose, isScene } from '../core/pose.js';
 import { onChange, state } from './state.js';
 
 /**
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'mp4' | 'webm' | 'gif'} Format
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'sprites' | 'mp4' | 'webm' | 'gif'} Format
  * @typedef {import('../core/film.js').VideoFormat} VideoFormat
- * @typedef {{ format: VideoFormat, rates: Record<VideoFormat, number>, scale: number, background: boolean }} VideoChoices
+ * @typedef {{ rates: Record<VideoFormat, number>, scale: number, background: boolean }} VideoChoices
  *   rates: frames a second for each format (a gif has fewer by default, as aia export)
  * @typedef {{ fps: number, scale: number, padding: number, docs: Record<string, SpriteDoc> }} SpriteChoices
  * @typedef {{ clips?: string[], pivot?: string, switches?: Record<string, string>, tint?: string[] }} SpriteDoc
  *   a document's own: the clips checked, the pivot written, the variants picked and what is tinted
- * @typedef {{ format: Format, scale: number, background: boolean, around: boolean, resolved: boolean, video: VideoChoices, sprites: SpriteChoices }} ExportChoices
- *   format: the drawing's last format (Design); video and sprites: Animate's
+ * @typedef {{ format: Format, animate: Format, puppet: Format, scale: number, background: boolean, around: boolean, resolved: boolean, video: VideoChoices, sprites: SpriteChoices }} ExportChoices
+ *   format, animate, puppet: each mode's last format (format is Design's); video and sprites: the options of Animate's
  */
 
 const KEY = 'aia.export';
@@ -40,6 +41,7 @@ const FORMATS = {
   aia: ['.aia', 'The file an app loads to have the character live: the whole document as it plays, its pictures inside'],
   runtime: ['Runtime', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
   project: ['Project file', 'The whole document with its history and pictures (.aiaproj), to open again with ☰ → Open project file…'],
+  sprites: ['Sprite sheet', 'For a 2D game: every frame of the clips checked in one clear PNG, with a JSON that says where each is (as Aseprite’s)'],
   mp4: ['MP4', 'A video that plays everywhere (H.264), with the background'],
   webm: ['WebM', 'A video for the web (VP9) that can be clear around the drawing'],
   gif: ['GIF', 'A looping animation for chats and pages: few colors, bigger files'],
@@ -52,11 +54,15 @@ const SPRITE_RATES = [6, 8, 10, 12, 15, 24, 30];
 const PADDINGS = [0, 1, 2, 4, 8];
 /** The drawing's formats (Design), picked in a list with their options. */
 const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
+/** Animate's formats: a scene as a video, clips as a sprite sheet, a scene as a web page. */
+const ANIMATE = /** @type {Format[]} */ ([...VIDEO, 'sprites', 'html']);
+/** Puppet's formats: an app needs both. */
+const PUPPET = /** @type {Format[]} */ (['aia', 'runtime']);
 
 /** @returns {ExportChoices} */
 function loadChoices() {
   /** @type {ExportChoices} */
-  const fallback = { format: 'png', scale: 1, background: true, around: false, resolved: false, video: { format: VIDEO[0], rates: { ...DEFAULT_FPS }, scale: 1, background: true }, sprites: { fps: SPRITE_FPS, scale: 1, padding: SPRITE_PADDING, docs: {} } };
+  const fallback = { format: 'png', animate: ANIMATE[0], puppet: PUPPET[0], scale: 1, background: true, around: false, resolved: false, video: { rates: { ...DEFAULT_FPS }, scale: 1, background: true }, sprites: { fps: SPRITE_FPS, scale: 1, padding: SPRITE_PADDING, docs: {} } };
   try {
     // What was kept, each value checked: one that is not a choice here (an older or edited one) is the default.
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {};
@@ -67,12 +73,13 @@ function loadChoices() {
     const sprites = saved.sprites ?? {};
     return {
       format: pick(saved.format, DRAWING, 'png'),
+      animate: pick(saved.animate, ANIMATE, ANIMATE[0]),
+      puppet: pick(saved.puppet, PUPPET, PUPPET[0]),
       scale: pick(saved.scale, SCALES, 1),
       background: yes(saved.background, true),
       around: yes(saved.around, false),
       resolved: yes(saved.resolved, false),
       video: {
-        format: pick(video.format, VIDEO, VIDEO[0]),
         rates: /** @type {Record<VideoFormat, number>} */ (Object.fromEntries(Object.entries(DEFAULT_FPS).map(([f, rate]) => [f, pick(video.rates?.[f], RATES, rate)]))),
         scale: pick(video.scale, SCALES, 1),
         background: yes(video.background, true),
@@ -366,51 +373,112 @@ let lastScene = null;
 const filmingText = (clip) => (api.web ? `Recording (${Number(clip.duration ?? 1)} s, as it plays)…` : 'Filming…');
 
 /**
- * Animate's part: a scene as a video, with its options, and the web page that plays it. It follows the document: a
- * scene made, renamed or deleted, or a new length, shows.
+ * A mode's part: its formats in one list, and under it what the one picked is and its controls. The list waits while
+ * a file is being made, so its status is not lost.
+ * @param {HTMLElement} box @param {'animate' | 'puppet'} mode @param {Format[]} formats
+ * @param {(format: Format, box: HTMLElement, busy: (on: boolean) => void) => void} controls
+ */
+function formatControls(box, mode, formats, controls) {
+  const under = document.createElement('div');
+  const list = select('Format', formats.map((f) => [FORMATS[f][0], f]), choices[mode], (value) => {
+    choices[mode] = /** @type {Format} */ (value);
+    keep();
+    show();
+  });
+  const show = () => {
+    const format = choices[mode];
+    const body = document.createElement('div');
+    under.replaceChildren(helpText(`${FORMATS[format][1]}.`), body);
+    controls(format, body, (on) => (list.disabled = on));
+  };
+  box.append(row('Format', 'The kind of file; its options are under it', list), under);
+  show();
+}
+
+/**
+ * Animate's part: a scene as a video or a web page, or some clips as a sprite sheet.
  * @param {HTMLElement} box
  */
-function videoControls(box) {
+function animateControls(box) {
+  // The scene picked holds from one format to another.
+  const scene = { picked: state.clip };
+  formatControls(box, 'animate', ANIMATE, (format, body, busy) => {
+    if (format === 'sprites') spriteControls(body, busy);
+    else if (format === 'html') pageControls(body, scene);
+    else videoControls(body, /** @type {VideoFormat} */ (format), scene, busy);
+  });
+}
+
+/**
+ * The scene to export (the one picked, the last one, or the first) and the row to pick another.
+ * @param {import('../core/document.js').Doc} doc @param {{ picked: string | null }} pick @param {() => void} build
+ */
+function sceneRow(doc, pick, build) {
+  const scenes = scenesOf(doc);
+  const clip = [pick.picked, lastScene].map((id) => scenes.find((o) => o.id === id)).find(Boolean) ?? scenes[0] ?? null;
+  const line = row(
+    'Scene',
+    'The scene to export, from its start to its end (a loop once round, a pingpong there and back)',
+    select('Scene', scenes.map((o) => [o.id, o.id]), clip?.id ?? '', (value) => ((pick.picked = lastScene = value), build())),
+  );
+  return { clip, line };
+}
+
+/**
+ * The web page that plays a scene.
+ * @param {HTMLElement} box @param {{ picked: string | null }} pick
+ */
+function pageControls(box, pick) {
+  const build = () => {
+    const doc = state.document;
+    if (!doc) return;
+    const { clip, line } = sceneRow(doc, pick, build);
+    box.replaceChildren(...(clip ? [line] : []), exportRow('html', clip?.id));
+  };
+  previews.add({ element: box, refresh: build });
+  build();
+}
+
+/**
+ * A scene as a video, with its options. It follows the document: a scene made, renamed or deleted, or a new length,
+ * shows.
+ * @param {HTMLElement} box @param {VideoFormat} format @param {{ picked: string | null }} pick
+ * @param {(on: boolean) => void} busy
+ */
+function videoControls(box, format, pick, busy) {
   const v = choices.video;
-  /** @type {string | null} */
-  let picked = state.clip;
   let filming = false;
   const build = () => {
     const doc = state.document;
     if (!doc) return;
-    const scenes = scenesOf(doc);
-    const page = document.createElement('div');
-    page.className = 'apart';
-    fileButtons(page, 'Or one web page that plays the scene over and over, with nothing else to load.', ['html'], () => scene ?? undefined);
-    // The scene open in the timeline, or the last one picked, or the first.
-    const scene = [picked, lastScene].find((id) => id && scenes.some((o) => o.id === id)) ?? scenes[0]?.id ?? null;
-    if (!scene) {
-      box.replaceChildren(helpText('No scene to film yet: make one in Animate’s timeline.'), page);
+    const { clip, line } = sceneRow(doc, pick, build);
+    if (!clip) {
+      box.replaceChildren(helpText('No scene to film yet: make one in Animate’s timeline.'));
       return;
     }
+    const scene = clip.id;
     /** @param {(value: string) => void} set */
     const then = (set) => (/** @type {string} */ value) => (set(value), keep(), build());
-    const clip = /** @type {import('../core/document.js').DocObject} */ (scenes.find((o) => o.id === scene));
-    const fps = v.rates[v.format];
+    const fps = v.rates[format];
     const { width, height } = filmSize(doc, v.scale);
     const rows = [
-      row('Scene', 'The scene to film, from its start to its end (a loop once round, a pingpong there and back)', select('Scene', scenes.map((o) => [o.id, o.id]), scene, then((value) => (picked = lastScene = value)))),
-      row('Format', FORMATS[v.format][1], select('Format', VIDEO.map((f) => [FORMATS[f][0], f]), v.format, then((value) => (v.format = /** @type {VideoFormat} */ (value))))),
-      row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(fps), then((value) => (v.rates[v.format] = Number(value))))),
+      line,
+      row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(fps), then((value) => (v.rates[format] = Number(value))))),
       row('Scale', 'Pixels per unit of the artboard', select('Scale', SCALES.map((x) => [`${x}×`, String(x)]), String(v.scale), then((value) => (v.scale = Number(value))))),
     ];
     if (api.web) rows.push(helpText('MP4, GIF and a WebM clear around the drawing are made by the desktop app (Desktop app, at the top right).'));
-    else if (v.format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
+    else if (format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
     const status = document.createElement('span');
     status.className = 'export-status';
     status.textContent = filming ? filmingText(clip) : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps).length} frames · ${width} × ${height} px`;
     const go = button('Export', 'Film the scene and save the video', async () => {
       if (!state.active) return;
       filming = true;
+      busy(true);
       go.disabled = true;
       status.textContent = filmingText(clip);
       try {
-        const { blob, name } = await api.exportFile(state.active, { format: v.format, clip: scene, fps, scale: v.scale, background: api.web || v.format === 'mp4' || v.background });
+        const { blob, name } = await api.exportFile(state.active, { format, clip: scene, fps, scale: v.scale, background: api.web || format === 'mp4' || v.background });
         lastScene = scene;
         saveFile(blob, name);
         status.textContent = name;
@@ -418,12 +486,13 @@ function videoControls(box) {
         status.textContent = /** @type {Error} */ (e).message;
       } finally {
         filming = false;
+        busy(false);
         go.disabled = false;
       }
     });
     go.disabled = filming;
     rows.push(row('', '', go, status));
-    box.replaceChildren(...rows, page);
+    box.replaceChildren(...rows);
   };
   previews.add({ element: box, refresh: () => !filming && build() });
   build();
@@ -432,9 +501,9 @@ function videoControls(box) {
 /**
  * Animate's sprite sheet: the frames of the clips checked in one PNG with its JSON, for a 2D game. The scenes are
  * checked at first; Puppet's clips and poses are there too. What is checked and the pivot are kept for each document.
- * @param {HTMLElement} box
+ * @param {HTMLElement} box @param {(on: boolean) => void} busy
  */
-function spriteControls(box) {
+function spriteControls(box, busy) {
   const s = choices.sprites;
   let saving = false;
   const build = () => {
@@ -519,6 +588,7 @@ function spriteControls(box) {
     const go = button('Export', 'Save the PNG (the tint one too) and its JSON, in one .zip', async () => {
       if (!tell()) return;
       saving = true;
+      busy(true);
       go.disabled = true;
       say('…');
       try {
@@ -529,13 +599,13 @@ function spriteControls(box) {
         say(/** @type {Error} */ (e).message);
       } finally {
         saving = false;
+        busy(false);
         go.disabled = false;
       }
     });
     go.disabled = saving;
     const then = (/** @type {(value: number) => void} */ change) => (/** @type {string} */ value) => (change(Number(value)), keep(), build());
     box.replaceChildren(
-      helpText('Or a sprite sheet for a 2D game: every frame of the clips checked in one clear PNG, with a JSON that says where each is (as Aseprite’s).'),
       ...(scenes.length ? [list('Scenes', 'The scenes of Animate that go in the sheet', scenes)] : []),
       ...(puppet.length ? [list('Puppet clips', 'The clips of Puppet that go in the sheet, with the params at rest', puppet)] : []),
       ...(poses.length ? [list('Poses', 'The poses of Puppet that go in the sheet, one frame each', poses)] : []),
@@ -554,16 +624,11 @@ function spriteControls(box) {
   build();
 }
 
-/**
- * A part whose files take the whole document and no options: one button for each.
- * @param {HTMLElement} box @param {string} about @param {Format[]} formats
- * @param {() => string | undefined} [clip] the scene the file plays (html)
- */
-function fileButtons(box, about, formats, clip) {
+/** The Export button of a file with no other options, and how it went. @param {Format} format @param {string} [clip] the scene (html) */
+function exportRow(format, clip) {
   const status = document.createElement('span');
   status.className = 'export-status';
-  const buttons = formats.map((f) => button(FORMATS[f][0], FORMATS[f][1], () => void save(f, [], status, clip?.())));
-  box.replaceChildren(helpText(about), row('', '', ...buttons, status));
+  return row('', '', button('Export', 'Save the file', () => void save(format, [], status, clip)), status);
 }
 
 /** What is selected that can be exported: what is drawn (not clips or params). */
@@ -603,24 +668,21 @@ export function openExportDialog() {
   const body = /** @type {HTMLElement} */ (dialog.querySelector('.export-section'));
   const parts = [
     { mode: 'design', title: 'Design', about: 'An image of the drawing' },
-    { mode: 'animate', title: 'Animate', about: 'A scene as a video, or a sprite sheet' },
+    { mode: 'animate', title: 'Animate', about: 'A video, a sprite sheet or a web page' },
     { mode: 'puppet', title: 'Puppet', about: 'The character for an app' },
     { mode: 'project', title: 'Project file', about: 'To keep or move this document' },
   ].map(({ mode, title, about }) => {
     const box = document.createElement('div');
     box.className = 'export-body';
     if (mode === 'design') drawingControls(box, selectedDrawn());
-    else if (mode === 'animate') {
-      const [video, sprites] = [document.createElement('div'), document.createElement('div')];
-      sprites.className = 'apart';
-      box.append(video, sprites);
-      videoControls(video);
-      spriteControls(sprites);
-    }
-    else if (mode === 'project') {
+    else if (mode === 'animate') animateControls(box);
+    else if (mode === 'puppet') {
+      box.append(helpText('An app needs both files: the .aia (the character) and the Runtime (what plays it: play, stop, set, manifest).'));
+      formatControls(box, 'puppet', PUPPET, (format, body) => body.append(exportRow(format)));
+    } else {
       const where = api.web ? ' Documents here live in this browser, and clearing its data deletes them: keep a copy.' : '';
-      fileButtons(box, `The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`, ['project']);
-    } else fileButtons(box, 'An app needs both files: the .aia (the character, its pictures inside) and Runtime (aia-runtime.js, which plays it: play, stop, set, manifest).', ['aia', 'runtime']);
+      box.append(helpText(`The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`), exportRow('project'));
+    }
     const head = document.createElement('header');
     const name = heading(title, about);
     const sub = document.createElement('span');

@@ -71,7 +71,10 @@ live character, `.aia` + runtime, computes bones and vectors each frame). Built 
   way there. A loop's ms add up to its length; the others show one frame more, their end. A loop that does not end as it starts is said.
 - Up to 4096 px a side; the answer says the memory it takes, and warns over 2048 px.
 - **Two files**: the CLI writes both where `--out` says, the MCP saves and shows them, and the editor (Export →
-  Animate, the web version too) gives one `.zip`, so the JSON never names a renamed PNG.
+  Animate → Sprite sheet, the web version too) gives one `.zip`, so the JSON never names a renamed PNG.
+- **The Export dialog**: each mode has one Format list, the options of the format picked and one Export button, and
+  remembers its last format: Design (PNG, SVG, JSON), Animate (MP4, WebM, GIF, Sprite sheet, HTML), Puppet (.aia,
+  Runtime; it says an app needs both). Project file stays apart, with no list.
 - Code: `src/core/sprites.js` (the plan, one SVG of the whole sheet, the JSON), `src/core/zip.js`. Tests in
   `tests/sprites.test.js`. Tried with a rigged character walking and hitting on a canvas page.
 - **`--switch hat=straw,…`** shows other variants in the sheet without changing the document; a clip that keys the
