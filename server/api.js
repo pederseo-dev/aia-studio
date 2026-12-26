@@ -11,7 +11,8 @@
 //   POST   /api/documents/<id>/undo | redo   undo takes { skip: true } to drop a step that cannot be undone
 //   POST   /api/documents/<id>/assets?name=<file name>   the picture's bytes → { src, naturalWidth, naturalHeight, … }
 //   GET    /api/documents/<id>/assets/<name>             an asset file, as it is
-//   POST   /api/documents/<id>/export   { format, ids?, scale?, background?, around?, resolved? } → the file (export.js)
+//   POST   /api/documents/<id>/export   { format, ids?, scale?, background?, around?, resolved?, … } → the file (export.js;
+//                                       a sprite sheet and its JSON, in one .zip)
 //   GET    /api/events                      live notices of changes on disk (Server-Sent Events, see events.js)
 //   /api/ai…                                 Connect AI (server/connect.js)
 
@@ -73,6 +74,12 @@ async function readBytes(req) {
 function exportOptions(body) {
   const ids = Array.isArray(body.ids) ? body.ids : [];
   if (!ids.every((v) => typeof v === 'string')) throw new StoreError('ids is a list of ids', 400);
+  const clips = Array.isArray(body.clips) ? body.clips : [];
+  if (!clips.every((v) => typeof v === 'string')) throw new StoreError('clips is a list of ids', 400);
+  const tint = Array.isArray(body.tint) ? body.tint : [];
+  if (!tint.every((v) => typeof v === 'string')) throw new StoreError('tint is a list of ids', 400);
+  const switches = body.switches && typeof body.switches === 'object' ? Object.entries(body.switches) : [];
+  if (!switches.every(([, v]) => typeof v === 'string')) throw new StoreError('switches is a variant for each switch', 400);
   return {
     format: /** @type {import('./export.js').ExportFormat} */ (String(body.format ?? 'png')),
     ids: /** @type {string[]} */ (ids),
@@ -82,6 +89,11 @@ function exportOptions(body) {
     resolved: body.resolved === true,
     ...(typeof body.clip === 'string' ? { clip: body.clip } : {}),
     ...(body.fps === undefined ? {} : { fps: Number(body.fps) }),
+    ...(body.clips === undefined ? {} : { clips: /** @type {string[]} */ (clips) }),
+    ...(body.padding === undefined ? {} : { padding: Number(body.padding) }),
+    ...(typeof body.pivot === 'string' ? { pivot: body.pivot } : {}),
+    ...(tint.length ? { tint: /** @type {string[]} */ (tint) } : {}),
+    ...(switches.length ? { switches: /** @type {Record<string, string>} */ (Object.fromEntries(switches)) } : {}),
   };
 }
 

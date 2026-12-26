@@ -230,6 +230,11 @@ things, as the editor's modes and lists:
 - A scene (Animate mode, the default): a long timeline to export as video: aia export puppet --format mp4 --clip
   intro (or webm, which can be clear with --background none, or gif; --fps, --scale). It plays the setup and its
   own keys, nothing else: no params. What it shows is what is exported, frame by frame as aia render draws it.
+  For a 2D game, one scene per action (walk_down, hit), all in one sprite sheet, a PNG and its JSON: aia export puppet
+  --format sprites --clips walk_down,hit --scale 3 --pivot foot_l.sole --out hero. Give the ones that repeat --loop
+  loop and end them as they start; keep the character in its place (the game moves it).
+  --switch hat=straw picks a variant for the sheet; --tint shirt adds a gray sheet of it for the game to color.
+  The code for the game: aia guide sprites.
 - A puppet clip (Puppet mode, --puppet): a short animation an app or its AI plays live (wave, blink, idle). It can
   key params.
 - A pose (Puppet mode, aia clip <doc> <pose> --pose): a still shape (a smile, a head turned, a mouth shape), keyed
@@ -313,6 +318,56 @@ in the clip; deleting it takes it out of the clip. Renaming a pose renames it in
 or narrowing a range) takes its stops away.
 
 Recipes: aia guide motion.`,
+  },
+
+  sprites: {
+    title: 'Sprite sheets in a 2D game: playing a clip, the pivot, and coloring a part',
+    text: `aia export hero --format sprites --clips walk,hit --pivot foot_l.sole --tint shirt --out hero writes hero.png,
+hero.tint.png and hero.json (aia help export has every flag). In a game that draws on a canvas:
+
+  // The frame of a clip t ms after it started, with the pivot at x,y. data is hero.json; image, a sheet.
+  function drawClip(context, image, data, clip, t, x, y) {
+    const tag = data.meta.frameTags.find((f) => f.name === clip);
+    const frames = data.frames.slice(tag.from, tag.to + 1);
+    const total = frames.reduce((sum, f) => sum + f.duration, 0);
+    let left = tag.repeat ? Math.min(t, total - 1) : t % total;
+    const { frame } = frames.find((f) => (left -= f.duration) < 0);
+    const pivot = data.meta.slices[0].keys[0].pivot;
+    context.drawImage(image, frame.x, frame.y, frame.w, frame.h, x - pivot.x, y - pivot.y, frame.w, frame.h);
+  }
+(A pingpong comes as the way there only: play its frames back too.)
+
+The tint has only what is seen of its parts, in grays, laid out as the sheet. Drawing it in a color over the sheet
+leaves a pale line where an arm covers a white shirt, as those pixels already have some white in them. This changes
+each pixel by its share of the shirt, so the edges are clean. Do it once for each color, when the game loads, and use
+the canvas it gives as the sheet:
+
+  function dye(pixels, tint, color) {
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (!tint[i + 3]) continue;
+      const share = Math.min(1, tint[i + 3] / pixels[i + 3]);
+      for (let c = 0; c < 3; c++) {
+        const lit = (tint[i] * color[c]) / 255;
+        pixels[i + c] = share === 1 ? lit : pixels[i + c] - share * (tint[i] - lit);
+      }
+    }
+  }
+  function dyed(sheet, tint, color) { // dyed(heroImage, heroTintImage, [224, 48, 48])
+    const read = (image) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      return { canvas, context, data: context.getImageData(0, 0, canvas.width, canvas.height) };
+    };
+    const out = read(sheet);
+    dye(out.data.data, read(tint).data.data, color);
+    out.context.putImageData(out.data, 0, 0);
+    return out.canvas;
+  }
+Draw the parts to color in white or a light gray. Each color takes as much memory as the sheet: make only the ones in
+use. The page has to come from a server, not from a file opened by hand, for the browser to let it read pixels.`,
   },
 
   motion: {

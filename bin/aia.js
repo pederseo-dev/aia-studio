@@ -29,7 +29,8 @@ if (argv[0] === 'ops' && dash > 0) {
 
 const aia = createAia({ store: createStore({ folder, schema: loadSchema() }), schema: loadSchema() });
 const outAt = argv.indexOf('--out');
-const out = outAt >= 0 ? argv.splice(outAt, 2)[1] : undefined;
+// export reads it too: a sprite sheet's JSON names its PNG.
+const out = outAt >= 0 ? (argv[0] === 'export' ? argv[outAt + 1] : argv.splice(outAt, 2)[1]) : undefined;
 const result = await aia.run(argv);
 
 const wanted = result.file?.name ?? (result.image ? result.name ?? 'render.png' : '');
@@ -37,7 +38,13 @@ if (out && path.extname(out) && wanted && path.extname(out).toLowerCase() !== pa
   process.stderr.write(`--out ends in ${path.extname(out)}, but this is a ${path.extname(wanted)} file (${wanted}): nothing was written\n`);
   process.exit(1);
 }
-if (result.file) {
+if (result.files) {
+  // Files that go together (a sprite sheet and its JSON), under their own names: in --out's folder, or a temp one.
+  const to = out ? path.dirname(path.resolve(out)) : path.join(os.tmpdir(), `aia-${path.parse(result.files[0].name).name}`);
+  await fs.mkdir(to, { recursive: true });
+  for (const file of result.files) await fs.writeFile(path.join(to, file.name), file.data);
+  process.stdout.write(`${result.text}\nSaved to ${result.files.map((f) => path.join(to, f.name)).join(' and ')}\n`);
+} else if (result.file) {
   const file = path.resolve(out ?? path.join(os.tmpdir(), `aia-${result.file.name}`));
   await fs.writeFile(file, result.file.data);
   process.stdout.write(`${result.text}\nSaved to ${file}\n`);

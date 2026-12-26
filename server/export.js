@@ -3,7 +3,7 @@
 
 import { exportFile as coreExport } from '../src/core/export.js';
 import { VIDEO_FORMATS } from '../src/core/film.js';
-import { svgToPng } from './png.js';
+import { svgToPng, tintToPng } from './png.js';
 import { bundleRuntime } from './bundle.js';
 import { filmScene } from './video.js';
 
@@ -16,7 +16,7 @@ export { EXPORT_FORMATS } from '../src/core/export.js';
  */
 
 /** @type {import('../src/core/export.js').ExportTools} */
-const NODE = { png: svgToPng, film: filmScene, runtime: bundleRuntime, videoFormats: VIDEO_FORMATS };
+const NODE = { png: svgToPng, tint: tintToPng, film: filmScene, runtime: bundleRuntime, videoFormats: VIDEO_FORMATS };
 
 /**
  * A document, or some of its objects, as a file.

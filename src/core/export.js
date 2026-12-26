@@ -8,45 +8,54 @@
 //   aia   the file an app loads to have the character: the document as it plays, its pictures inside (decision 17)
 //   project  the document with its history and all its assets, to open in aia-studio again (core/project.js)
 //   runtime  the runtime for apps as one script with no dependencies, that plays a .aia (aia-runtime.js)
+//   sprites  the frames of some clips in one PNG and a JSON that says where each is, for 2D games (core/sprites.js,
+//         decision 20): two files, also given as one .zip
 // With ids, only those objects are drawn (and what is inside them, in the layers that hold them), framed around
 // them; `around` draws everything in that frame instead.
 
 import { findObject, subtree } from './document.js';
 import { DEFAULTS, toSvg } from './draw.js';
-import { measure, unionBox } from './measure.js';
+import { drawnBox, measure, unionBox } from './measure.js';
 import { resolveDoc } from './points.js';
 import { aiaFileOf } from './aiaFile.js';
 import { StoreError } from './store.js';
 import { VIDEO_FORMATS, artboardOf, scenesOf, videoPlan } from './film.js';
 import { PROJECT_EXTENSION } from './project.js';
+import { sheetJson, sheetSvg, spritePlan, tintSvg } from './sprites.js';
+import { zip } from './zip.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Box} Box
  * @typedef {import('./film.js').VideoPlan} VideoPlan
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | import('./film.js').VideoFormat} ExportFormat
- * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number }} ExportOptions
+ * @typedef {import('./sprites.js').SpritePlan} SpritePlan
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'sprites' | import('./film.js').VideoFormat} ExportFormat
+ * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number, clips?: string[], padding?: number, pivot?: string, switches?: Record<string, string>, tint?: string[], name?: string }} ExportOptions
  *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
  *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
- *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second
+ *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second; clips, fps, padding, pivot, switches and tint: a sprite
+ *   sheet's (see SpriteOptions); name: its files' name, without extension
  * @typedef {{ data: Uint8Array, scene: string, frames: number, fps: number, width: number, height: number, seconds: number }} Film
  *   a filmed scene; seconds: the scene's length
- * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film }} ExportFile
+ * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film, sprites?: { plan: SpritePlan, files: { name: string, data: string | Uint8Array }[] } }} ExportFile
+ *   sprites: the PNG (the tint one too) and its JSON apart (data has them all in a .zip)
  * @typedef {{
  *   png(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
+ *   tint(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   film(doc: Doc, assets: Record<string, string>, plan: VideoPlan): Promise<Film>,
  *   runtime(): string | Promise<string>,
  *   videoFormats: import('./film.js').VideoFormat[],
  *   noVideo?: string,
  * }} ExportTools
  *   what each place has to make files with: in Node resvg and ffmpeg (server/export.js), in the web version the
- *   browser's canvas and recorder (src/web/export.js). videoFormats: the ones it can film; noVideo: why the others
+ *   browser's canvas and recorder (src/web/export.js). tint: a tint sheet's PNG, its pixels through tintPixels
+ *   (core/sprites.js). videoFormats: the ones it can film; noVideo: why the others
  *   cannot be made there
  * @typedef {ReturnType<typeof import('./store.js').createStore>} Store
  */
 
-export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime', 'project', ...VIDEO_FORMATS]);
+export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime', 'project', ...VIDEO_FORMATS, 'sprites']);
 const PNG_MAX = 8000;
 
 /** @param {string} message */
@@ -54,7 +63,8 @@ const refuse = (message) => new StoreError(message, 400);
 
 /**
  * The frame of some objects: their box, with room for half the widest stroke in them (strokes are drawn on the
- * outline, half outside), in whole units.
+ * outline, half outside), and for what they paint further out (a stroke its layers scale, a sharp corner), in whole
+ * units.
  * @param {Doc} doc @param {string[]} ids @returns {Box}
  */
 function frameOf(doc, ids) {
@@ -62,9 +72,12 @@ function frameOf(doc, ids) {
   if (!box) throw refuse(`${ids.join(', ')} ${ids.length === 1 ? 'draws' : 'draw'} nothing to export`);
   const parts = ids.flatMap((id) => subtree(doc, id)).filter((o) => o.type === 'path' && o.stroke !== null);
   const pad = Math.max(0, ...parts.map((p) => Number(p.strokeWidth ?? DEFAULTS.strokeWidth) / 2)) + 1;
-  const x = Math.floor(box.x - pad);
-  const y = Math.floor(box.y - pad);
-  return { x, y, width: Math.ceil(box.x + box.width + pad) - x, height: Math.ceil(box.y + box.height + pad) - y };
+  const grown = (/** @type {Box | null} */ b, /** @type {number} */ by) => b && { x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by };
+  // The tiny part taken off is only float noise.
+  const all = /** @type {Box} */ (unionBox([grown(box, pad), grown(drawnBox(doc, ids), 1 - 1e-6)]));
+  const x = Math.floor(all.x);
+  const y = Math.floor(all.y);
+  return { x, y, width: Math.ceil(all.x + all.width) - x, height: Math.ceil(all.y + all.height) - y };
 }
 
 /**
@@ -73,7 +86,7 @@ function frameOf(doc, ids) {
  * @param {string} id @param {Doc} document @param {ExportOptions} options @param {ExportTools} tools
  * @returns {Promise<ExportFile>}
  */
-export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps }, tools) {
+export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps, clips, padding, pivot, switches, tint, name }, tools) {
   if (!EXPORT_FORMATS.includes(format)) throw refuse(`The format is one of: ${EXPORT_FORMATS.join(', ')}`);
   for (const n of ids) if (!findObject(document, n)) throw refuse(`${id} has no object "${n}"`);
   const artboard = { x: 0, y: 0, ...artboardOf(document) };
@@ -104,6 +117,19 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
     const scenes = scenesOf(document).map((o) => o.id);
     if (clip !== undefined && !scenes.includes(clip)) throw refuse(`--clip for html names a scene it plays (scenes: ${scenes.join(', ') || 'none'})`);
     return { name: `${id}.html`, mime: 'text/html', data: htmlPage(document, assets, clip ?? scenes[0], await tools.runtime()), box: artboard };
+  }
+  if (format === 'sprites') {
+    const plan = spritePlan(document, { clips, ids, fps, scale, padding, pivot, switches, tint });
+    if ('problem' in plan) throw refuse(plan.problem);
+    const base = name ?? stem;
+    const assetUrl = (/** @type {string} */ src) => assets[src] ?? null;
+    const tintName = plan.tint ? `${base}.tint.png` : undefined;
+    const files = [
+      { name: `${base}.png`, data: await tools.png(sheetSvg(plan, assetUrl), plan.sheet.width) },
+      ...(tintName ? [{ name: tintName, data: await tools.tint(tintSvg(plan, assetUrl), plan.sheet.width) }] : []),
+      { name: `${base}.json`, data: sheetJson(plan, `${base}.png`, tintName) },
+    ];
+    return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: plan.region, sprites: { plan, files } };
   }
   const region = ids.length ? frameOf(document, ids) : artboard;
   const drawn = background ? document : { ...document, meta: { ...document.meta, background: null } };

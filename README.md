@@ -17,7 +17,7 @@ version is the whole editor (Design, Animate, Puppet and Export) without the AI;
 > **Status: 0.8.0, the first release of the rebuild** ([Releases](https://github.com/pederseo-dev/aia-studio/releases)).
 > aia-studio was rebuilt from scratch, in parts. Here so far: the desktop app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
 > groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
-> live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, the
+> live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, a sprite sheet for games, the
 > `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). Where it stands, what
 > is next and the open topics are in [docs/roadmap.md](docs/roadmap.md) (the full history in [docs/rebuild.md](docs/rebuild.md)). The previous version stays in the tag `v1-final`.
 

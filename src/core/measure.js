@@ -2,11 +2,12 @@
 // part or a layer where it is drawn (curves by their extremes, not their handles; through every layer transform), and
 // its center. What the AI reads is always in artboard coordinates, whatever layers are moved, turned or scaled.
 
-import { findObject, childrenOf } from './document.js';
-import { apply, controlsOf, IDENTITY, outlineOf, stretchesIn } from './geometry.js';
+import { findObject, childrenOf, subtree } from './document.js';
+import { DEFAULTS } from './draw.js';
+import { apply, controlsOf, holeOutlinesOf, IDENTITY, outlineOf, stretchesIn } from './geometry.js';
 import { resolveDoc } from './points.js';
 import { isLayer, worldOf } from './transform.js';
-import { isDrawn, switchHiding, variantOf } from './switches.js';
+import { isDrawn, switchHiding, variantOf, variantsHolding } from './switches.js';
 import { boneOnArtboard } from './skeleton.js';
 
 /**
@@ -130,4 +131,75 @@ export function measure(doc, ids) {
       hiddenBy: switchHiding(resolved, o),
     };
   });
+}
+
+/**
+ * How far a miter goes at the sharpest corner of an outline, in half stroke widths. SVG cuts one over 4. Points are
+ * taken as pathData writes them (to 0.01), and a stretch with no length is no corner: the ones around it meet.
+ * @param {Vertex[]} vertices @param {boolean} closed
+ */
+function miterReach(vertices, closed) {
+  /** The way from the first of some points to the next one elsewhere, or null. @param {{ x: number, y: number }[]} points */
+  const way = ([from, ...others]) => {
+    const to = others.find((p) => p.x !== from.x || p.y !== from.y);
+    if (!to) return null;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  };
+  const written = (/** @type {number} */ n) => Math.round(n * 100) / 100;
+  /** @type {Record<'leaves' | 'arrives', { x: number, y: number }>[]} */
+  const stretches = [];
+  for (let i = 0; i < stretchesIn(vertices.length, closed); i++) {
+    const points = controlsOf(vertices, i).map((p) => ({ x: written(p.x), y: written(p.y) }));
+    const leaves = way(points);
+    const back = way(points.reverse());
+    if (leaves && back) stretches.push({ leaves, arrives: { x: -back.x, y: -back.y } });
+  }
+  const ring = closed && vertices.length > 2;
+  let reach = 1;
+  stretches.forEach(({ arrives: a }, i) => {
+    const next = stretches[i + 1] ?? (ring ? stretches[0] : null);
+    if (!next) return;
+    const b = next.leaves;
+    // The half of the inner angle has this sine: 1 in a straight line, 0 in a full turn back.
+    const sine = Math.sqrt(Math.max(0, (1 + a.x * b.x + a.y * b.y) / 2));
+    if (sine >= 0.25) reach = Math.max(reach, 1 / sine);
+  });
+  return reach;
+}
+
+/**
+ * The box a part or an image layer paints on the artboard, its stroke included as its layers scale it, or null when
+ * it paints nothing.
+ * @param {Doc} doc resolved @param {DocObject} o @returns {Box | null}
+ */
+export function paintedBox(doc, o) {
+  if (o.type === 'image') return typeof o.src === 'string' ? artboardBox(doc, o) : null;
+  const filled = o.fill !== null && o.fillOpacity !== 0;
+  const width = o.stroke === null || o.strokeOpacity === 0 ? 0 : Number(o.strokeWidth ?? DEFAULTS.strokeWidth);
+  if (!filled && !(width > 0)) return null;
+  const m = worldOf(doc, o.id);
+  const closed = o.closed !== false;
+  const outlines = [{ vertices: outlineOf(o), closed }, ...(closed ? holeOutlinesOf(o).map((vertices) => ({ vertices, closed: true })) : [])];
+  const box = unionBox(outlines.map((l) => outlineBox(l.vertices, l.closed, m)));
+  if (!box || !(width > 0)) return box;
+  const corners = (o.strokeJoin ?? DEFAULTS.strokeJoin) === 'miter' ? Math.max(...outlines.map((l) => miterReach(l.vertices, l.closed))) : 1;
+  const reach = (width / 2) * Math.max(corners, (o.strokeCap ?? DEFAULTS.strokeCap) === 'square' ? Math.SQRT2 : 1);
+  // A circle of that radius through the layers' transform.
+  const x = reach * Math.hypot(m[0], m[2]);
+  const y = reach * Math.hypot(m[1], m[3]);
+  return { x: box.x - x, y: box.y - y, width: box.width + 2 * x, height: box.height + 2 * y };
+}
+
+/** The parts and image layers drawn at a moment. @param {Doc} doc resolved @param {string[] | undefined} only */
+export function painted(doc, only) {
+  const showing = only ? variantsHolding(doc, only) : undefined;
+  const inside = only ? new Set(only.flatMap((id) => subtree(doc, id).map((o) => o.id))) : null;
+  return doc.objects.filter((o) => (o.type === 'path' || o.type === 'image') && (!inside || inside.has(o.id)) && isDrawn(doc, o, showing));
+}
+
+/** The box of all that is drawn at a moment. @param {Doc} posed @param {string[] | undefined} only @returns {Box | null} */
+export function drawnBox(posed, only) {
+  const doc = resolveDoc(posed);
+  return unionBox(painted(doc, only).map((o) => paintedBox(doc, o)));
 }

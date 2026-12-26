@@ -40,14 +40,72 @@ const EXPORT_FLAGS = /** @type {Record<import('../export.js').ExportFormat, stri
   mp4: ['clip', 'fps', 'scale', 'background'],
   webm: ['clip', 'fps', 'scale', 'background'],
   gif: ['clip', 'fps', 'scale', 'background'],
+  sprites: ['clips', 'fps', 'scale', 'padding', 'pivot', 'switch', 'tint'],
 });
+
+/** Endings of files a sprite sheet is not. */
+const OTHER_FILES = /^\.(gif|svg|jpe?g|webp|webm|mp4|html?|js|aia|aiaproj|zip)$/i;
+
+/** The flags only a sprite sheet takes, with its files' name from --out. @param {Record<string, string | true>} flags */
+function sheetFlags(flags) {
+  const { clips, padding, pivot, out } = flags;
+  const values = { clips: 'walk,hit', pivot: 'foot_l.sole', switch: 'hat=straw', tint: 'shirt' };
+  for (const [flag, example] of Object.entries(values)) if (flags[flag] === true) throw new AiaError(`--${flag} needs a value: --${flag} ${example}`);
+  const words = (/** @type {string | true | undefined} */ value) => (typeof value === 'string' ? value.split(',').map((c) => c.trim()).filter(Boolean) : undefined);
+  const list = words(clips);
+  if (list && !list.length) throw new AiaError('--clips names the clips of the sheet: --clips walk,hit');
+  if (padding !== undefined && !/^\d+$/.test(String(padding))) throw new AiaError('--padding is a whole number of px, 0 or more');
+  const tint = words(flags.tint);
+  if (tint && !tint.length) throw new AiaError('--tint names the parts or layers the game colors: --tint shirt,sleeve_l');
+  const pairs = words(flags.switch)?.map((pair) => pair.split('=').map((w) => w.trim()));
+  if (pairs?.some((p) => p.length !== 2 || !p[0] || !p[1]) || pairs?.length === 0) throw new AiaError('--switch takes switches and their variant: --switch hat=straw,mouth=smile');
+  let name;
+  if (typeof out === 'string') {
+    const extension = path.extname(out);
+    if (OTHER_FILES.test(extension)) throw new AiaError(`--out names two files, a .png and a .json: --out ${path.basename(out, extension)}`);
+    // Any other ending is part of the name (hero.v2).
+    name = path.basename(out, /^\.(png|json)$/i.test(extension) ? extension : '');
+    if (!name || name.startsWith('.') || /[\\/]$/.test(out)) throw new AiaError('--out names the files: --out game/hero writes hero.png and hero.json in game');
+  }
+  return {
+    ...(list ? { clips: list } : {}),
+    ...(padding === undefined ? {} : { padding: Number(padding) }),
+    ...(typeof pivot === 'string' ? { pivot } : {}),
+    ...(tint ? { tint } : {}),
+    ...(pairs ? { switches: Object.fromEntries(pairs) } : {}),
+    ...(name ? { name } : {}),
+  };
+}
+
+/** From this side on, in px, some old phones and tablets cannot take a picture. */
+const SHEET_BIG = 2048;
+
+/** What a sprite sheet has, as the answer says it. @param {NonNullable<import('../../src/core/export.js').ExportFile['sprites']>} sprites */
+function sheetText({ plan, files }) {
+  const { frames, tags, width, height, sheet, pivot } = plan;
+  const lines = tags.map((t) => {
+    const n = t.to - t.from + 1;
+    const shown = frames.slice(t.from, t.to + 1).map((f) => f.ms);
+    const [least, most] = [Math.min(...shown), Math.max(...shown)];
+    const plays = t.pose ? 'a pose' : `${short(shown.reduce((a, b) => a + b) / 1000)} s, ${t.loop}${t.loop === 'pingpong' ? ' (the way there: the game plays it back)' : ''}`;
+    return `  ${t.name}: ${n} ${n === 1 ? 'frame' : 'frames'} (${t.from}${n === 1 ? '' : `-${t.to}`}) of ${least === most ? least : `${least}-${most}`} ms, ${plays}`;
+  });
+  for (const t of tags) if (t.jumps) lines.push(`Note: ${t.name} loops but does not end as it starts, so its cycle will jump: key its end as its start.`);
+  if (plan.darkTint) lines.push('Note: what is tinted is dark, so every color will come out dark: draw it in white or a light gray.');
+  if (Math.max(sheet.width, sheet.height) > SHEET_BIG) lines.push(`Note: a side over ${SHEET_BIG} px may not load on old tablets: a smaller --scale or --fps, or fewer clips.`);
+  const memory = Math.round((sheet.width * sheet.height * 4) / 104857.6) / 10;
+  return (
+    `${files.map((f) => f.name).join(', ').replace(/, ([^,]*)$/, ' and $1')}: ${frames.length} ${frames.length === 1 ? 'frame' : 'frames'} of ${width} × ${height} px in a sheet of ` +
+    `${sheet.width} × ${sheet.height} px (${memory} MB in memory once loaded${plan.tint ? ', and as much for the tint' : ''}); pivot ${pivot.x},${pivot.y} in each frame.${lines.length ? `\n${lines.join('\n')}` : ''}`
+  );
+}
 
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|project|mp4|webm|gif [--clip scene] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|project|mp4|webm|gif|sprites [--clip scene] [--clips c,…] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--padding px] [--pivot part.point|x,y] [--switch s=variant,…] [--tint id,…] [--out file]',
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
@@ -64,14 +122,32 @@ export function outputCommands(ctx) {
         'mp4, webm, gif: a scene of Animate as a video, from its start to its end (a loop once round). --clip says\n' +
         'which scene (needed when there are several), --fps its frames a second (30; a gif 15), --scale px per unit\n' +
         '(1). --background none: clear, in a webm or a gif (an mp4 has no clear). Whole artboard, without ids.\n' +
+        'sprites: a sprite sheet for a 2D game: every frame of --clips walk,hit (scenes, puppet clips or poses, in that\n' +
+        'order; none: the drawing, still) in one clear PNG, and a JSON in Aseprite’s array form that says where each\n' +
+        'frame is, how many ms it shows and which frames are each clip’s (frameTags). All the frames have one size and\n' +
+        'the same place, so the character does not shake from one clip to another. --fps 12 by default, --scale px\n' +
+        'per unit, --padding clear px between frames (2). A loop leaves out its end (its start again); once has both\n' +
+        'ends, so it shows one frame longer than the clip; a pingpong is only the way there, and the game plays it back.\n' +
+        'The fps fits each clip’s length in whole frames, so it may change a little. --pivot foot_l.sole (a named point) or\n' +
+        '400,560 (a place on the artboard) is what the game puts on the ground, in the JSON’s "pivot" slice: say it, as\n' +
+        'without it the pivot is the frame’s bottom center, which changes with the clips. A named point is taken where it is\n' +
+        'in the setup, not followed as the clips move it. --out hero writes hero.png\n' +
+        'and hero.json. Up to 4096 px a side.\n' +
+        '--switch hat=straw shows that variant in the sheet, as if the document had it (which does not change); a clip\n' +
+        'that keys the switch wins. --tint shirt,sleeve_l adds hero.tint.png, laid out the same (meta.tintImage): only\n' +
+        'what is seen of those parts, in grays, outline included. The game mixes both sheets with a color, so one drawing\n' +
+        'gives shirts of any color: draw them in white or a light gray, as a dark one stays dark. The code for the game\n' +
+        '(playing a tag, the pivot, coloring with clean edges) is in aia guide sprites.\n' +
         'With ids, only those objects (and what is inside them) are drawn, framed around them with room for their\n' +
         'strokes; --context draws everything in that frame instead. The editor’s Export section does the same.\n' +
         'From the CLI the file goes to --out, or to the temp folder (the path is printed); over MCP a png comes back\n' +
-        'as an image and the other formats as text, or saved to the temp folder when big (the path is said).\n' +
+        'as an image, a sprite sheet is saved to the temp folder and shown, and the other formats come as text, or saved\n' +
+        'to the temp folder when big (the path is said).\n' +
         'Each format takes only its own flags; another is refused. A still moment of a clip or a pose as an image is\n' +
         'aia render <doc> --clip <clip> --at t --out file.png.\n' +
         'Examples: aia export face head eye_l eye_r --format png --scale 2 --background none;\n' +
-        'aia export demo --format mp4 --clip intro',
+        'aia export demo --format mp4 --clip intro;\n' +
+        'aia export hero --format sprites --clips walk_down,walk_side,hit --scale 3 --pivot foot_l.sole --out game/hero',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const format = args.flags.format ?? 'svg';
@@ -83,6 +159,7 @@ export function outputCommands(ctx) {
         }
         const background = args.flags.background;
         if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
+        const sheet = format === 'sprites' ? sheetFlags(args.flags) : {};
         const { document } = await store.get(id, ORIGIN);
         const file = await exportFile(store, id, document, {
           format: /** @type {import('../export.js').ExportFormat} */ (format),
@@ -93,7 +170,9 @@ export function outputCommands(ctx) {
           resolved: args.flags.resolved === true,
           ...(typeof args.flags.clip === 'string' ? { clip: args.flags.clip } : {}),
           ...(number(args, 'fps') === undefined ? {} : { fps: number(args, 'fps') }),
+          ...sheet,
         });
+        if (file.sprites) return { ok: true, text: sheetText(file.sprites), files: file.sprites.files };
         const { x, y, width, height } = file.box;
         const size = typeof file.data === 'string' ? file.data.length : file.data.byteLength;
         const kb = `${file.name}: ${Math.round(size / 102.4) / 10} KB`;

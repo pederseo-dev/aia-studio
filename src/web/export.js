@@ -6,6 +6,7 @@ import { toSvg } from '../core/draw.js';
 import { artboardOf } from '../core/film.js';
 import { evaluate } from '../core/pose.js';
 import { posedDoc } from '../core/skeleton.js';
+import { tintPixels } from '../core/sprites.js';
 import { bundleRuntime } from '../core/runtimeBundle.js';
 
 /**
@@ -34,14 +35,30 @@ function pictureOf(svg) {
 const blobOf = (canvas, type) =>
   new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The browser could not make the image'))), type));
 
-/** An SVG as a PNG, `width` px wide (its height in proportion, as resvg fits it). @param {string} svg @param {number} width */
-export async function svgToPng(svg, width) {
+/** An SVG drawn on a canvas, `width` px wide (its height in proportion, as resvg fits it). @param {string} svg @param {number} width */
+async function canvasOf(svg, width) {
   const image = await pictureOf(svg);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = Math.max(1, Math.round((image.naturalHeight * width) / image.naturalWidth));
-  /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')).drawImage(image, 0, 0, canvas.width, canvas.height);
-  return new Uint8Array(await (await blobOf(canvas, 'image/png')).arrayBuffer());
+  const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return { canvas, context };
+}
+
+/** @param {HTMLCanvasElement} canvas */
+const pngOf = async (canvas) => new Uint8Array(await (await blobOf(canvas, 'image/png')).arrayBuffer());
+
+/** An SVG as a PNG, `width` px wide. @param {string} svg @param {number} width */
+export const svgToPng = async (svg, width) => pngOf((await canvasOf(svg, width)).canvas);
+
+/** The PNG of a sprite sheet's tint (core/sprites.js, tintSvg). @param {string} svg @param {number} width */
+async function tintToPng(svg, width) {
+  const { canvas, context } = await canvasOf(svg, width);
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  tintPixels(image.data);
+  context.putImageData(image, 0, 0);
+  return pngOf(canvas);
 }
 
 /** The WebM types the browser may record, best first. */
@@ -124,6 +141,7 @@ export function runtimeScript() {
 /** @type {import('../core/export.js').ExportTools} */
 export const WEB_TOOLS = {
   png: svgToPng,
+  tint: tintToPng,
   film: filmScene,
   runtime: runtimeScript,
   videoFormats: ['webm'],

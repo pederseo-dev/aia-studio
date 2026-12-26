@@ -47,11 +47,28 @@ const server = new McpServer(
 /** A file bigger than this (a .aia with pictures, the runtime, a page) is saved to disk, not read back as text. */
 const FILE_INLINE_MAX = 50_000;
 
+/** Pictures over this, together, are not shown, only saved: clients refuse an answer of about 1 MB. */
+const IMAGE_INLINE_MAX = 600_000;
+
 /** @param {import('../server/aia.js').Result} result */
 function reply(result) {
   /** @type {any[]} */
   const content = [{ type: 'text', text: result.text }];
   if (result.image) content.push({ type: 'image', data: result.image.toString('base64'), mimeType: 'image/png' });
+  if (result.files) {
+    // Files that go together (a sprite sheet and its JSON): saved under their own names, and shown when not too big.
+    const to = path.join(os.tmpdir(), `aia-${path.parse(result.files[0].name).name}`);
+    fs.mkdirSync(to, { recursive: true });
+    let room = IMAGE_INLINE_MAX;
+    for (const { name, data } of result.files) {
+      const file = path.join(to, name);
+      fs.writeFileSync(file, data);
+      const inline = typeof data === 'string' ? data.length <= FILE_INLINE_MAX : data.byteLength <= room;
+      if (inline && typeof data !== 'string') room -= data.byteLength;
+      content.push({ type: 'text', text: `Saved to ${file}${inline ? '' : ' (too big to show here)'}.` });
+      if (inline) content.push(typeof data === 'string' ? { type: 'text', text: data } : { type: 'image', data: Buffer.from(data).toString('base64'), mimeType: 'image/png' });
+    }
+  }
   if (result.file && (Buffer.isBuffer(result.file.data) || result.file.data.length > FILE_INLINE_MAX)) {
     const file = path.join(os.tmpdir(), `aia-${result.file.name}`);
     fs.writeFileSync(file, result.file.data);

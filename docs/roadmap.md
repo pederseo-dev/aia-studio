@@ -14,7 +14,7 @@
   - Animate (scenes on a timeline, video);
   - Puppet (clips, poses, params, the live layer);
   - the `aia` language with its CLI and a thin MCP (`aia` + `render`);
-  - Export (images, the `.aia` file with its runtime, video);
+  - Export (images, the `.aia` file with its runtime, video; sprite sheets, added after 0.8.0: decision 20);
   - Connect AI;
   - About, and the notice when a new version is out.
 - **Part 8 is not closed yet.** Left:
@@ -29,8 +29,8 @@ aia-studio also runs as a static page on GitHub Pages, free to use in the browse
 another backend, not a fork: a Vite build (`npm run build:web`) swaps `src/editor/api.js` for `src/web/api.js`, which
 runs the same store (`src/core/store.js`) over the browser's IndexedDB instead of the documents folder.
 
-- **What the web has:** Design, Animate and Puppet whole; export to PNG, SVG, HTML, JSON, `.aia`, the runtime and
-  WebM (recorded by the browser, in real time).
+- **What the web has:** Design, Animate and Puppet whole; export to PNG, SVG, HTML, JSON, `.aia`, the runtime, sprite
+  sheets and WebM (recorded by the browser, in real time).
 - **What only the desktop app has** (a "Desktop app" button in the web lists them and links to the releases): the
   AI (Connect AI, the `aia` CLI and the MCP), MP4 and GIF, the documents as files in a folder, the update notice.
 - **The project file** (`.aiaproj`): a document with its pictures and its history in one file, saved with Export
@@ -55,6 +55,40 @@ runs the same store (`src/core/store.js`) over the browser's IndexedDB instead o
 custom domain a CNAME in Cloudflare (DNS only), linked from the README. A release publishes it again once
 Settings → Environments → github-pages allows the tags `v*`. Left: the WebM is recorded in real time, so a long
 scene takes as long to export.
+
+## Sprite sheets for games (decision 20, 2026-12-26)
+
+The user makes a web game that draws on a canvas and runs on old tablets, so it only copies frames already drawn (the
+live character, `.aia` + runtime, computes bones and vectors each frame). Built in two stages, both done.
+
+- **`aia export <doc> [id…] --format sprites --clips walk,hit [--fps 12] [--scale n] [--padding 2] [--pivot
+  part.point|x,y] [--out hero]`**: `hero.png` and `hero.json`, in Aseprite's array form (`frameTags`, and the pivot
+  as a slice). It takes scenes, puppet clips (params at rest) and poses; without `--clips`, the still drawing.
+- **One frame size and place for all**: the box of what is drawn in every frame of every clip, with its strokes (as
+  layers scale them, and miters), in whole pixels, one clear pixel around. The pivot is a named point or a place on
+  the artboard, taken from the setup.
+- **Frames**: a loop shares its length between its frames, without its end; once has both ends; a pingpong is only the
+  way there. A loop's ms add up to its length; the others show one frame more, their end. A loop that does not end as it starts is said.
+- Up to 4096 px a side; the answer says the memory it takes, and warns over 2048 px.
+- **Two files**: the CLI writes both where `--out` says, the MCP saves and shows them, and the editor (Export →
+  Animate, the web version too) gives one `.zip`, so the JSON never names a renamed PNG.
+- Code: `src/core/sprites.js` (the plan, one SVG of the whole sheet, the JSON), `src/core/zip.js`. Tests in
+  `tests/sprites.test.js`. Tried with a rigged character walking and hitting on a canvas page.
+- **`--switch hat=straw,…`** shows other variants in the sheet without changing the document; a clip that keys the
+  switch wins. Another variant may change the frame's size, so the game places frames by the pivot.
+- **`--tint shirt,…`** adds `hero.tint.png` (`meta.tintImage`), laid out the same: only what is seen of those parts, in
+  grays, for the game to color: `aia guide sprites` has its code, which changes each pixel by its share of the part
+  (drawing the tint over the sheet left a pale line where something covers it). The drawing is painted in two numbers (how much of
+  each pixel is the tinted parts', and their light) and `tintPixels` turns them into gray and opacity, so what covers a
+  part cuts it cleanly. Each place gives an `ExportTools.tint` (resvg and `server/png.js`; the web's canvas). A dark
+  part is said, as its colors come out dark.
+- **Reviewed 2026-12-26** (architecture, auditor, and [an AI test](ai-tests/2026-12-26-sprites.md), 8.5/10). Fixed:
+  frames falling just before a key, a miter at a repeated point cut off, a false jump in a whole turn, flags without a
+  value ignored, odd `--out` names, and from before this, a PNG or SVG of some parts whose thick stroke in a scaled
+  layer, or sharp corner, came out cut (one box for both, `drawnBox` in `measure.js`). **Left, from before this:**
+  - `aia render` ignores flags it does not know (`--switch` draws the usual variant and says nothing).
+  - Keying a planted foot needs the angles worked out by hand: a key that makes a foot reach a point.
+  - The editor's sheet is always of the whole drawing; only `aia export` takes ids.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -171,6 +205,8 @@ Each links to its full text in rebuild.md.
     Windows first, no signing, an update notice, 0.8.0.
 19. [The web version](#now-the-web-version-decision-19-2026-12-21): the same editor as a static page, without the AI;
     the project file moves work between the web and the app.
+20. [Sprite sheets](#sprite-sheets-for-games-decision-20-2026-12-26): the frames of some clips in one PNG with
+    Aseprite's JSON, for 2D games.
 
 ## How we work
 
