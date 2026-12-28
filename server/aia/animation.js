@@ -3,14 +3,17 @@
 // param blends), their keys, and params with their stops (which pose shows at which value). Looking at a moment is `render` and `bounds` with --clip, --at,
 // --times and --param (output.js), through the same evaluator as the editor and the runtime.
 
-import { findObject } from '../../src/core/document.js';
+import { findObject, newDocument } from '../../src/core/document.js';
 import { verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
 import { channelError, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
-import { ANIMATABLE, channelOf, easeError, evaluate, isPose, isScene, isPuppet, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
+import { ANIMATABLE, NOW_AND_THEN, channelOf, easeError, evaluate, hasOptions, isPose, isScene, isPuppet, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
 import { vertexOps } from '../../src/core/weld.js';
-import { manifestOf } from '../../src/core/manifest.js';
+import { contractOf, undescribed, undescribedIn } from '../../src/core/contract.js';
+import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
+import { lipsyncOf } from '../../src/core/lipsync.js';
+import { voiceOf } from '../../src/core/voice.js';
 import { FADE, fadeOf } from '../../src/core/live.js';
 import { AiaError, compactJson, ok, said, short, timeFlag } from './common.js';
 
@@ -48,11 +51,14 @@ function clipLine(clip) {
   return `${clip.id} (${isScene(clip) ? 'scene' : isPose(clip) ? 'pose' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${fade}${what}${about}`;
 }
 
+/** A lipsync's letters, as a note, or ''. @param {DocObject} made */
+const mouthNote = (made) => (made.kind === 'lipsync' ? `\n${mouthLine(made)}` : '');
+
 /** What a param is, in a line, with its stops: "turn: number -1 to 1, rest 0; stops -1 turn_left, 0 setup, 1 turn_right". @param {DocObject} param */
 function paramLine(param) {
   const range =
-    param.kind === 'enum'
-      ? `enum: ${(Array.isArray(param.options) ? param.options : []).join(', ') || 'no options yet'}`
+    hasOptions(param)
+      ? `${param.kind}: ${(Array.isArray(param.options) ? param.options : []).join(', ') || 'no options yet'}`
       : param.kind === 'pad'
         ? 'pad x,y from -1 to 1'
         : `number ${rangeOf(param).map(short).join(' to ')}`;
@@ -222,27 +228,33 @@ export function animationCommands(ctx) {
   };
 
   return {
-    manifest: {
-      usage: 'aia manifest <doc>',
-      summary: 'What an app’s AI reads to drive the character live: its params and puppet clips, as JSON',
+    contract: {
+      usage: 'aia contract <doc>',
+      words: 1,
+      summary: 'What the character takes from an app or its AI: each param and puppet clip and its values, as JSON',
       details:
-        'The params (what the app sets: kind, range or options, rest, description and the poses at their values) and\n' +
-        'the puppet clips (what it plays: description, length, loop, fade and the params each keys), as JSON. Scenes\n' +
-        'and poses are left out: an app plays neither. The runtime gives the same with player.manifest(). The\n' +
-        'descriptions are how that AI chooses: write them (aia clip <doc> <clip> --description, aia param <doc> <param>\n' +
-        '--description); the answer names what has none.\n' +
-        'Example: aia manifest puppet',
+        'Every param and puppet clip by its name, with its type and what it does (about):\n' +
+        '  number  a number param (min, max, rest)       option  an enum param (options, rest)\n' +
+        '  point   a pad (x, y from -1 to 1)             action  a clip that plays once (its seconds)\n' +
+        '  switch  a clip that goes on until it is turned off (a loop, or one that plays now and then)\n' +
+        '  lipsync the mouth (its shapes, rest): the text moves it\n' +
+        'Scenes and poses are left out: an app plays\n' +
+        'neither. An exported component has the same as contract, and as text for a prompt as instructions (aia export\n' +
+        '--format component). about is the description; what has none gets a\n' +
+        'generic one, and the answer names it: write it, as it is how that AI chooses (aia clip <doc> <clip>\n' +
+        '--description, aia param <doc> <param> --description).\n' +
+        'Example: aia contract puppet',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
-        const manifest = manifestOf((await store.get(id, ORIGIN)).document);
-        const bare = [...manifest.params, ...manifest.clips].filter((o) => !o.description).map((o) => o.id);
+        const doc = (await store.get(id, ORIGIN)).document;
+        const bare = undescribedIn(doc);
         const note = bare.length ? `\nWith no description: ${bare.join(', ')} (an app’s AI reads them to choose).` : '';
-        return ok(`${compactJson(manifest)}${note}`);
+        return ok(`${compactJson(contractOf(doc))}${note}`);
       },
     },
 
     clip: {
-      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|loop|pingpong] [--fade s] [--description "…"] | <clip> --delete]',
+      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|loop|pingpong|now-and-then] [--fade s] [--description "…"] | <clip> --delete]',
       summary: 'Lists the scenes, puppet clips, poses and params; makes a clip or changes its length and loop',
       details:
         'A clip holds keys over time (aia key). Time 0 is the setup: a track with no key at 0 starts from the setup.\n' +
@@ -254,11 +266,12 @@ export function animationCommands(ctx) {
         '  its end, t = 1), that params blend: aia param <doc> <param> --stop 1=<pose> puts it at a value. It keys no\n' +
         '  params.\n' +
         '--duration is its length in seconds; with --stretch the keys stretch with it (otherwise a key past the new end\n' +
-        'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth. --fade: a puppet\n' +
+        'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth, and now-and-then (a\n' +
+        'puppet clip, live) plays again by itself every 2 to 6 s, at uneven times, until it is stopped: a blink. --fade: a puppet\n' +
         'clip comes in and goes out over that many seconds when it plays live (0.2 by default; 0 cuts). --description\n' +
         'says what it does in a few words (the app’s AI reads it).\n' +
         'Without a clip it lists every clip and param.\n' +
-        'Example: aia clip puppet wave --puppet --duration 1.2 --loop loop --description "waves with the right hand";\n' +
+        'Example: aia clip puppet wave --puppet --duration 1.2 --description "waves with the right hand";\n' +
         'aia clip puppet smile --pose; aia clip puppet intro --duration 6',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -304,8 +317,9 @@ export function animationCommands(ctx) {
           if (args.flags.stretch === undefined && last > d + 1e-9) throw new AiaError(`${clipId} has keys up to ${short(last)} s: add --stretch to squeeze them into ${short(d)} s, or move or delete them first (aia key ${id} ${clipId} --at ${short(last)} --to … | --delete)`);
         } else if (args.flags.stretch !== undefined) throw new AiaError('--stretch goes with --duration: the keys stretch to the new length');
         if (args.flags.loop !== undefined) {
-          if (!['once', 'loop', 'pingpong'].includes(String(args.flags.loop))) throw new AiaError('--loop is once, loop or pingpong');
+          if (!['once', 'loop', 'pingpong', NOW_AND_THEN].includes(String(args.flags.loop))) throw new AiaError(`--loop is once, loop, pingpong or ${NOW_AND_THEN}`);
           props.loop = args.flags.loop;
+          if (props.loop === NOW_AND_THEN && !clip && !kinds.length) props.usage = 'puppet';
         }
         if (args.flags.fade !== undefined) {
           /** @type {DocObject} */
@@ -436,6 +450,7 @@ export function animationCommands(ctx) {
 
     keys: {
       usage: 'aia keys <doc> <clip>',
+      words: 2,
       summary: 'The keys of a clip, track by track: times, values and curves, with the setup’s value',
       details: 'Each track says its setup value and then each key as time → value (curve). Example: aia keys puppet wave',
       run: async (args) => {
@@ -453,8 +468,50 @@ export function animationCommands(ctx) {
       },
     },
 
+    voice: {
+      usage: 'aia voice <doc> [none|normal|babble] [--speaker sofia|elena|pablo|mateo] [--pitch n] [--speed n]',
+      words: 2,
+      summary: 'Puppet: the character’s own voice, that says its scripts in Live and in the exported component',
+      details:
+        'normal speaks, only in Spanish; --speaker says who (sofia and elena are women’s voices, pablo and mateo men’s).\n' +
+        'babble says made-up syllables, one for each of the text’s, in any language. none (by default): the scripts are\n' +
+        'silent, and the app gives the sound if there is any. --pitch 1.5 is higher (0.5 to 2; a small creature is high, a\n' +
+        'giant low) and --speed 0.8 slower (0.5 to 2). With a voice, the mouth and the marks go with the sound and a\n' +
+        '{wait} is a real pause. It is heard in the editor and in the component, not in aia render --say, whose times are\n' +
+        'a calm voice’s. In the exported component the babble adds 0.5 MB and the normal voice a second file of 14 MB.\n' +
+        'Without a kind or flags it says which one it has.\n' +
+        'Example: aia voice puppet normal --speaker mateo --pitch 0.8',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const kind = args.positional[1]?.toLowerCase();
+        /** @type {Record<string, unknown>} */
+        const props = kind === undefined ? {} : { voice: kind };
+        if (args.flags.speaker !== undefined) props.voiceSpeaker = String(args.flags.speaker).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        for (const [flag, name] of [['pitch', 'voicePitch'], ['speed', 'voiceSpeed']]) {
+          if (args.flags[flag] === undefined) continue;
+          const n = Number(args.flags[flag]);
+          if (!(n >= 0.5 && n <= 2)) throw new AiaError(`--${flag} is a number from 0.5 to 2 (1 is as it is)`);
+          props[name] = n;
+        }
+        for (const [name, what] of [['voice', 'the voice'], ['voiceSpeaker', '--speaker']]) {
+          const values = /** @type {string[]} */ (ctx.schema.get('meta')?.properties[name].values ?? []);
+          if (props[name] !== undefined && !values.includes(String(props[name]))) throw new AiaError(`${what} is one of: ${values.join(', ')}`);
+        }
+        const doc = (await store.get(id, ORIGIN)).document;
+        const next = { ...doc.meta, ...props };
+        if (props.voiceSpeaker !== undefined && next.voice !== 'normal') throw new AiaError('--speaker is for the normal voice: aia voice <doc> normal --speaker mateo');
+        if (Object.keys(props).length && kind === undefined && (next.voice ?? 'none') === 'none') throw new AiaError(`${id} has no voice yet: aia voice ${id} normal, or babble`);
+        if (Object.keys(props).length) await store.apply(id, [{ op: 'set', target: 'meta', props }], { origin: ORIGIN, note: `Voice: ${next.voice}` });
+        const voice = voiceOf({ ...newDocument(), meta: next });
+        if (!voice) return ok(`${id} has no voice: its scripts are silent (aia voice ${id} normal, or babble, gives it one).`);
+        const how = `pitch ${voice.pitch}, speed ${voice.speed}`;
+        const still = lipsyncOf(doc) ? '' : `\nIts mouth does not move with it: no param is the lipsync (aia param ${id} viseme --lipsync).`;
+        return ok(`${voice.kind === 'normal' ? `${id} speaks with the normal voice (${voice.speaker}, ${how}): write its scripts in Spanish.` : `${id} babbles (${how}).`}${still}`);
+      },
+    },
+
     param: {
-      usage: 'aia param <doc> <param> [--min a --max b --default c | --options a,b,c [--initial a] | --pad] [--stop value=pose,…] [--unstop pose|value,…] [--description "…"] | <param> --delete',
+      usage: 'aia param <doc> <param> [--min a --max b --default c | [--enum] --options a,b,c [--initial a] | --pad | --lipsync [--options rest,a,ei]] [--stop value=pose,…] [--unstop pose|value,…] [--description "…"] | <param> --delete',
       summary: 'Puppet: makes or changes a param (a control such as head_turn or viseme) and the poses it blends',
       details:
         'A param is a control the app, its AI or a slider sets; its stops say which pose shows at which value. A number\n' +
@@ -470,6 +527,10 @@ export function animationCommands(ctx) {
         'end, aia key <doc> smile --at 1 …). =setup puts the setup there. A number param’s first pose also gets the\n' +
         'setup at the rest, so the setup shows when nobody sets it. A pose sits once in a param: --stop moves it.\n' +
         '--unstop smile takes a pose out; --unstop 0.5 takes the stops at a value.\n' +
+        '--lipsync makes it the mouth, that what the character says moves (one per character): like an\n' +
+        'enum, with options named with the letters they are for (--options rest,a,ei,ou,mbp); the resting one is\n' +
+        'the mouth in silence, and a letter with none borrows the closest (the answer says which). Without --options it\n' +
+        'starts with rest,a,e,i,o,u. --enum makes it an enum again, with its options and poses.\n' +
         'Its value is not saved: the app, its AI, the editor’s sliders and render --param set it; a puppet clip that\n' +
         'plays can key it (aia key … turn=1; a pad: look=0.5,-1). Without flags it says what the param is.\n' +
         'Example: aia param puppet head_turn --min -1 --max 1 --stop -1=turn_left,1=turn_right --description "turns the head"',
@@ -493,16 +554,22 @@ export function animationCommands(ctx) {
           if (!Number.isFinite(n) || args.flags[flag] === true) throw new AiaError(`--${flag} must be a number`);
           props[flag] = n;
         }
-        if (args.flags.pad && (Object.keys(props).length || args.flags.options !== undefined)) throw new AiaError('A param is a number (--min, --max, --default), an enum (--options) or a pad (--pad), one of them');
+        if ((args.flags.pad && (Object.keys(props).length || args.flags.options !== undefined || args.flags.lipsync)) || (args.flags.lipsync && Object.keys(props).length)) throw new AiaError('A param is a number (--min, --max, --default), an enum (--options), a pad (--pad) or the lipsync (--lipsync), one of them');
         if (args.flags.pad) props.kind = 'pad';
         else if (args.flags.options !== undefined) {
           if (Object.keys(props).length) throw new AiaError('A param is a number (--min, --max, --default) or an enum (--options), not both');
           const options = String(args.flags.options).split(',').map((s) => s.trim()).filter(Boolean);
           if (options.length < 2) throw new AiaError('--options takes two or more options: --options rest,a,e,o');
-          Object.assign(props, { kind: 'enum', options });
-        } else if (Object.keys(props).length && (param?.kind === 'enum' || param?.kind === 'pad')) props.kind = 'number';
+          Object.assign(props, { kind: param?.kind === 'lipsync' ? 'lipsync' : 'enum', options });
+        } else if (Object.keys(props).length && param && (hasOptions(param) || param.kind === 'pad')) props.kind = 'number';
+        if (args.flags.lipsync) Object.assign(props, props.options ? { kind: 'lipsync' } : lipsyncProps(param));
         if (args.flags.initial !== undefined) props.initial = args.flags.initial === true ? null : args.flags.initial;
         if (args.flags.description !== undefined) props.description = args.flags.description === true ? '' : args.flags.description;
+        if (args.flags.enum) {
+          if (['pad', 'lipsync', 'min', 'max', 'default'].some((f) => args.flags[f] !== undefined)) throw new AiaError('--enum goes alone or with --options, not with another kind of param');
+          if (!props.options && !(param && hasOptions(param))) throw new AiaError('An enum needs its options: --options neutral,happy,sad');
+          props.kind = 'enum';
+        }
         /** @type {Operation[]} */
         const ops = [];
         /** @type {string[]} */
@@ -513,7 +580,7 @@ export function animationCommands(ctx) {
           // A new kind, range or options keeps only the stops that still fit it (as the store's mending would).
           shaped = { ...shaped, stops: stopsOf(shaped).filter((s) => !stopError(doc, shaped, s)) };
           for (const word of String(args.flags.unstop ?? '').split(',').map((w) => w.trim()).filter(Boolean)) {
-            const at = shaped.kind === 'enum' || shaped.kind === 'pad' ? word : Number(word);
+            const at = hasOptions(shaped) || shaped.kind === 'pad' ? word : Number(word);
             const before = stopsOf(shaped).length;
             const stops = stopsOf(shaped).filter((s) => s.pose !== word && s.at !== at);
             if (stops.length === before) throw new AiaError(`${paramId} has no stop with ${word} (its stops: ${stopsOf(shaped).map((s) => `${said(s.at)}=${s.pose ?? 'setup'}`).join(', ') || 'none'})`);
@@ -524,7 +591,7 @@ export function animationCommands(ctx) {
             const m = /^(.+?)=(.+)$/.exec(word);
             if (!m) throw new AiaError(`--stop ${word}: say value=pose, like --stop 1=smile or --stop o=mouth_o`);
             const [, atText, poseId] = m;
-            const enumParam = shaped.kind === 'enum' || shaped.kind === 'pad';
+            const enumParam = hasOptions(shaped) || shaped.kind === 'pad';
             const at = enumParam ? atText : Number(atText);
             if (!enumParam && !Number.isFinite(at)) throw new AiaError(`--stop ${word}: ${paramId} is a number param, so a stop is at a value, like 1=${poseId}`);
             const pose = poseId === 'setup' ? null : poseId;
@@ -551,10 +618,10 @@ export function animationCommands(ctx) {
         if (dropped.length) notes.push(`Dropped the stops that no longer fit ${paramId}: ${dropped.map((s) => `${said(s.at)}=${s.pose ?? 'setup'}`).join(', ')}${dropped.some((s) => s.pose) ? ' (their poses stay)' : ''}.`);
         if (madePoses.length) notes.push(`Made the pose${madePoses.length === 1 ? '' : 's'} ${madePoses.join(', ')}: key what each shows at its end, aia key ${id} ${madePoses[0]} --at 1 <bone>.rotation+=20 …`);
         if (!stopsOf(made).length) {
-          const example = made.kind === 'enum' ? `${/** @type {string[]} */ (made.options ?? ['o'])[1] ?? 'o'}=<pose>` : made.kind === 'pad' ? 'up=<pose>,left=<pose>,…' : '1=<pose>';
+          const example = hasOptions(made) ? `${/** @type {string[]} */ (made.options ?? ['o'])[1] ?? 'o'}=<pose>` : made.kind === 'pad' ? 'up=<pose>,left=<pose>,…' : '1=<pose>';
           notes.push(`Put poses at its ${made.kind === 'pad' ? 'places' : 'values'}: aia param ${id} ${paramId} --stop ${example}.`);
         }
-        return ok(`${param ? 'Changed' : 'Made'} the param ${paramLine(made)}.${restNote(made)}${notes.map((n) => `\n${n}`).join('')}`);
+        return ok(`${param ? 'Changed' : 'Made'} the param ${paramLine(made)}.${restNote(made)}${mouthNote(made)}${notes.map((n) => `\n${n}`).join('')}`);
       },
     },
   };

@@ -4,7 +4,8 @@
 //   Design   the drawing (or what is selected): PNG at a scale, SVG, or the raw JSON of the objects
 //   Animate  a scene as a video (MP4, WebM or GIF, made by ffmpeg on the server), a sprite sheet of some clips for a
 //            game (its PNG and JSON in one .zip), or one HTML page that plays it all
-//   Puppet   the character for an app: the .aia it loads and the runtime that plays it (an app needs both)
+//   Puppet   the character for an app: the component (one .js with everything inside, decision 21) and its test page; or,
+//            the advanced way, the .aia it loads and the runtime that plays it
 //   Project file  the whole document with its history and pictures, to open in aia-studio again (decision 19)
 // The backend makes each file (POST /api/documents/<id>/export, server/export.js; in the web version src/web/api.js),
 // the same as `aia export`, so the person and the AI get the same pixels. The web version records only WebM (with
@@ -16,10 +17,12 @@ import { SPRITE_FPS, SPRITE_PADDING, spritePlan } from '../core/sprites.js';
 import { childrenOf } from '../core/document.js';
 import { verticesOf } from '../core/geometry.js';
 import { isPose, isScene } from '../core/pose.js';
+import { undescribedIn } from '../core/contract.js';
+import { voiceOf } from '../core/voice.js';
 import { onChange, state } from './state.js';
 
 /**
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'sprites' | 'mp4' | 'webm' | 'gif'} Format
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'component' | 'test-page' | 'aia' | 'runtime' | 'project' | 'sprites' | 'mp4' | 'webm' | 'gif'} Format
  * @typedef {import('../core/film.js').VideoFormat} VideoFormat
  * @typedef {{ rates: Record<VideoFormat, number>, scale: number, background: boolean }} VideoChoices
  *   rates: frames a second for each format (a gif has fewer by default, as aia export)
@@ -38,8 +41,10 @@ const FORMATS = {
   svg: ['SVG', 'The drawing as vector graphics'],
   json: ['JSON', 'The objects as they are saved, with what is inside them'],
   html: ['HTML', 'One web page that plays the scene over and over, with nothing else to load (its player plays the rest)'],
-  aia: ['.aia', 'The file an app loads to have the character live: the whole document as it plays, its pictures inside'],
-  runtime: ['Runtime', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
+  component: ['Component', 'The character for an app: one .js with everything inside, that acts the scripts you try in Live (how to use it is at its top)'],
+  'test-page': ['Test page', 'One web page to try the component before using it: open it with a double click, write a script and act it'],
+  aia: ['.aia (advanced)', 'The character as data, for an app with many characters or that loads them: the whole document as it plays, its pictures inside. The app needs the Runtime too'],
+  runtime: ['Runtime (advanced)', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
   project: ['Project file', 'The whole document with its history and pictures (.aiaproj), to open again with ☰ → Open project file…'],
   sprites: ['Sprite sheet', 'For a 2D game: every frame of the clips checked in one clear PNG, with a JSON that says where each is (as Aseprite’s)'],
   mp4: ['MP4', 'A video that plays everywhere (H.264), with the background'],
@@ -56,8 +61,8 @@ const PADDINGS = [0, 1, 2, 4, 8];
 const DRAWING = /** @type {Format[]} */ (['png', 'svg', 'json']);
 /** Animate's formats: a scene as a video, clips as a sprite sheet, a scene as a web page. */
 const ANIMATE = /** @type {Format[]} */ ([...VIDEO, 'sprites', 'html']);
-/** Puppet's formats: an app needs both. */
-const PUPPET = /** @type {Format[]} */ (['aia', 'runtime']);
+/** Puppet's formats: the component first; the last two go together. */
+const PUPPET = /** @type {Format[]} */ (['component', 'test-page', 'aia', 'runtime']);
 
 /** @returns {ExportChoices} */
 function loadChoices() {
@@ -624,6 +629,28 @@ function spriteControls(box, busy) {
   build();
 }
 
+/**
+ * Puppet's part: a file for an app, with what the character still lacks for the app's AI.
+ * @param {HTMLElement} box @param {Format} format
+ */
+function puppetControls(box, format) {
+  const note = helpText('');
+  const voiceNote = helpText('');
+  const tell = () => {
+    const voice = state.saved && voiceOf(state.saved);
+    voiceNote.textContent = !voice || format === 'runtime' ? ''
+      : format === 'aia' ? 'Its voice goes only in the component: the runtime plays it silent.'
+      : format === 'component' && voice.kind === 'normal' ? 'Two files in a .zip: the component and its voice (14 MB), that go side by side.' : 'Its voice goes inside.';
+    voiceNote.hidden = !voiceNote.textContent;
+    const lacking = state.saved && format !== 'runtime' ? undescribedIn(state.saved) : [];
+    note.textContent = lacking.length ? `⚠ No description: ${lacking.join(', ')}. The app’s AI chooses by it: write it in Puppet.` : '';
+    note.hidden = !lacking.length;
+  };
+  box.append(voiceNote, note, exportRow(format));
+  previews.add({ element: box, refresh: tell });
+  tell();
+}
+
 /** The Export button of a file with no other options, and how it went. @param {Format} format @param {string} [clip] the scene (html) */
 function exportRow(format, clip) {
   const status = document.createElement('span');
@@ -676,10 +703,8 @@ export function openExportDialog() {
     box.className = 'export-body';
     if (mode === 'design') drawingControls(box, selectedDrawn());
     else if (mode === 'animate') animateControls(box);
-    else if (mode === 'puppet') {
-      box.append(helpText('An app needs both files: the .aia (the character) and the Runtime (what plays it: play, stop, set, manifest).'));
-      formatControls(box, 'puppet', PUPPET, (format, body) => body.append(exportRow(format)));
-    } else {
+    else if (mode === 'puppet') formatControls(box, 'puppet', PUPPET, (format, body) => puppetControls(body, format));
+    else {
       const where = api.web ? ' Documents here live in this browser, and clearing its data deletes them: keep a copy.' : '';
       box.append(helpText(`The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`), exportRow('project'));
     }

@@ -331,6 +331,8 @@ export function shapesCommands(ctx) {
         const target = need(args, 1, 'the layer or part');
         const doc = await resolved(id);
         const many = args.positional.slice(1);
+        const only = many.length === 1 ? findObject(doc, target) : undefined;
+        if (only && isLayerObject(only) && args.flags.around !== undefined) throw new AiaError(`--around is for parts: the layer ${target} turns around its own origin (leave --around out)`);
         if (many.length > 1 || args.flags.around !== undefined) return transformParts(args, id, doc, many);
         const object = findObject(doc, target);
         if (!object) throw new AiaError(`${id} has no object "${target}"`);
@@ -352,6 +354,7 @@ export function shapesCommands(ctx) {
         const scaleText = args.flags.scale;
         const [sx, sy = sx] = typeof scaleText === 'string' ? scaleText.split(',').map(Number) : [1, 1];
         if (!Number.isFinite(sx) || !Number.isFinite(sy) || !sx || !sy) throw new AiaError('--scale must be a number (or sx,sy), not 0');
+        if (!move.x && !move.y && !degrees && sx === 1 && sy === 1 && ['move', 'rotate', 'scale'].some((flag) => args.flags[flag] !== undefined)) throw new AiaError(`That leaves ${target} as it is: --move, --rotate and --scale change it from where it is now`);
         if (!move.x && !move.y && !degrees && sx === 1 && sy === 1) throw new AiaError('Say what to do: --move dx,dy, --rotate deg, --scale s (or --apply)');
         /** @type {import('../../src/core/operations.js').Operation[]} */
         let ops;

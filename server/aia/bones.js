@@ -196,8 +196,6 @@ export function bonesCommands(ctx) {
         const id = need(args, 0, 'the document id');
         const names = args.positional.slice(1);
         if (!names.length) throw new AiaError('Name what to bind: layers, parts or points');
-        const unknown = Object.keys(args.flags).filter((f) => !['bone', 'near', 'none'].includes(f));
-        if (unknown.length) throw new AiaError(`aia bind has no --${unknown[0]} (only --bone, --near, --none)`);
         const chosen = ['bone', 'near', 'none'].filter((f) => args.flags[f] !== undefined);
         if (chosen.length !== 1) throw new AiaError('Say one of: --bone <bone>, --near or --none');
         if (args.flags.bone === true) throw new AiaError('--bone names a bone');

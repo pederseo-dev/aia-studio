@@ -1,10 +1,12 @@
 // The moments the render and bounds commands draw or measure (aia render --clip/--at/--times/--param/--live): read
 // from their flags, each checked, posed through the one evaluator, and said in words. A --live script plays through
-// src/core/live.js from 0, as an app would (decision 16).
+// src/core/live.js from 0, as an app would (decision 16), and a --say script is acted through src/core/perform.js
+// (decision 21).
 
 import { findObject } from '../../src/core/document.js';
-import { advance, createLive, momentOf, play, playError, set as setLive, shownOf, stop } from '../../src/core/live.js';
-import { evaluate, isScene, paramsAt, poseWeights, restOf, turnValues } from '../../src/core/pose.js';
+import { advance, createLive, momentOf, play, playError, set as setLive, shownOf, steadyRandom, stop } from '../../src/core/live.js';
+import { MARK_GLIDE, act, createActing, finish, letterAt, say } from '../../src/core/perform.js';
+import { evaluate, hasOptions, isScene, paramsAt, poseWeights, restOf, turnValues } from '../../src/core/pose.js';
 import { AiaError, said, short, timeFlag } from './common.js';
 
 /**
@@ -14,7 +16,8 @@ import { AiaError, said, short, timeFlag } from './common.js';
 
 /**
  * @typedef {{ at: number, verb: 'play' | 'stop' | 'set', clip?: string, params?: import('../../src/core/pose.js').Params }} LiveEvent
- * @typedef {{ clip: string | null, times: number[], params: import('../../src/core/pose.js').Params, live?: LiveEvent[] }} MomentFlags
+ * @typedef {{ clip: string | null, times: number[], params: import('../../src/core/pose.js').Params, live?: LiveEvent[], say?: string }} MomentFlags
+ *   live: the steps of a --live script; say: the text of a --say one
  */
 
 /**
@@ -24,7 +27,8 @@ import { AiaError, said, short, timeFlag } from './common.js';
  * @returns {MomentFlags | undefined}
  */
 export function momentFlags(doc, flags) {
-  if (flags.clip === undefined && flags.at === undefined && flags.times === undefined && flags.param === undefined && flags.live === undefined) return undefined;
+  if (flags.clip === undefined && flags.at === undefined && flags.times === undefined && flags.param === undefined && flags.live === undefined && flags.say === undefined) return undefined;
+  if (flags.say !== undefined) return sayFlags(doc, flags);
   if (flags.live !== undefined && flags.clip !== undefined) throw new AiaError('--live plays clips as an app does, by its script: leave --clip out');
   /** @type {string | null} */
   let clip = null;
@@ -59,6 +63,77 @@ export function momentFlags(doc, flags) {
   return { clip, times, params, ...(live ? { live } : {}) };
 }
 
+/** A script, acted as an app would, from its text. @param {Doc} doc @param {string} text */
+function actingOf(doc, text) {
+  const acting = createActing();
+  say(acting, doc, text);
+  finish(acting);
+  return acting;
+}
+
+/** Whether a moment is of what plays live: a --live script or a --say one. @param {MomentFlags | undefined} moment */
+export const isLive = (moment) => !!moment && (moment.live !== undefined || moment.say !== undefined);
+
+/**
+ * --say: the text a character says, with its marks. Without --at or --times, 8 moments from its start to the end
+ * of what it says and does.
+ * @param {Doc} doc @param {import('./common.js').Args['flags']} flags @returns {MomentFlags}
+ */
+function sayFlags(doc, flags) {
+  const { say: text, live, clip, ...rest } = flags;
+  if (typeof text !== 'string' || !text.trim()) throw new AiaError('--say takes what the character says, with its marks: --say "Hello {mood: happy} there {wave}"');
+  if (live !== undefined || clip !== undefined) throw new AiaError('--say acts a script by itself: leave --live and --clip out ({name} plays a clip)');
+  // A clip that plays once, or a value on its way, may end after the text.
+  const { length: said, marks } = actingOf(doc, text);
+  const length = Math.max(said, ...marks.map(({ t, action }) => {
+    if (!action || action.do === 'wait' || action.do === 'stop') return t;
+    const clip = findObject(doc, action.id);
+    return t + (action.do === 'set' ? MARK_GLIDE : clip && (clip.loop ?? 'once') === 'once' ? Number(clip.duration ?? 1) : 0);
+  }));
+  const strip = Array.from({ length: 8 }, (_, i) => Math.round((length * i * 100) / 7) / 100).join(',');
+  const times = rest.at === undefined && rest.times === undefined ? { times: strip } : {};
+  // The times and the params are read as a --live script's.
+  const { times: moments, params } = /** @type {MomentFlags} */ (momentFlags(doc, { ...rest, ...times, live: '0 stop' }));
+  return { clip: null, times: moments, params, say: text };
+}
+
+/**
+ * What a --say script is, for the answer: its length, when each mark is reached and what was not done.
+ * @param {Doc} doc @param {string} text
+ */
+export function sayText(doc, text) {
+  const { length, marks, text: clean } = actingOf(doc, text);
+  const done = marks.filter((m) => !m.problem).map((m) => `${short(m.t)} s ${m.mark}`);
+  const ignored = marks.flatMap((m) => (m.problem ? [`\n  Ignored ${m.mark}: ${m.problem} (aia contract <doc> says what it takes)`] : m.action?.taken ? [`\n  Out of range ${m.mark}: acted as ${m.action.taken}`] : []));
+  return `The script lasts ${short(length)} s${clean ? '' : ' (it says nothing)'}${done.length ? `; marks at ${done.join(', ')}` : ''}.${ignored.join('')}`;
+}
+
+/** What a --say script says around a moment: "…good to [s]ee you…". @param {import('../../src/core/perform.js').Acting} acting */
+function sayingText(acting) {
+  const i = letterAt(acting);
+  const { text } = acting;
+  if (i >= text.length) return 'it said it all';
+  return `saying "${i > 12 ? '…' : ''}${text.slice(Math.max(0, i - 12), i)}[${text[i]}]${text.slice(i + 1, i + 13)}${i + 13 < text.length ? '…' : ''}"`;
+}
+
+/** Frames a second a --say script is acted at. */
+const SAY_FPS = 60;
+
+/**
+ * The live layer at time t of a --say script, acted from 0.
+ * @param {Doc} doc @param {Omit<MomentFlags, 'times'>} moment @param {number} t
+ */
+function sayAt(doc, moment, t) {
+  const live = createLive(steadyRandom());
+  setLive(live, moment.params);
+  const acting = actingOf(doc, /** @type {string} */ (moment.say));
+  const frames = Math.floor(t * SAY_FPS + 1e-6);
+  act(acting, live, doc, 0);
+  for (let i = 0; i < frames; i++) act(acting, live, doc, 1 / SAY_FPS);
+  act(acting, live, doc, Math.max(0, t - frames / SAY_FPS));
+  return { live, acting };
+}
+
 /**
  * Params and values from words, each checked: "head_turn=0.5,viseme=o,look=0.5,-1".
  * @param {Doc} doc @param {string} text @param {string} where
@@ -78,7 +153,7 @@ function paramValues(doc, text, where) {
     const param = findObject(doc, name);
     if (param?.type !== 'param') throw new AiaError(`there is no param "${name}" (${where})`);
     if (rest.length || value === undefined || value === '') throw new AiaError(`"${item}": ${where} takes name=value, like head_turn=0.5`);
-    if (param.kind === 'enum') {
+    if (hasOptions(param)) {
       if (!(/** @type {string[]} */ (param.options ?? [])).includes(value)) throw new AiaError(`"${item}": ${name} is one of ${(/** @type {string[]} */ (param.options ?? [])).join(', ')}`);
       params[name] = value;
     } else if (param.kind === 'pad') {
@@ -130,7 +205,7 @@ function liveScript(doc, script) {
  * @param {Doc} doc @param {Omit<MomentFlags, 'times'>} moment @param {number} t
  */
 function liveAt(doc, moment, t) {
-  const live = createLive();
+  const live = createLive(steadyRandom());
   setLive(live, moment.params);
   for (const e of moment.live ?? []) {
     if (e.at > t) break;
@@ -149,7 +224,7 @@ function liveAt(doc, moment, t) {
  * @param {Record<string, number> | undefined} turns
  */
 export function momentValues(doc, moment, t, turns) {
-  const values = moment?.live ? evaluate(doc, momentOf(liveAt(doc, moment, t), doc)) : moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
+  const values = moment?.say !== undefined ? evaluate(doc, momentOf(sayAt(doc, moment, t).live, doc)) : moment?.live ? evaluate(doc, momentOf(liveAt(doc, moment, t), doc)) : moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
   return turnValues(doc, turns, values) ?? values;
 }
 
@@ -166,16 +241,18 @@ const paramsShown = (doc, now, asked) =>
  * @param {Doc} doc @param {Omit<MomentFlags, 'times'>} moment @param {number} [t]
  */
 export function momentText(doc, moment, t) {
-  if (moment.live) {
-    const live = liveAt(doc, moment, t ?? 0);
+  if (moment.live || moment.say !== undefined) {
+    const acted = moment.say !== undefined ? sayAt(doc, moment, t ?? 0) : null;
+    const live = acted ? acted.live : liveAt(doc, moment, t ?? 0);
     const plays = shownOf(live, doc).map((s) => {
       const clip = /** @type {DocObject} */ (findObject(doc, s.clip));
-      const going = s.stopping ? ' going out' : s.weight < 1 ? ' coming in' : '';
+      const going = s.stopping || (s.weight < 1 && (clip.loop ?? 'once') === 'once' && s.progress > 0.5) ? ' going out' : s.weight < 1 ? ' coming in' : '';
+      if (s.waiting) return `${s.clip} on, waiting to play again`;
       const d = Number(clip.duration ?? 1);
       return `${s.clip} ${Math.round(s.weight * 100)} %${going} (${short(s.progress * d)}/${short(d)} s)`;
     });
     const params = paramsShown(doc, paramsAt(doc, momentOf(live, doc)), live.params);
-    return [`live at ${short(t ?? 0)} s: ${plays.join(', ') || 'nothing plays'}`, params.length ? `params ${params.map(([n, v]) => `${n} ${said(v)}`).join(', ')}` : ''].filter(Boolean).join('; ');
+    return [`${acted ? `at ${short(t ?? 0)} s, ${sayingText(acted.acting)}` : `live at ${short(t ?? 0)} s`}: ${plays.join(', ') || 'nothing plays'}`, params.length ? `params ${params.map(([n, v]) => `${n} ${said(v)}`).join(', ')}` : ''].filter(Boolean).join('; ');
   }
   const at = moment.clip ? `${moment.clip}${t !== undefined ? ` at ${short(t)} s` : ''}` : '';
   const described = paramsShown(doc, paramsAt(doc, { clip: moment.clip, t: t ?? 0, params: moment.params }), moment.params).map(([name, v]) => {

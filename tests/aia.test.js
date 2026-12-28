@@ -378,9 +378,16 @@ test('aia export: the document or some objects, as png, svg, html or json', asyn
   assert.match(String(runtime.file?.data), /^\/\/ aia-studio runtime: plays a \.aia file[\s\S]*globalThis\.aiaRuntime = \{ createPlayer: runtime\.createPlayer, open: runtime\.openAia, load: runtime\.loadAia \}/);
   assert.match((await aia.run('export face box --format aia')).text, /aia is for the whole document/);
   assert.match((await aia.run('export face box --format runtime')).text, /runtime is for the whole document/);
+  const component = await aia.run('export face --format component');
+  assert.equal(component.file?.name, 'face.js');
+  assert.match(component.text, /import \{ createFace, contract, instructions \}/);
+  const page = await aia.run('export face --format test-page');
+  assert.equal(page.file?.name, 'face-test.html');
+  assert.match((await aia.run('export face box --format component')).text, /component is for the whole document/);
+  assert.match((await aia.run('export face --format component --scale 2')).text, /component takes no other flags/);
   const json = await aia.run('export face ink --format json');
   assert.deepEqual(JSON.parse(String(json.file?.data ?? '[]')).map((/** @type {any} */ o) => o.id), ['ink', 'box', 'far']);
-  assert.match((await aia.run('export face --format mov')).text, /--format is one of: png, svg, html, json, aia, runtime, project, mp4, webm, gif/);
+  assert.match((await aia.run('export face --format mov')).text, /--format is one of: png, svg, html, json, component, test-page, aia, runtime, project, mp4, webm, gif/);
   assert.match((await aia.run('export face --format gif')).text, /no scene to film/);
   assert.match((await aia.run('export face nope --format png')).text, /no object "nope"/);
   assert.match((await aia.run('export face --format png --scale 40')).text, /over 8000 px/);

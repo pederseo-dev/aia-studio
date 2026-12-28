@@ -9,7 +9,10 @@ import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnVa
 import { scenesOf } from '../core/film.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
-import { advance as advanceLive, createLive, momentOf as liveMoment, play as playLive, shownOf, stop as stopLive } from '../core/live.js';
+import { advance as advanceLive, createLive, isBusy, momentOf as liveMoment, play as playLive, set as setLiveParams, shownOf, stop as stopLive } from '../core/live.js';
+import { act, createActing, finish, hush, isOver, say } from '../core/perform.js';
+import { voiceOf } from '../core/voice.js';
+import { speaker, stopTrying } from './voice.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -20,6 +23,9 @@ import { advance as advanceLive, createLive, momentOf as liveMoment, play as pla
  */
 
 const TABS_KEY = 'aia.tabs';
+
+/** Where Live's script of a document is kept, in this browser. @param {string | null} id */
+export const scriptKey = (id) => `aia-script:${id}`;
 
 export const state = {
   /** @type {Tab[]} */
@@ -173,23 +179,28 @@ export function open(id) {
   return guarded(async () => {
     const result = await api.get(id);
     if (!state.tabs.some((t) => t.id === id)) state.tabs.push({ id, name: String(result.document.meta.name ?? id) });
-    // The test pose and the picked points belong to the document they were made in.
-    if (state.active !== id) {
-      state.turns = {};
-      state.bindPicked = [];
-      state.clip = null;
-      state.time = 0;
-      state.playing = false;
-      state.params = {};
-      state.live = false;
-      state.scrub = null;
-    }
+    if (state.active !== id) leaveDocument();
     state.active = id;
     setSelection([]);
     take(result);
     // Opening a document never writes into it: Animate shows its first scene, if it has one.
     if (state.mode === 'animate' && !state.clip) state.clip = firstScene();
   });
+}
+
+/** Another document comes: the test pose, the picked points, the open clip and Live belong to the one they were in. */
+function leaveDocument() {
+  state.turns = {};
+  state.bindPicked = [];
+  state.clip = null;
+  state.time = 0;
+  state.playing = false;
+  state.params = {};
+  state.live = false;
+  state.scrub = null;
+  dropScript();
+  stopTrying();
+  liveLayer = createLive();
 }
 
 /** The first scene of the active document. */
@@ -208,6 +219,7 @@ export async function close(id) {
   state.tabs.splice(i, 1);
   if (state.active !== id) return changed();
   const next = state.tabs[Math.min(i, state.tabs.length - 1)];
+  leaveDocument();
   state.active = null;
   state.document = null;
   state.saved = null;
@@ -221,6 +233,7 @@ export function createDocument(meta) {
   return guarded(async () => {
     const { id, ...result } = await api.create(meta);
     state.tabs.push({ id, name: String(result.document.meta.name ?? id) });
+    leaveDocument();
     state.active = id;
     setSelection([]);
     take(result);
@@ -255,6 +268,11 @@ export async function deleteDocument(id) {
     await api.remove(id);
   } catch (e) {
     return notify(e.message);
+  }
+  try {
+    localStorage.removeItem(scriptKey(id));
+  } catch {
+    // Not kept: nothing to forget.
   }
   await close(id);
 }
@@ -323,7 +341,7 @@ export const redo = () =>
 
 /** Live only plays: what would change the document says so. */
 function refuseLive() {
-  if (state.live) throw new Error('Live only plays: leave Live (above the clips) to edit.');
+  if (state.live) throw new Error('Live only plays: pick Edit, over the panels on the right, to change it.');
 }
 
 /** @param {string[]} ids */
@@ -371,7 +389,7 @@ export const testPose = (doc) => (state.tool === 'manipulate' && state.trying ? 
 /**
  * What the params' controls do in Puppet now: `blend` (nothing open, or Live: they blend their poses on top), `key`
  * (a puppet clip open: the clip's own keys show, and moving one keys it at the playhead) or `off` (a pose open: it
- * shows alone, so what is placed stays where it is put). Elsewhere, `off`.
+ * shows alone, so what is placed stays where it is put; moving a control closes it). Elsewhere, `off`.
  * @returns {'blend' | 'key' | 'off'}
  */
 export function paramsMode() {
@@ -383,7 +401,7 @@ export function paramsMode() {
 
 /** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
 const moment = () => {
-  if (state.live && state.saved) return { ...liveMoment(liveLayer, state.saved), params: state.params };
+  if (state.live && state.saved) return liveMoment(liveLayer, state.saved);
   const mode = paramsMode();
   if (mode === 'blend') return { clip: state.clip, t: state.time, params: state.params };
   // A pose being edited shows alone: no param blends its poses in, not even at their rest.
@@ -457,7 +475,8 @@ export async function setMode(mode) {
   if (mode === state.mode) return;
   state.mode = mode;
   state.playing = false;
-  state.live = false;
+  // Out of Live as its Edit button does: the params are again as they were in Edit.
+  if (state.live) setLive(false);
   state.scrub = null;
   // Animate and Puppet show what plays; editing points and the tools are Design's.
   state.editing = null;
@@ -516,6 +535,10 @@ export function setTime(t) {
  * @param {string} id @param {import('../core/pose.js').Params[string] | undefined} value
  */
 export function setParam(id, value) {
+  if (state.live) {
+    cutScript();
+    setLiveParams(liveLayer, { [id]: value });
+  }
   if (value === undefined) delete state.params[id];
   else state.params[id] = value;
   state.document = workingDoc();
@@ -560,15 +583,34 @@ export function cancelScrub() {
 /** The puppet clips ▶ Live plays (decision 16, src/core/live.js): the editor's own, never saved. */
 let liveLayer = createLive();
 
+/** @type {import('../core/perform.js').Acting | null} the script Live acts, or acted last (decision 21) */
+let acting = null;
+
+/** Its voice, when the character has one. @type {import('../runtime/speaker.js').Line | null} */
+let line = null;
+
+/** @type {import('../core/pose.js').Params} the params as they were in Edit, put back when Live ends */
+let editParams = {};
+
 /**
- * ▶ Live on or off (Puppet). Live plays clips over each other, so the open clip closes; leaving it stops them.
+ * ▶ Live on or off (Puppet): trying the character, by hand or with a script. It plays clips over each other, so the open
+ * clip closes; leaving it stops them and leaves the params as they were. Nothing plays by itself: a click or a mark
+ * starts it.
  * @param {boolean} on
  */
 export function setLive(on) {
-  state.live = on;
   state.playing = false;
   state.scrub = null;
+  stopTrying();
+  endScript();
+  if (on && !state.live) editParams = state.params;
+  if (!on && state.live) state.params = Object.fromEntries(Object.entries(editParams).filter(([id]) => state.saved && findObject(state.saved, id)?.type === 'param'));
+  state.live = on;
+  // Now, so its first words come soon.
+  const voice = on && state.saved ? voiceOf(state.saved) : null;
+  if (voice) speaker.prepare(voice.kind).catch(() => {});
   liveLayer = createLive();
+  setLiveParams(liveLayer, state.params);
   if (on) state.clip = null;
   state.document = workingDoc();
   changed();
@@ -586,33 +628,102 @@ export function liveClick(id) {
   const clip = doc ? findObject(doc, id) : undefined;
   if (!doc || !clip || !state.live) return;
   const on = livePlaying().find((s) => s.clip === id && !s.stopping);
+  cutScript();
   if (on && (clip.loop ?? 'once') !== 'once') stopLive(liveLayer, doc, id);
   else playLive(liveLayer, doc, id);
   state.document = workingDoc();
   changed();
 }
 
-/** «Stop all» in Live: every clip goes out with its fade. */
+/** «Stop all» in Live: every clip goes out with its fade, and the script ends. */
 export function liveStopAll() {
   if (!state.saved) return;
+  endScript();
   stopLive(liveLayer, state.saved);
   changed();
 }
 
 /**
- * A frame of Live: the clips move on by dt seconds. False when nothing plays any more.
+ * Live acts a script, from how the character starts: what played by hand or in the script before is gone, so the same
+ * text always gives the same. @param {string} text
+ */
+export function liveSay(text) {
+  if (!state.live || !state.saved) return;
+  dropScript();
+  state.params = {};
+  setLive(true);
+  const voice = voiceOf(state.saved);
+  acting = createActing({ led: voice !== null });
+  line = voice && speaker.speak(acting, voice);
+  say(acting, state.saved, text);
+  finish(acting);
+  changed();
+}
+
+/** The script stops where it is, its clips with it. */
+export function liveHush() {
+  cutScript();
+  changed();
+}
+
+/**
+ * Stops a script still going, and the clips it plays, for what is tried by hand instead: the two never mix. Its params
+ * stay as they are. One that is over leaves what it left.
+ */
+function cutScript() {
+  const doc = state.saved;
+  if (!doc || !acting || isOver(acting)) return;
+  endScript();
+  stopLive(liveLayer, doc);
+}
+
+/** Ends the script Live acts, if any: no mouth stays open, on the canvas nor in the params' controls. */
+function endScript() {
+  line?.stop();
+  if (state.live && acting && state.saved) {
+    hush(liveLayer, state.saved);
+    state.params = { ...liveLayer.params };
+  }
+  dropScript();
+}
+
+/** No script any more, nor its voice. */
+function dropScript() {
+  line?.stop();
+  line = acting = null;
+}
+
+/** The script Live acts, or acted last, its voice, and whether it is over. */
+export const liveScript = () => (state.live && acting ? { acting, line, over: isOver(acting) } : null);
+
+/**
+ * A frame of Live: the clips and the script move on by dt seconds. False when nothing will move any more.
  * @param {number} dt
  */
 export function liveTick(dt) {
   if (!state.live || !state.saved) return false;
-  advanceLive(liveLayer, state.saved, dt);
-  state.document = workingDoc();
-  changed();
-  return livePlaying().length > 0;
+  const speaking = !!acting && !isOver(acting);
+  const shows = () => livePlaying().filter((s) => s.weight > 0).length;
+  const [before, playing] = [shows(), liveLayer.playing.length];
+  const gliding = Object.keys(liveLayer.glides).length > 0;
+  if (acting && speaking) {
+    line?.step(dt);
+    act(acting, liveLayer, state.saved, dt);
+    // The params' controls show what the script sets.
+    state.params = { ...liveLayer.params };
+  } else advanceLive(liveLayer, state.saved, dt);
+  // Between two blinks nothing changes: nothing to draw.
+  if (speaking || gliding || before || shows() || playing !== liveLayer.playing.length) {
+    state.document = workingDoc();
+    changed();
+  }
+  return isBusy(liveLayer) || (!!acting && !isOver(acting));
 }
 
 /** Every param back at its rest. */
 export function resetParams() {
+  cutScript();
+  setLiveParams(liveLayer, Object.fromEntries(Object.keys(liveLayer.params).map((id) => [id, undefined])));
   state.params = {};
   state.document = workingDoc();
   changed();

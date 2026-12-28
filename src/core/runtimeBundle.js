@@ -1,12 +1,13 @@
-// The runtime as one classic script, for pages that load it without a bundler or a server (aia export --format
-// html works from a double click, file:// included). It follows the ES module imports from src/runtime/player.js
+// The runtime in one piece, with its modules inside: as a classic script, for pages that load it without a bundler or a server (aia export --format
+// html works from a double click, file:// included), or as an expression inside an exported component. It follows the ES module imports from its entry
 // and wraps each module in a function of its own, in dependency order, so their names never clash.
 // It only understands the plain forms the runtime's modules use: `import { a, b as c } from './x.js'` and
 // `export function | async function | const | let | class name`; anything else is an error, not a silent mistake.
 // The sources come from a function, so Node reads them from disk (server/bundle.js) and the web version from its
 // build (src/web/runtime.js).
 
-const ENTRY = 'runtime/player.js';
+/** What each bundle starts from. @typedef {'player' | 'component'} Entry */
+const ENTRIES = { player: 'runtime/player.js', component: 'runtime/component.js' };
 const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*'([^']+)';?[ \t]*$/gm;
 const EXPORT = /^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
 
@@ -26,11 +27,13 @@ function nameOf(file) {
 }
 
 /**
- * The runtime as a script that sets `globalThis.aiaRuntime = { createPlayer, open, load }`.
+ * The runtime bundled. `player`: a script that sets `globalThis.aiaRuntime = { createPlayer, open, load }`. `component`:
+ * an expression whose value has createCharacter, which leaves nothing in the page.
  * @param {(file: string) => string} read a source file's text, by its path inside src/ ("runtime/player.js")
+ * @param {Entry} [entry]
  * @returns {string}
  */
-export function bundleRuntime(read) {
+export function bundleRuntime(read, entry = 'player') {
   /** @type {Map<string, string>} file → its wrapped code, in the order they must run */
   const done = new Map();
   /** @type {Set<string>} */
@@ -68,6 +71,10 @@ export function bundleRuntime(read) {
     visiting.delete(file);
   }
 
-  visit(ENTRY);
-  return `// aia-studio runtime (built from src/runtime/player.js)\n(() => {\n'use strict';\nconst modules = {};\n${[...done.values()].join('\n')}\nconst runtime = modules[${JSON.stringify(nameOf(ENTRY))}];\nglobalThis.aiaRuntime = { createPlayer: runtime.createPlayer, open: runtime.openAia, load: runtime.loadAia };\n})();\n`;
+  const from = ENTRIES[entry];
+  visit(from);
+  const modules = `'use strict';\nconst modules = {};\n${[...done.values()].join('\n')}`;
+  const main = `modules[${JSON.stringify(nameOf(from))}]`;
+  if (entry === 'component') return `(() => {\n${modules}\nreturn ${main};\n})()`;
+  return `// aia-studio runtime (built from src/runtime/player.js)\n(() => {\n${modules}\nconst runtime = ${main};\nglobalThis.aiaRuntime = { createPlayer: runtime.createPlayer, open: runtime.openAia, load: runtime.loadAia };\n})();\n`;
 }

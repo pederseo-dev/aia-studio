@@ -1,14 +1,14 @@
 {
   "name": "param",
-  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"viseme\") that the app, its AI or the editor's sliders set. It lives at the root of the document. Its stops say which poses show at which values: a number param (a fader) blends the two poses around its value by nearness (smile at 0, frown at 1: at 0.25, 75 % smile and 25 % frown); an enum shows the poses of its option; a pad (a joystick) blends the 4 poses of its 3 × 3 grid around its point. Its value is not stored; a puppet clip that plays can key it (its track's property is value; a pad's, x and y). The setup is what shows with every param at its rest (default, or initial for an enum), so keep the setup (pose null, or no stop) at the rest.",
+  "description": "A param (Puppet mode): a high-level control (\"head_turn\", \"happiness\", \"viseme\") that the app, its AI or the editor's sliders set. It lives at the root of the document. Its stops say which poses show at which values: a number param (a fader) blends the two poses around its value by nearness (smile at 0, frown at 1: at 0.25, 75 % smile and 25 % frown); an enum and the lipsync (the mouth) show the poses of their option; a pad (a joystick) blends the 4 poses of its 3 × 3 grid around its point. Its value is not stored; a puppet clip that plays can key it (its track's property is value; a pad's, x and y). The setup is what shows with every param at its rest (default, or initial for an enum or the lipsync), so keep the setup (pose null, or no stop) at the rest.",
   "help": "A control (head_turn, viseme) that blends poses: its stops say which pose shows at which value.",
   "properties": {
     "kind": {
       "type": "choice",
-      "values": ["number", "enum", "pad"],
+      "values": ["number", "enum", "pad", "lipsync"],
       "default": "number",
-      "description": "number = a value from min to max (a fader); enum = one of options (visemes: rest, a, e, o); pad = a point x, y, each from -1 to 1 (a joystick over a 3 × 3 grid of poses, resting at its center).",
-      "help": "number (a fader, min to max), enum (one of the options) or pad (a joystick, x and y from -1 to 1)."
+      "description": "number = a value from min to max (a fader); enum = one of options (a mood: neutral, happy, sad); pad = a point x, y, each from -1 to 1 (a joystick over a 3 × 3 grid of poses, resting at its center); lipsync = the mouth, one per character: options like an enum's, each a mouth shape named with the letters it is for (rest, a, ei, mbp), that the text the character says moves; its resting option is the mouth in silence.",
+      "help": "number (a fader, min to max), enum (one of the options), pad (a joystick, x and y from -1 to 1) or lipsync (the mouth, moved by the text)."
     },
     "min": {
       "type": "number",
@@ -31,14 +31,14 @@
     "options": {
       "type": "names",
       "default": [],
-      "description": "The options of an enum param, like [\"rest\", \"a\", \"e\", \"o\"] (lowercase letters, digits and _).",
-      "help": "The options of an enum."
+      "description": "The options of an enum or a lipsync param, like [\"rest\", \"a\", \"e\", \"o\"] (lowercase letters, digits and _).",
+      "help": "The options of an enum, or a lipsync's mouth shapes."
     },
     "initial": {
       "type": "string",
       "default": null,
       "nullable": true,
-      "description": "The option of an enum param when nobody sets it: its rest. null = the first option.",
+      "description": "The option of an enum or a lipsync param when nobody sets it: its rest (the mouth in silence). null = the first option.",
       "help": "Its option when nobody sets it. Empty = the first."
     },
     "stops": {

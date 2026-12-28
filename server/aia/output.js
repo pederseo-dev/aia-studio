@@ -3,15 +3,19 @@
 
 import path from 'node:path';
 import { findObject, subtree } from '../../src/core/document.js';
+import { createName } from '../../src/core/component.js';
+import { undescribedIn } from '../../src/core/contract.js';
 import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, verticesOf } from '../../src/core/geometry.js';
 import { measure, unionBox } from '../../src/core/measure.js';
+import { contractOf } from '../../src/core/contract.js';
+import { voiceOf } from '../../src/core/voice.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { isTransformed, worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
-import { momentFlags, momentText, momentValues } from './moment.js';
+import { isLive, momentFlags, momentText, momentValues, sayText } from './moment.js';
 import { boneText, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
@@ -34,6 +38,8 @@ const EXPORT_FLAGS = /** @type {Record<import('../export.js').ExportFormat, stri
   svg: ['background', 'context'],
   html: ['clip'],
   json: ['resolved'],
+  component: [],
+  'test-page': [],
   aia: [],
   runtime: [],
   project: [],
@@ -80,8 +86,8 @@ function sheetFlags(flags) {
 /** From this side on, in px, some old phones and tablets cannot take a picture. */
 const SHEET_BIG = 2048;
 
-/** What a sprite sheet has, as the answer says it. @param {NonNullable<import('../../src/core/export.js').ExportFile['sprites']>} sprites */
-function sheetText({ plan, files }) {
+/** What a sprite sheet has, as the answer says it. @param {NonNullable<import('../../src/core/export.js').ExportFile['sprites']>} plan @param {{ name: string }[]} files */
+function sheetText(plan, files) {
   const { frames, tags, width, height, sheet, pivot } = plan;
   const lines = tags.map((t) => {
     const n = t.to - t.from + 1;
@@ -105,7 +111,8 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json|aia|runtime|project|mp4|webm|gif|sprites [--clip scene] [--clips c,…] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--padding px] [--pivot part.point|x,y] [--switch s=variant,…] [--tint id,…] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|component|test-page|aia|runtime|project|mp4|webm|gif|sprites [--clip scene] [--clips c,…] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--padding px] [--pivot part.point|x,y] [--switch s=variant,…] [--tint id,…] [--out file]',
+      checksFlags: true,
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
         'png: the drawing as an image, --scale px per unit (1 by default; 2 for a sharper one). svg: the same drawing as\n' +
@@ -113,10 +120,17 @@ export function outputCommands(ctx) {
         'plays a scene over and over in any browser with nothing else (--clip, or the first scene; none: the setup, still;\n' +
         'its window.player plays what is asked), with the same drawing code as the editor. json: the\n' +
         'objects as they are saved, with what is inside them (--resolved: shared points with their x, y).\n' +
+        'component: the puppet for an app, one <doc>.js with everything inside: import { createPuppet, contract,\n' +
+        'instructions } from "./puppet.js"; createPuppet(element).perform("Hello {wave}") acts a script (text with marks).\n' +
+        'contract is what it takes and instructions the same as text, for the prompt of the app’s AI; its top says the rest.\n' +
+        'With a voice (aia voice <doc> babble, or normal, which speaks Spanish), perform says the script too. The\n' +
+        'normal voice is a second file, <doc>.voice (14 MB), that goes beside the .js.\n' +
+        'test-page: one page to try that component, script box included, from a double click.\n' +
+        'The advanced way, for many characters or characters loaded as data, is aia and runtime.\n' +
         'aia: the file an app loads to have the character live: the document as it plays, its pictures inside (no\n' +
         'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
-        '(aiaRuntime.load(svg, "character.aia"), then play, stop, set and manifest; its top says how). Both are for\n' +
-        'the whole document, without ids.\n' +
+        '(aiaRuntime.load(svg, "character.aia"), then perform, play, stop, set and contract; its top says how). These four\n' +
+        'are for the whole document, without ids.\n' +
         'project: the document with its history and all its pictures (<id>.aiaproj), to open in aia-studio again (the\n' +
         'web version or another computer): aia import <file>, or Open project file… in the editor. Without ids.\n' +
         'mp4, webm, gif: a scene of Animate as a video, from its start to its end (a loop once round). --clip says\n' +
@@ -154,13 +168,16 @@ export function outputCommands(ctx) {
         if (typeof format !== 'string' || !EXPORT_FORMATS.includes(/** @type {any} */ (format))) throw new AiaError(`--format is one of: ${EXPORT_FORMATS.join(', ')}`);
         for (const flag of Object.keys(args.flags)) {
           if (flag === 'format' || flag === 'out' || EXPORT_FLAGS[/** @type {import('../export.js').ExportFormat} */ (format)].includes(flag)) continue;
-          const moment = ['at', 'times', 'param', 'live', 'turn'].includes(flag) ? ' (a moment of a clip as an image: aia render <doc> --clip <clip> --at t --out file.png)' : '';
+          const moment = ['at', 'times', 'param', 'live', 'say', 'turn'].includes(flag) ? ' (a moment of a clip as an image: aia render <doc> --clip <clip> --at t --out file.png)' : '';
           throw new AiaError(`--${flag} does nothing for ${format}${moment}; ${format} takes ${EXPORT_FLAGS[/** @type {import('../export.js').ExportFormat} */ (format)].map((f) => `--${f}`).join(', ') || 'no other flags'}`);
         }
         const background = args.flags.background;
         if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
         const sheet = format === 'sprites' ? sheetFlags(args.flags) : {};
         const { document } = await store.get(id, ORIGIN);
+        const speaks = format === 'component' && voiceOf(document)?.kind === 'normal';
+        const out = format === 'component' && typeof args.flags.out === 'string' ? path.parse(args.flags.out) : null;
+        if (speaks && out && !(out.ext === '.js' && out.name)) throw new AiaError(`--out names the component, which has its voice beside it: --out ${out.name || id}.js writes ${out.name || id}.js and ${out.name || id}.voice`);
         const file = await exportFile(store, id, document, {
           format: /** @type {import('../export.js').ExportFormat} */ (format),
           ids: args.positional.slice(1),
@@ -171,28 +188,41 @@ export function outputCommands(ctx) {
           ...(typeof args.flags.clip === 'string' ? { clip: args.flags.clip } : {}),
           ...(number(args, 'fps') === undefined ? {} : { fps: number(args, 'fps') }),
           ...sheet,
+          ...(out?.ext === '.js' && out.name ? { name: out.name } : {}),
         });
-        if (file.sprites) return { ok: true, text: sheetText(file.sprites), files: file.sprites.files };
+        if (file.sprites && file.files) return { ok: true, text: sheetText(file.sprites, file.files), files: file.files };
         const { x, y, width, height } = file.box;
-        const size = typeof file.data === 'string' ? file.data.length : file.data.byteLength;
-        const kb = `${file.name}: ${Math.round(size / 102.4) / 10} KB`;
+        const main = file.files?.[0] ?? file;
+        const size = typeof main.data === 'string' ? main.data.length : main.data.byteLength;
+        const kb = `${main.name}: ${Math.round(size / 102.4) / 10} KB`;
         const v = file.video;
+        const lacking = format === 'component' ? undescribedIn(document) : [];
+        const driven = Object.values(contractOf(document));
+        const still = format !== 'component' ? '' : !driven.length ? '\nNothing to drive: it has no param nor puppet clip, so a script moves nothing (aia guide animation).' : !driven.some((e) => e.type === 'lipsync') ? '\nIts mouth does not move with what it says: no param is the lipsync (aia param <doc> viseme --lipsync).' : '';
         const text = v
           ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.`
+          : format === 'component'
+            ? `${kb}, the character as a component: import { ${createName(id)}, contract, instructions } (how to use it is at its top; --format test-page tries it).` +
+              (voiceOf(document) ? `\nIt speaks with its own voice (${voiceOf(document)?.kind}).${file.files ? ` The voice is ${file.files[1].name} (${(file.files[1].data.length / 1e6).toFixed(1)} MB): keep it beside the .js.` : ''}` : '') +
+              (lacking.length ? `\nNo description: ${lacking.join(', ')}. The app’s AI chooses by it: add one with --description.` : '') +
+              still
+          : format === 'test-page'
+            ? `${kb}, a page to try the component: it opens with a double click.`
           : format === 'aia'
-            ? `${kb}, the whole document as an app plays it (aia manifest says what it can drive).`
+            ? `${kb}, the whole document as an app plays it (aia contract says what it takes).`
             : format === 'runtime'
               ? `${kb}, the runtime that plays a .aia in a web page (how to use it is at its top).`
               : format === 'project'
                 ? `${kb}, the document with its history and pictures, to open again with aia import or Open project file….`
                 : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
+        if (file.files) return { ok: true, text, files: file.files };
         if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
         return { ok: true, text, file: { name: file.name, data: Buffer.isBuffer(file.data) ? file.data : String(file.data) } };
       },
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--live "script" --at t | --times a,b,…] [--param p=v,…] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--live "script" --at t | --times a,b,…] [--say "text" [--at t | --times a,b,…]] [--param p=v,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -212,6 +242,10 @@ export function outputCommands(ctx) {
         '--live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" plays puppet clips as an app does, stacked,\n' +
         'each coming in and going out with its fade; --at or --times say which moments to draw, and the answer says what\n' +
         'plays at each one and its weight. Steps: <time> play <clip>, <time> stop [<clip>] (none: all), <time> set p=v,….\n' +
+        '--say "Hello {mood: happy} good to see you! {wave}" acts a script as an app does: the text moves the mouth (the\n' +
+        'lipsync param), and each mark is done when the text reaches it. Nothing starts by itself. With no\n' +
+        '--at or --times, 8 moments from start to end. The answer says when each mark comes and which were ignored, and\n' +
+        'why (aia guide animation, Scripts).\n' +
         'From the CLI it is saved to --out, or to aia-<doc>.png in the temp folder (the path is printed); over MCP it\n' +
         'comes back as an image. Measures in numbers: aia bounds.\n' +
         'Example: aia render face --crop eye_l --grid',
@@ -266,14 +300,14 @@ export function outputCommands(ctx) {
         const scaleText = Math.abs(zoom - 1) < 0.005 ? '1 px = 1 unit' : zoom > 1 ? `1 unit = ${round(zoom)} px (${round(zoom)}×)` : `1 px = ${round(unit)} units`;
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
         const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
-        const posedAt = moment ? momentText(stored, moment, moment.clip || moment.live ? times[0] : undefined) : '';
+        const posedAt = moment ? momentText(stored, moment, moment.clip || isLive(moment) ? times[0] : undefined) : '';
         const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
-        return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.`, image, name: `${id}.png` };
+        return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.${moment?.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
       },
     },
 
     bounds: {
-      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…] [--clip c [--at t]] [--live "script" --at t] [--param p=v,…]',
+      usage: 'aia bounds <doc> [id…] [--turn bone=deg,…] [--clip c [--at t]] [--live "script" --at t] [--say "text" --at t] [--param p=v,…]',
       summary: 'Where parts and layers are on the artboard: the box and center of each, in numbers',
       details:
         'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
@@ -282,14 +316,14 @@ export function outputCommands(ctx) {
         'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
         'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
         'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them;\n' +
-        '--clip, --at, --live and --param measure a moment of the animation, as render draws it.\n' +
+        '--clip, --at, --live, --say and --param measure a moment of the animation, as render draws it.\n' +
         'Example: aia bounds face head eye_l eye_r',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const stored = (await store.get(id, ORIGIN)).document;
         const turns = turnsFlag(stored, args.flags.turn);
         const moment = momentFlags(stored, args.flags);
-        if (moment && moment.times.length > 1) throw new AiaError('bounds measures one moment: --at t, not --times');
+        if (moment && moment.times.length > 1) throw new AiaError('bounds measures one moment: say which with --at t (a strip of moments is aia render’s)');
         const document = posedDoc(stored, momentValues(stored, moment, moment?.times[0] ?? 0, turns));
         const ids = args.positional.slice(1);
         for (const n of ids) if (!findObject(document, n)) throw new AiaError(`${id} has no object "${n}"`);
@@ -311,8 +345,8 @@ export function outputCommands(ctx) {
         });
         const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;
         if (!lines.length) return ok(`${id} is empty (artboard ${artboard}).`);
-        const at = moment ? momentText(stored, moment, moment.clip || moment.live ? moment.times[0] : undefined) : '';
-        const posedAt = !moment ? '' : moment.live ? ` ${at[0].toUpperCase()}${at.slice(1)}.` : ` At ${at}.`;
+        const at = moment ? momentText(stored, moment, moment.clip || isLive(moment) ? moment.times[0] : undefined) : '';
+        const posedAt = !moment ? '' : isLive(moment) ? ` ${at[0].toUpperCase()}${at.slice(1)}.` : ` At ${at}.`;
         return ok(`Artboard ${artboard}.${posedAt} Boxes are x,y,width,height on it:\n${lines.join('\n')}`);
       },
     },
@@ -425,7 +459,7 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const image = svgToPng(svg, outWidth, { text: true });
   const shows = whole ? 'the whole artboard' : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)}`;
   const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}`;
-  if (moment.live) return { ok: true, text: `${head}${only ? `; only ${only.join(', ')}` : ''}:\n${times.map((t) => `  ${momentText(stored, moment, t)}`).join('\n')}`, image, name: `${id}.png` };
+  if (isLive(moment)) return { ok: true, text: `${head}${only ? `; only ${only.join(', ')}` : ''}:\n${times.map((t) => `  ${momentText(stored, moment, t)}`).join('\n')}${moment.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
   const posed = momentText(stored, moment);
   return { ok: true, text: `${head}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };
 }

@@ -11,7 +11,7 @@
 // × deletes its track. Scale keys makes a new Length stretch the keys.
 
 import { findObject } from '../core/document.js';
-import { ANIMATABLE, EASES, easeError, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
+import { ANIMATABLE, EASES, NOW_AND_THEN, easeError, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
 import { scenesOf } from '../core/film.js';
 import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { FADE } from '../core/live.js';
@@ -287,7 +287,7 @@ export function togglePlay() {
   if (state.playing) return stop();
   state.playing = true;
   const duration = Number(clip.duration ?? 1);
-  const once = (clip.loop ?? 'once') === 'once';
+  const once = ['once', NOW_AND_THEN].includes(String(clip.loop ?? 'once'));
   // A once clip at its end plays again from the start.
   const from = once && state.time >= duration - 1e-6 ? 0 : state.time;
   /** @type {number | null} */
@@ -336,7 +336,7 @@ export function stepKey(way) {
 
 /**
  * The tabs over the timeline: in Animate one per scene (a click opens it, a double click renames it, × deletes it
- * after asking; undo brings it back), in Puppet the open clip (× closes it). + makes a scene or a clip.
+ * after asking; undo brings it back), in Puppet the open clip (a double click renames it, × closes it). + makes a scene or a clip.
  * @param {Doc} doc @param {DocObject | undefined} clip
  */
 function tabs(doc, clip) {
@@ -349,7 +349,7 @@ function tabs(doc, clip) {
     const tab = el('div', `tab${active ? ' active' : ''}`);
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(active));
-    tab.title = `${typeof c.description === 'string' && c.description ? `${c.description}\n` : ''}${animate ? 'Double click to rename' : c.id}`;
+    tab.title = `${typeof c.description === 'string' && c.description ? `${c.description}\n` : ''}Double click to rename`;
     const title = el('span', 'title', c.id);
     const close = /** @type {HTMLButtonElement} */ (el('button', 'close'));
     close.type = 'button';
@@ -368,7 +368,7 @@ function tabs(doc, clip) {
     tab.addEventListener('click', () => {
       if (!active) openClip(c.id);
     });
-    if (animate) tab.addEventListener('dblclick', () => renameInline(title, c.id, () => renderTimeline()));
+    tab.addEventListener('dblclick', () => renameInline(title, c.id, () => renderTimeline()));
     row.append(tab);
   }
   const add = /** @type {HTMLButtonElement} */ (el('button', 'icon tab-new'));
@@ -457,10 +457,10 @@ export function renderTimeline() {
   scaleLabel.title = 'When on, a new Length stretches or squeezes every key in proportion (one undo step)';
   scaleLabel.append(scale, ' Scale keys');
   const loop = /** @type {HTMLSelectElement} */ (el('select'));
-  for (const mode of ['once', 'loop', 'pingpong']) loop.add(new Option(mode, mode));
+  for (const mode of ['once', 'loop', 'pingpong', ...(isPuppet(clip) ? [NOW_AND_THEN] : [])]) loop.add(new Option(mode.replaceAll('-', ' '), mode));
   loop.value = String(clip.loop ?? 'once');
-  loop.title = 'once holds the end; loop starts over; pingpong goes back and forth';
-  loop.addEventListener('change', () => void run([{ op: 'set', target: clip.id, props: { loop: loop.value } }], { note: `${clip.id} plays ${loop.value}` }));
+  loop.title = 'once holds the end; loop starts over; pingpong goes back and forth; now and then (in Live) plays again by itself every 2 to 6 s, at uneven times: a blink';
+  loop.addEventListener('change', () => void run([{ op: 'set', target: clip.id, props: { loop: loop.value } }], { note: `${clip.id} plays ${loop.value.replaceAll('-', ' ')}` }));
   const lengthLabel = el('label', 'tl-field', 'Length ');
   lengthLabel.append(length, ' s');
   const loopLabel = el('label', 'tl-field', 'Loop ');

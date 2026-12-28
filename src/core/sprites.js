@@ -12,7 +12,7 @@ import { DEFAULTS, toSvg } from './draw.js';
 import { apply, verticesOf } from './geometry.js';
 import { drawnBox, painted, paintedBox, unionBox } from './measure.js';
 import { pointOf, POINT_REF, resolveDoc } from './points.js';
-import { evaluate, isPose } from './pose.js';
+import { NOW_AND_THEN, evaluate, isPose } from './pose.js';
 import { posedDoc } from './skeleton.js';
 import { worldOf } from './transform.js';
 
@@ -172,7 +172,7 @@ export function spritePlan(doc, { clips = [], ids = [], fps = SPRITE_FPS, scale 
     const at = (/** @type {number} */ t) => posedDoc(clear, evaluate(clear, { clip: id, t }));
     const from = drawn.length;
     times.forEach((t, i) => drawn.push({ name: `${id} ${i}`, doc: at(t), ms: ms[i] }));
-    const loop = String(clip.loop ?? 'once');
+    const loop = clip.loop === NOW_AND_THEN ? 'once' : String(clip.loop ?? 'once');
     const seconds = Number(clip.duration ?? 1);
     const pose = isPose(clip);
     const jumps = !pose && loop === 'loop' && looks(at(seconds)) !== looks(drawn[from].doc);

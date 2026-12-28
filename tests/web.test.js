@@ -66,7 +66,7 @@ test('a project file carries the document, its history and its pictures, and und
   await disk.apply(id, [box('head')], { origin: 'ai' });
   await disk.apply(id, [{ op: 'set', target: 'head', props: { x: 50 } }], { origin: 'user' });
 
-  const tools = { png: () => new Uint8Array(), tint: () => new Uint8Array(), film: () => Promise.reject(new Error('no')), runtime: () => '', videoFormats: [] };
+  const tools = { png: () => new Uint8Array(), tint: () => new Uint8Array(), film: () => Promise.reject(new Error('no')), runtime: () => '', voice: async () => new Uint8Array(), videoFormats: [] };
   const file = await exportFile(disk, id, (await disk.get(id, 'user')).document, { format: 'project' }, tools);
   assert.equal(file.name, 'face.aiaproj');
   const project = readProject(JSON.parse(String(file.data)));
@@ -123,7 +123,7 @@ test('aia export --format project and aia import move a document, as the editor 
 test('a place without ffmpeg says where its missing videos are made', async () => {
   const { id } = await disk.create({ name: 'Clip' });
   await disk.apply(id, [{ op: 'create', type: 'clip', id: 'intro', props: { usage: 'scene' } }], { origin: 'user' });
-  const tools = { png: () => new Uint8Array(), tint: () => new Uint8Array(), film: () => Promise.reject(new Error('not reached')), runtime: () => '', videoFormats: /** @type {any[]} */ (['webm']), noVideo: 'made by the desktop app' };
+  const tools = { png: () => new Uint8Array(), tint: () => new Uint8Array(), film: () => Promise.reject(new Error('not reached')), runtime: () => '', voice: async () => new Uint8Array(), videoFormats: /** @type {any[]} */ (['webm']), noVideo: 'made by the desktop app' };
   const { document } = await disk.get(id, 'user');
   await assert.rejects(exportFile(disk, id, document, { format: 'mp4' }, tools), /made by the desktop app/);
   await assert.rejects(exportFile(disk, id, document, { format: 'webm' }, tools), /not reached/);

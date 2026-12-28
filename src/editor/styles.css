@@ -463,7 +463,7 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 
 body:not([data-mode="puppet"]) .puppet-only { display: none !important; }
 body[data-mode="design"] .timeline-only { display: none !important; }
-#timeline { height: 240px; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
+#timeline { height: var(--time, 240px); max-height: calc(100vh - 260px); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
 .tl-empty { margin: auto; padding: 0 16px; color: var(--faint); text-align: center; }
 .tl-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 4px 8px 0; background: var(--background); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tl-tabs .tab { margin-bottom: -1px; }
@@ -472,7 +472,7 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 8px; border-bottom: 1px solid var(--border); min-height: 32px; }
 /* The playback stays in the middle while the sides fit; the left side never shrinks under its controls. */
 .tl-bar .zone { display: flex; align-items: center; gap: 4px; }
-.tl-bar .zone.left { flex: 1 1 0; min-width: max-content; }
+.tl-bar .zone.left { flex: 1 1 0; min-width: fit-content; flex-wrap: wrap; }
 .tl-bar .zone.center { flex: none; }
 .tl-bar .zone.right { flex: 1 1 0; justify-content: flex-end; }
 .tl-bar .tl-description { width: 200px; height: 22px; }
@@ -523,6 +523,14 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 /* Clips and Parameters: short lists over the Inspector. */
 #right-panel > #clips-section, #right-panel > #poses-section { flex: 0 1 auto; max-height: 22%; }
 #right-panel > #params-section { flex: 0 1 auto; max-height: 38%; }
+#right-panel > #voice-section { flex: 0 0 auto; }
+/* The lists above give way before the Inspector goes out of sight. */
+body[data-mode="puppet"] #right-panel > #inspector-section:not(.folded) { min-height: 104px; }
+.voice { display: grid; grid-template-columns: 56px minmax(0, 1fr) 34px; gap: 6px 8px; align-items: center; padding: 2px 8px 10px; }
+.voice select { grid-column: 2 / 4; height: 24px; }
+.voice input[type="range"] { min-width: 0; width: 100%; margin: 0; }
+.voice output { text-align: right; font-size: 11px; color: var(--faint); }
+.voice .note { grid-column: 1 / 4; margin: 0; font-size: 11px; color: var(--faint); }
 .list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
 .list .empty, .params .empty { padding: 6px 10px; margin: 0; color: var(--faint); }
 .list-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; cursor: default; }
@@ -535,22 +543,74 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .list-row .meta { color: var(--faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .list-row .rename, .param .rename { flex: 1; min-width: 0; height: 20px; }
 .params { overflow-y: auto; padding: 4px 10px 8px; }
-.param { padding: 4px 0 6px; border-bottom: 1px solid #0000001f; }
-.param-head { display: flex; align-items: center; gap: 6px; }
-.param-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each param is a card: its head (name, kind, value) over what it holds. */
+.param { margin: 6px 0 10px; padding: 0 8px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); }
+.param.selected { border-color: var(--accent); }
+.param-head { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; background: #00000026; }
+.param-head .name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .param-value { color: var(--faint); font-variant-numeric: tabular-nums; }
 .param.moved .param-value { color: var(--accent); }
+/* A missing description, after the name (decision 21). */
+.bare { margin-left: 5px; color: var(--accent); font-size: 11px; cursor: help; }
+.param-about { display: flex; gap: 4px; margin: 4px 0; }
+.param-about input { flex: 1; min-width: 0; font-size: 11px; }
 .param-head select.param-kind { width: auto; padding: 1px 2px; font-size: 11px; }
 .param input.param-options { width: 100%; margin: 4px 0; font-size: 11px; }
 .param-control { width: 100%; margin: 2px 0; }
 select.param-control { height: 22px; }
 select.param-control option { background: var(--panel); color: var(--text); }
+/* Edit: the section the canvas shows is lit and the others are faint, though a click there takes over. A clip works
+   with the params (it keys them), so they stay clear. */
+body[data-lead="clip"] #clips-section h2, body[data-lead="pose"] #poses-section h2, body[data-lead="params"] #params-section h2 { color: var(--accent); }
+#clip-list, #pose-list, #param-list { transition: opacity 0.12s; }
+body[data-lead="clip"] #pose-list, body[data-lead="pose"] :is(#clip-list, #param-list), body[data-lead="params"] :is(#clip-list, #pose-list) { opacity: 0.5; }
+body[data-lead] :is(#clip-list, #pose-list, #param-list):is(:hover, :focus-within) { opacity: 1; }
 /* What moving the params does now (Live, keying an open clip, a pose alone). */
 .params-note { margin: 2px 0 6px; font-size: 11px; color: var(--faint); }
-.param.off .param-control, .param.off .pad { opacity: 0.45; pointer-events: none; }
+/* Two lines always: when it changes, the control being dragged stays in its place. */
+.params-note[data-note] { min-height: 2.8em; line-height: 1.4; }
 /* ▶ Live, over the clips: on, it is lit. */
 button.live-toggle { height: 20px; padding: 0 6px; font-size: 11px; }
 button.live-toggle.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* Puppet: Edit or Live (decision 21), each with its own panels. */
+#puppet-view { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+#puppet-view button { flex: 1; height: 24px; }
+body:not([data-view="live"]) .live-only, body[data-view="live"] .edit-only { display: none !important; }
+body[data-view="live"] #timeline, body[data-view="live"] #poses-section, body[data-view="live"] #inspector-section { display: none !important; }
+body[data-view="live"] #right-panel > #clips-section { max-height: 50%; }
+body[data-view="live"] #right-panel > #params-section:not(.folded) { flex: 1 1 0; max-height: none; }
+/* The script of Live: what adds a mark, and the text. */
+#script-panel { grid-area: time; height: var(--time, 240px); max-height: calc(100vh - 260px); display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-top: 1px solid var(--border); }
+#script-add { flex: none; display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 0 10px 8px; }
+.adder { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 4px 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); }
+.adder .label { font-size: 11px; color: var(--faint); }
+.adder select { max-width: 130px; height: 24px; }
+.adder input[type="range"] { width: 90px; }
+.adder input[type="number"] { width: 56px; height: 24px; }
+.adder .add { height: 24px; max-width: 190px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
+.adder .add:hover { background: var(--accent); color: var(--on-accent); }
+.script-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.script-bar .hint { color: var(--faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#script-play { flex: none; }
+#script-text { flex: 1; min-height: 48px; margin: 0 10px 8px; padding: 8px 10px; box-sizing: border-box; resize: none; font: inherit; font-size: 14px; line-height: 1.5; }
+#script-progress { flex: none; margin: 0 10px 8px; max-height: 42px; overflow-y: auto; color: var(--faint); }
+#script-progress .said { color: var(--text); }
+#script-voice { flex: none; margin: 0 10px 8px; font-size: 12px; color: var(--faint); }
+#script-issues { flex: none; list-style: none; margin: 0 10px; padding: 0; max-height: 54px; overflow-y: auto; font-size: 12px; color: var(--accent); }
+#script-issues:not(:empty) { margin-bottom: 8px; }
+.mini-pad { position: relative; flex: none; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-2); cursor: crosshair; touch-action: none; }
+.mini-pad .dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+/* The edge between the canvas and the panel under it. */
+#time-size { grid-area: time; align-self: start; height: 7px; margin-top: -3px; z-index: 4; cursor: ns-resize; touch-action: none; }
+#time-size:hover, #time-size:focus-visible { background: var(--accent); opacity: 0.6; outline: none; }
+/* What is offered while a mark is typed. */
+.script-offers { position: fixed; z-index: 20; margin: 0; padding: 4px; list-style: none; min-width: 220px; max-width: 420px; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px #0006; }
+.script-offers[hidden] { display: none; }
+.script-offers li { display: flex; align-items: baseline; gap: 14px; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.script-offers li:hover { background: var(--panel-2); }
+.script-offers li[aria-selected="true"] { background: var(--selection); }
+.script-offers .write { flex: none; }
+.script-offers .about { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; }
 /* Live (decision 16): a clip that plays fills a bar along the bottom of its row, fading with its weight. */
 #clip-list .list-row { position: relative; }
 #clip-list .live-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; opacity: 0; background: var(--accent);

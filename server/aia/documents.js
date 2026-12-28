@@ -158,8 +158,6 @@ export function documentsCommands(ctx) {
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const target = need(args, 1, 'the switch layer');
-        const unknown = Object.keys(args.flags).filter((f) => f !== 'first');
-        if (unknown.length) throw new AiaError(`aia switch has no --${unknown[0]} (only --first)`);
         if (args.positional.length > 3) throw new AiaError(`aia switch takes one layer to show, not ${args.positional.length - 2}`);
         const wanted = args.positional[2];
         const first = args.flags.first === true;

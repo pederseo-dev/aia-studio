@@ -19,10 +19,10 @@
     },
     "loop": {
       "type": "choice",
-      "values": ["once", "loop", "pingpong"],
+      "values": ["once", "loop", "pingpong", "now-and-then"],
       "default": "once",
-      "description": "How it plays past its end: once (holds the end), loop (starts over) or pingpong (goes back and forth).",
-      "help": "once holds the end; loop starts over; pingpong goes back and forth."
+      "description": "How it plays past its end: once (holds the end), loop (starts over), pingpong (goes back and forth) or, a puppet clip played live, now-and-then (plays again by itself every 2 to 6 s, at uneven times, until it is stopped: a blink).",
+      "help": "once holds the end; loop starts over; pingpong goes back and forth; now-and-then plays again at uneven times (a blink, live)."
     },
     "fade": {
       "type": "number",

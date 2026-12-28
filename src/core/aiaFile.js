@@ -3,8 +3,8 @@
 //
 //   { "format": "aia", "version": 1, "document": { meta, objects }, "assets": { "face.png": "data:image/png;base64,…" } }
 //
-// Only what plays goes in: no history, and no editor-only property (a layer's `locked`). The manifest is not inside:
-// the runtime computes it from the document (player.manifest()), so there is one source.
+// Only what plays goes in: no history, and no editor-only property (a layer's `locked`). The contract is not inside:
+// the runtime computes it from the document (player.contract()), so there is one source.
 
 /**
  * @typedef {import('./document.js').Doc} Doc

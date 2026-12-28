@@ -73,7 +73,7 @@ live character, `.aia` + runtime, computes bones and vectors each frame). Built 
 - **Two files**: the CLI writes both where `--out` says, the MCP saves and shows them, and the editor (Export →
   Animate → Sprite sheet, the web version too) gives one `.zip`, so the JSON never names a renamed PNG.
 - **The Export dialog**: each mode has one Format list, the options of the format picked and one Export button, and
-  remembers its last format: Design (PNG, SVG, JSON), Animate (MP4, WebM, GIF, Sprite sheet, HTML), Puppet (.aia,
+  remembers its last format: Design (PNG, SVG, JSON), Animate (MP4, WebM, GIF, Sprite sheet, HTML), Puppet (Component, Test page, .aia,
   Runtime; it says an app needs both). Project file stays apart, with no list.
 - Code: `src/core/sprites.js` (the plan, one SVG of the whole sheet, the JSON), `src/core/zip.js`. Tests in
   `tests/sprites.test.js`. Tried with a rigged character walking and hitting on a canvas page.
@@ -92,6 +92,198 @@ live character, `.aia` + runtime, computes bones and vectors each frame). Built 
   - `aia render` ignores flags it does not know (`--switch` draws the usual variant and says nothing).
   - Keying a planted foot needs the angles worked out by hand: a key that makes a foot reach a point.
   - The editor's sheet is always of the whole drawing; only `aia export` takes ids.
+
+## The puppet as a component (decision 21, 2026-12-27)
+
+**The three steps are built and tried with Claude (2026-12-27).** Work goes on the branch `puppet-component`; it joins `main` when a real character works
+from end to end. It settles most of open topic 7.
+
+A puppet is a function: everything is inside it, and from outside it only takes instructions. Today an app gets a
+generic player and a data file, and writes the rest itself (blinking, lip sync, transitions, the prompt).
+
+- **Puppet exports one `.js` file**, the component: `import { createPip, contract } from './pip.js'`. The `.aia` and
+  the runtime stay as the advanced option (many characters, or characters loaded as data).
+- **Four pieces inside:** the character (the document as it plays), the contract, the interpreter of scripts, and the
+  drawer (SVG). The document stays the only source: the `.js` is generated on export, never kept as a second copy.
+- **A script drives it**: text with marks, whole or in pieces as an AI writes it (`pip.perform(text)`).
+  `{breathe} Hello {mood: happy} good to see you! {wave} {wait: 0.5} {dance: false}`
+  - Names are the document's own ids, so a mark needs no verb. `{wait: s}` is a pause.
+  - Each action happens when the text reaches it. The marks are never shown nor spoken.
+  - What the contract does not have, or a value of the wrong kind, is not run; the test box says so. A number out of
+    its range is kept in it.
+  - A new script replaces the one that plays, with a smooth change. A mark cut between two pieces waits for its end.
+  - `set` stays for what is continuous (following the mouse); options at creation are few.
+- **The contract** is generated from the puppet, is inside the `.js` and can be read without a page (a server that
+  writes the prompt). **Every param and puppet clip is in it**, with its description. One
+  with no description gets a generic one, and the editor and `aia` say it is missing. The types:
+
+  | Type | In Puppet | In a script |
+  | --- | --- | --- |
+  | number | a number param, with its min and max | `{laugh: 80}` |
+  | option | an enum param | `{mood: happy}` |
+  | point | a pad | `{look: 1, 0}` |
+  | switch | a clip that loops, or plays now and then | `{dance: true}`, `{dance: false}` |
+  | action | a clip that plays once | `{wave}` |
+  | lipsync | the mouth | none: the text moves it |
+
+- **No tags** (tried and taken out the same day: a clip already says what it is by how it repeats). Names are free:
+  - A clip is once, loop, pingpong or **now and then** (every 2 to 6 s, at uneven times, while it is on: a blink).
+  - A param is a **Fader**, a **Pad**, **Options** or the **Lipsync**, one per character: the text moves it. Its mouth
+    shapes are the ones the person makes, not a fixed set. An option is named with its letters (`a`, `ei`, `mbp`); the
+    resting one is the mouth in silence. A letter with none borrows the closest, or leaves the mouth as it was.
+  - An emotion is an Options (one at a time) or a Fader each (with degrees, and they add up).
+- **Nothing starts by itself**: the app or a mark starts the breathing and the blinks. What is on stays on.
+- **The voice stays outside** (changed on 2026-12-27: a character may have its own, see "The character's own voice"):
+  the character acts the text, and the app plays the audio if it wants. To match them:
+  `delay`, `duration` (the script stretches to the audio's length) and `sync(letter)` (the voice says where it is).
+- **Tried before exporting**: Puppet's Live acts a script with the same engine as the component. The export brings a
+  test page with the same box.
+
+**Steps**, each decided in detail when it starts:
+1. **The model and the contract:** the schema, the editor's + menus, the `aia` commands, the contract in place of the manifest.
+2. **The script:** the interpreter in the core (no DOM, fixed times in tests), Puppet's Live acting it, the same for the AI
+   in `aia render`.
+3. **The component:** the `.js`, its test page, the Export dialog.
+
+**Step 1, the model and the contract (2026-12-27):**
+- `loop: now-and-then` on puppet clips (made a scene or a pose, it goes back to once) and `kind: lipsync` on params
+  (`src/core/lipsync.js`: one per character, its mouth shapes by letter). No param or puppet clip can be called `wait`.
+- `src/core/contract.js` replaces the manifest: `aia contract` and `player.contract()` instead of `aia manifest` and
+  `player.manifest()`. It no longer lists the poses, the fades and what each clip animates: they are the inside.
+- The editor: Options and Lipsync in the + of Parameters (only the AI could make an enum); a ⚠ for no description after
+  each name; each param is a card, with its description when picked; a lipsync says which letters have a mouth.
+- `aia param --lipsync` (`--enum` takes it back), `aia clip --loop now-and-then`, the guide, tests in `tests/animation.test.js`.
+
+**Step 2, the script (2026-12-27):**
+- `src/core/script.js` reads it, whole or in pieces, and checks each mark against the contract. `src/core/perform.js`
+  acts it on the live layer: `createActing({ delay, duration })`, `say`, `finish`, `act(…, dt)`, `syncTo(letter)`.
+- The pace is 14 letters a second, with pauses at commas, ends of sentences and `{wait}`, where the mouth closes. A
+  digit or a letter of another alphabet opens and closes the mouth in a generic way; an emoji takes no time.
+- Transitions (`glide` in `live.js`): a mark takes 0.35 s to its value and the mouth 0.07 s. An option blends into the
+  next as a mix of both, from where it is. `set` still jumps, for what the app moves itself.
+- Where the mouth and another param change the same switch, the mouth shows while it talks, the other when silent. What
+  is numbers (points, bones) adds up.
+- An emotion and a looping clip stay after the script; a new script replaces the one that plays. A mark for a looping
+  clip that is on lets it go on, so each script may begin with `{breathe} {blink}`; a once clip starts again.
+- `duration` counts from the start; when the script comes in pieces, what is left of the text takes what is left of it.
+- Puppet is **Edit** (building it) or **▶ Live** (trying it), 2026-12-27. Live has clips and params on the right, by hand,
+  and the script in the timeline's place (`src/editor/scriptView.js`): the text, and over it a box for the
+  clips, one for the params and one for pauses, whose + says the mark it writes. By groups of buttons it took too much.
+- Edit builds and Live only tries: Live hides what makes, renames or deletes, and leaving it puts the params back as
+  they were. In Edit a double click renames a clip, a pose or a param, and the marks of its script follow.
+- With a pose open the params can still be moved: it closes the pose and shows the blend, to see where to put one.
+- The last thing touched is in charge (a clip, a pose or the params): its section is lit and the others are faint, never
+  blocked. A param moved with a clip open is tried in the clip, which can key it.
+- By hand and by script never mix. ▶ Act starts from zero (params at rest, no clips), so a text always gives the same.
+  A clip or a param touched while it talks stops it and its clips; the params stay.
+  Only the editor starts from zero: in an app the emotion goes on from one script to the next.
+- The panel under the canvas (the timeline too) is resized by its top edge.
+- Typing `{` offers names and then values, as a code editor (`src/core/scriptEdit.js`): arrows, Enter or Tab, Escape.
+  An option is found by itself (`{hap` gives `{mood: happy}`).
+- A mark never closed is ignored alone: it does not take the next one with it.
+- Steps 1 and 2 were reviewed by the auditor (2026-12-27) and what it found is fixed; tests in `tests/perform.test.js`
+  and `tests/editorLive.test.js`.
+- The text is kept per document in the browser, not in the document.
+- `aia render --say "…"` (and `bounds`, and the MCP): 8 moments of it, or `--at` / `--times`, with when each mark comes.
+- Tests in `tests/perform.test.js`. Tried with a face that talks, waves and blinks, in the editor and by command.
+
+**Step 3, the component (built 2026-12-27):**
+- What an app gets, one ES module named after the document: `import { createPip, contract, instructions } from './pip.js'`.
+  - `createPip(element)` fills the element and gives `perform(script, { delay, duration })`, `set(values)`, `stop()` and
+    `sync(letter)`. `perform` answers `{ text, ignored, letter, finished }`: the clean text, the marks that do nothing and
+    why, the letter it is at, and a promise (false when another script or `stop` took its place).
+  - In pieces: `perform()` with no text, then `add(piece)` for each one and `end()`.
+  - `stop()` ends the talking and closes the mouth; what is on (the breathing, the mood) stays on.
+  - `contract` is data, and `instructions` the same as text for the AI's prompt, with how to write a script. Who the
+    character is and how it talks is the app's to add. Both are read without a page, in Node too.
+- The runtime acts scripts with `perform.js`: `player.perform`, `sync` and `hush` in `src/runtime/player.js`;
+  `src/runtime/component.js` is what goes on the page. A character taken out of the page stops its frames.
+- Export: `aia export --format component` and `--format test-page`, and in the dialog Puppet has Component, Test page, .aia
+  and Runtime (the advanced ones). Both say what has no description. Made by `src/core/component.js` and `componentPage.js`.
+- Fixed on the way: a param set between two blinks was not drawn until the next one.
+- Tests in `tests/component.test.js`. Tried in the browser with `prueba_script`, whole and in pieces: the test page
+  opened from a file, and the `.js` imported by a page.
+
+**The trial with Claude (2026-12-27):** Pip, recovered from its `.aia` as `documents/prueba_pip` and brought to the new model,
+talks in a new private artifact, "Charla con Pip" (the old one, "Habla con el personaje", stays to compare).
+- The page's script went from 199 lines to 108. About 120 of the old ones were glue for the character (the contract as a
+  prompt, params that glide, lip sync, blinks); 43 are left, and all of them join the voice to the script.
+- Claude wrote its marks well from `instructions` alone (five answers, every mark valid), changing the mood in the middle
+  of an answer.
+- It found three bugs, fixed: `finished` never came when `end()` came after it had said it all; the mouth stayed open
+  when a `sync` to the end and `end()` came together; a script replaced within one frame lost the marks it had reached.
+- The person heard the mouth drift from the voice. The page now learns how fast the voice speaks (each sentence says how
+  long it lasted) and syncs about 10 times a second with the milliseconds heard. With made-up voices of 10 and 19 letters
+  a second the mouth was 3–15 letters off on average, and now 1–4 (about 5 in the first sentence, before it knows the voice).
+- Not tried by the AI: the page on claude.ai with the real voice, which needs the person's permission.
+- **What the component still lacks** (to debate):
+  1. The voice. claude.ai's says when each line starts, not the letter nor its length, so the page cuts the script into
+     sentences, gives their clean text to the voice, acts each one when the voice starts it and guesses the letter. Any app with a voice
+     needs that: it could be the component's.
+  2. The clean text of a script without acting it (a saved chat, a sentence for the voice).
+  3. What is on from the start: `instructions` says a clip is off, though the app turned it on.
+  4. Pauses with a live voice: the voice gets the clean text, so it does not stop at a `{wait}`, and `sync` skips it. A
+     gesture does not hold the text either (Pip says "I am fine" while it faints).
+  5. Gestures that clash: nothing warns that two clips move the same thing (faint, cry and laugh together).
+- **Left as it is for now (the person, 2026-12-27).** The limit they see: with the voice outside the character, much of the
+  sync and the fluidity is lost. To debate: whether the character should play the audio the app gives it.
+- **Voices that run in the browser** (looked up 2026-12-27, read in each project's own pages, none heard or run yet). The
+  idea of the person: a voice picked in the editor, heard in Live's script, and handed to the app with the character.
+  - Kitten TTS 2 Nano, the candidate: Spanish, 8.8 or 17.4 MB a language, Apache 2.0, and the model gives the length of each
+    phoneme (exact lip sync). Missing: Spanish text to phonemes in JavaScript (it was trained with espeak-ng's, which is
+    GPL), and no emotions. Mini (47.5 or 82.7 MB) adds Japanese and Korean.
+  - Kitten tried with Pip (2026-12-27), a page outside the repo, in Chrome: 5 s of voice made in 3 s on the CPU, off the page's
+    thread, and Pip stays at 60 frames a second. Spanish to phonemes with rules of our own, no espeak: 99.5 % of the words of 50
+    everyday sentences as espeak says them (they were also the ones the rules were adjusted with). The sound comes 90 ms before the
+    times the model gives. `{wait}` pauses the voice. The engine (ONNX Runtime) adds 15 MB to the 19 of the voice.
+  - A second page (2026-12-27) with ten characters from the same four voices. A style has two halves, the timbre and the manner
+    of speaking, which can come from different voices (16 combinations; the pitch follows the manner). With pitch, speed and Web Audio
+    effects (robot, alien, ghost, cave, radio) none adds weight, and `{mood}` changes pitch, speed and loudness. The compressed
+    model (8.8 MB) gives 94 to 98 % of the same sound lengths.
+  - Babble of our own: 45 syllables the voice said once (0.44 MB), one for each of the text's. That character needs no model nor engine.
+  - Other light ones, not tried: Chotu-TTS-ES (1 MB, Latin American, Apache 2.0, somewhat robotic by its author's words); Paradee-8M (8.5 MB,
+    one Spanish voice, Apache 2.0); tiny-voca-es (21 MB, two, Apache 2.0); voz-mini-castellano (4.6 MB, two, not for commercial use).
+    With more character: Kitten Mini (47.5 MB, 13 voices in Spanish, such as a grandmother or an officer).
+  - **The person's choice (2026-12-27): the simple ones**, the normal voice compressed (Kitten TTS 2 Nano, 8.8 MB) and the babble. Built: below.
+    Asked for: a voice cloned as lightly. No model that light clones in Spanish was found; the smallest is Pocket TTS compressed to int4, 90 MB
+    to speak and 21 more to copy a voice. **No cloning for now** (the person, 2026-12-27); a babble with syllables a person records
+    (the same 0.44 MB, no model) stays as an idea.
+  - piper-plus: MIT, Spanish, phoneme timing ready in JavaScript, but about 60 MB of engine and 40 of voice, whose terms ask for credit.
+  - Pocket TTS (Kyutai): copies a voice from a sample, in Spanish, 219 MB. Supertonic 3: 31 languages and laughs, 398 MB, archived.
+  - HeadTTS (Kokoro): visemes ready, English only. animalese-web: MIT, 0.2 MB, made-up babble letter by letter.
+
+**The character's own voice (built 2026-12-27; the person: none, normal or babble, picked in Edit, and in Live it just sounds
+with the script).** With none, all is as before: the app gives the sound.
+- Document: `voice` (none, normal, babble), `voiceSpeaker` (sofia, elena, pablo, mateo; the normal one), `voicePitch` and
+  `voiceSpeed` (0.5 to 2). Set in Puppet's Voice panel, with ▶ Listen, or with `aia voice`.
+- The voice leads the script: said sentence by sentence (or up to a `{wait}`, now a real pause), and the mouth and the marks
+  are where the sound is. Scripts in pieces too. With no sound (a page not clicked yet, no file) it acts in silence and says why.
+- The files come with the editor, nothing is downloaded from elsewhere (the person's wish): `public/voices/normal.voice`
+  (13.7 MB: model, four voices, engine and licences) and `babble.voice` (0.4 MB). `tools/voices.js` makes them. The installer and
+  the web version grow by that much.
+- Component: the babble goes inside (0.5 MB); the normal voice is `pip.voice`, beside `pip.js` (a .zip in the editor). `perform`
+  speaks; `{ voice: false }`, a `delay`, a `duration` or `sync` leave the sound to the app. `instructions` says to write in Spanish
+  for the normal voice. A .aia played by the runtime is silent.
+- Code: `src/core/{voice,babble,normalVoice,spanish,voicePack}.js`, `src/runtime/speaker.js`, `src/editor/{voice,voicePanel}.js`;
+  `tests/voice.test.js`.
+- Tried in Chrome, muted: Live with both, the component served, the test page from a file, without its file and without a click.
+  The normal voice is ready 5 s after the page opens, then starts in 1 to 2 s; 60 frames a second.
+- The Claude artifact of the trial speaks with it since 2026-12-28, and only with it (the person asked for a page with just Pip,
+  the chat and the script, folded). On claude.ai its engine starts, ready in 3 s. The person talked with Pip there and it answers well. claude.ai serves the `.voice` as a download:
+  visitors of a public link and guests who only view do not get it, and see Pip act in silence.
+- Not tried: other browsers, phones and the installed app.
+- Reviewed on 2026-12-28 by the `auditor` and the `ai-tester` (docs/ai-tests/2026-12-28-component-voice.md), and what they found
+  fixed: marks and mouth wait for the sound; `finished` settles when the character leaves the page; a `duration` not known yet
+  is still the page's audio; an engine that fails is closed; signs, money and decimals are read; `aia` refuses a flag it does not
+  know. Its wishes are not done (the instructions by command, an `aia check`, a sound file of a script).
+- Left out on purpose: effects (robot, ghost…), a mood that changes the voice, more languages, cloning.
+- Of "What the component still lacks", 1 and the wait of 4 are solved when the voice is its own.
+
+**To settle or watch:**
+- The pace and the transitions are first guesses: judge them with a real character.
+- The runtime rebuilds the whole SVG each frame. Measure with a real character before changing it; the drawer is its
+  own piece, so canvas stays possible.
+- The file is about 75 KB gzipped of runtime for each character, comments included (280 KB as it is): it is not minified.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -125,7 +317,8 @@ Full text in [rebuild.md, Open topics](rebuild.md#open-topics).
 - **4. Guide and craft recipes:** drawing from a reference, 3/4 view, how to review, AIs without vision. Points 3
   and 5 of the feedback belong here.
 - **5. Editor structure.**
-- **7. An AI-ready character:** what comes with the `.aia` and what each app has to write. It came from the Pip
+- **7. An AI-ready character** (mostly settled by [decision 21](#the-puppet-as-a-component-decision-21-2026-12-27)):
+  what comes with the `.aia` and what each app has to write. It came from the Pip
   trial (2026-12-18). Candidates:
   - `auto` clips;
   - `set()` with a duration;
@@ -210,6 +403,8 @@ Each links to its full text in rebuild.md.
     the project file moves work between the web and the app.
 20. [Sprite sheets](#sprite-sheets-for-games-decision-20-2026-12-26): the frames of some clips in one PNG with
     Aseprite's JSON, for 2D games.
+21. [The puppet as a component](#the-puppet-as-a-component-decision-21-2026-12-27): one `.js` with its contract, driven by
+    a script of text with marks. Built, with a voice of the character's own.
 
 ## How we work
 

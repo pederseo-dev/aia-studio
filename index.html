@@ -19,7 +19,7 @@
             <button type="button" role="menuitem" data-action="openProject" title="Open a project file (.aiaproj) as a new document: one saved with Export, here, in the web version or on another computer">Open project file…</button>
             <hr />
             <button type="button" role="menuitem" data-action="settings" data-requires-doc>Project Settings…</button>
-            <button type="button" role="menuitem" data-action="export" data-requires-doc title="The document as a file: a picture, a page, or the .aia an app loads">Export…</button>
+            <button type="button" role="menuitem" data-action="export" data-requires-doc title="The document as a file: a picture, a video, a page, or the character as a component for an app">Export…</button>
             <hr />
             <button type="button" role="menuitem" data-action="close" data-requires-doc>Close tab <kbd>Alt+W</kbd></button>
             <button type="button" role="menuitem" data-action="delete" data-requires-doc class="danger">Delete document…</button>
@@ -81,14 +81,18 @@
 
       <aside id="right-panel" class="panel">
         <!-- Puppet: the clips (animations an app plays live), the poses (still shapes a param blends in) and the params (src/editor/puppetPanels.js) -->
+        <!-- Puppet: making its pieces, or trying them -->
+        <div id="puppet-view" class="puppet-only" role="tablist" aria-label="Puppet view">
+          <button type="button" role="tab" data-view="edit" title="Edit: make its clips, poses and parameters">Edit</button>
+          <button type="button" role="tab" data-view="live" title="Live: try the character as an app plays it. By hand: a click starts a clip on top of the others (again: a loop stops), and the params blend over them. Or with a script, under the canvas. Nothing is saved">▶ Live</button>
+        </div>
         <section id="clips-section" class="section puppet-only" data-panel="clips">
           <div class="header">
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="clip-list"><span class="chevron" data-icon="chevron"></span><h2>Clips</h2></button>
             <span class="spacer"></span>
             <button id="live-stop" type="button" class="live-toggle" hidden title="Stop every clip that plays (each goes out with its fade)">■ Stop all</button>
-            <button id="puppet-live" type="button" class="live-toggle" aria-pressed="false" title="Live: clips play as an app plays them, several at once: a click starts one on top (again: a loop stops), and the params blend over them (nothing is saved, the canvas does not edit)">▶ Live</button>
-            <button id="clip-new" type="button" class="icon" title="New clip: a short animation an app or its AI plays (wave, blink, idle)" aria-label="New clip" data-icon="add"></button>
-            <button id="clip-delete" type="button" class="icon" title="Delete the open clip (undo brings it back)" aria-label="Delete the open clip" data-icon="delete"></button>
+            <button id="clip-new" type="button" class="icon edit-only" title="New clip: a short animation an app or its AI plays; how it repeats is its Loop, in the timeline" aria-label="New clip" data-icon="add"></button>
+            <button id="clip-delete" type="button" class="icon edit-only" title="Delete the open clip (undo brings it back)" aria-label="Delete the open clip" data-icon="delete"></button>
           </div>
           <ul id="clip-list" class="list" role="listbox" aria-label="Clips"></ul>
         </section>
@@ -106,10 +110,26 @@
             <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="param-list"><span class="chevron" data-icon="chevron"></span><h2>Parameters</h2></button>
             <span class="spacer"></span>
             <button id="params-reset" type="button" class="icon" title="Every param back at its rest" aria-label="Reset the params" data-icon="reset"></button>
-            <button id="param-new" type="button" class="icon" title="New param: a control (head_turn, viseme) that blends poses; pick its kind on its row" aria-label="New param" data-icon="add"></button>
-            <button id="param-delete" type="button" class="icon" title="Delete the picked param (click its name first; its poses stay, undo brings it back)" aria-label="Delete the picked param" data-icon="delete"></button>
+            <div class="dropdown edit-only">
+              <button id="param-new" type="button" class="icon" aria-haspopup="menu" aria-expanded="false" title="New param: a control that blends poses" aria-label="New param" data-icon="add"></button>
+              <div id="param-menu" class="menu right" role="menu" hidden>
+                <button type="button" role="menuitem" data-new="number" title="A number: its poses blend as it slides (head_turn, laugh)">Fader</button>
+                <button type="button" role="menuitem" data-new="pad" title="A joystick over a 3 × 3 grid of poses (look)">Pad</button>
+                <button type="button" role="menuitem" data-new="enum" title="One of some names, each with its poses (a mood: neutral, happy, sad)">Options</button>
+                <button type="button" role="menuitem" data-new="lipsync" title="The mouth: what the character says moves it. Starts with a mouth shape for each vowel; change them as you like. A character has one">Lipsync</button>
+              </div>
+            </div>
+            <button id="param-delete" type="button" class="icon edit-only" title="Delete the picked param (click its name first; its poses stay, undo brings it back)" aria-label="Delete the picked param" data-icon="delete"></button>
           </div>
           <div id="param-list" class="params"></div>
+        </section>
+        <section id="voice-section" class="section puppet-only edit-only" data-panel="voice">
+          <div class="header">
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="voice"><span class="chevron" data-icon="chevron"></span><h2>Voice</h2></button>
+            <span class="spacer"></span>
+            <button id="voice-try" type="button" title="Hear the voice say a sentence">▶ Listen</button>
+          </div>
+          <div id="voice" class="voice"></div>
         </section>
         <section id="inspector-section" class="section" data-panel="inspector">
           <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="inspector"><span class="chevron" data-icon="chevron"></span><h2>Inspector</h2></button><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
@@ -118,6 +138,21 @@
       </aside>
       <!-- Animate and Puppet: the open scene's or clip's timeline, under Layers and the canvas (src/editor/timeline.js) -->
       <section id="timeline" class="timeline-only" aria-label="Timeline" tabindex="-1"></section>
+      <!-- Live: the script, in the timeline's place (src/editor/scriptView.js) -->
+      <section id="script-panel" class="live-only" aria-label="Script">
+        <div class="script-bar">
+          <h2>Script</h2>
+          <span class="hint">Pick what it does and add it, or type { in the text</span>
+          <span class="spacer"></span>
+          <button id="script-play" type="button" class="main">▶ Act</button>
+        </div>
+        <div id="script-add"></div>
+        <textarea id="script-text" spellcheck="false" aria-label="Script" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="script-offers" placeholder="What it says, with what it does at each word: Hello {wave} how are you?"></textarea>
+        <p id="script-voice" role="status" hidden></p>
+        <p id="script-progress" hidden></p>
+        <ul id="script-issues"></ul>
+      </section>
+      <div id="time-size" class="timeline-only" role="separator" aria-orientation="horizontal" aria-label="Height of the panel under the canvas" tabindex="0" title="Drag to make it taller or shorter; double click: as it was"></div>
     </main>
 
     <dialog id="new-dialog">

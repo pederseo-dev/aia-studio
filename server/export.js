@@ -1,6 +1,7 @@
 // Export in Node (core/export.js): the PNG comes from resvg, the videos from ffmpeg (video.js) and the runtime is read
 // from src/ (bundle.js). The editor's Export section (POST /api/documents/<id>/export) and `aia export` both use it.
 
+import fs from 'node:fs';
 import { exportFile as coreExport } from '../src/core/export.js';
 import { VIDEO_FORMATS } from '../src/core/film.js';
 import { svgToPng, tintToPng } from './png.js';
@@ -15,8 +16,14 @@ export { EXPORT_FORMATS } from '../src/core/export.js';
  * @typedef {import('../src/core/export.js').ExportFile} ExportFile
  */
 
+/** A voice's file: in the repo, or in the installed app, which has only the built editor. @param {string} kind */
+async function voice(kind) {
+  const places = ['../public/voices/', '../dist/voices/'].map((folder) => new URL(`${folder}${kind}.voice`, import.meta.url));
+  return new Uint8Array(await fs.promises.readFile(places.find((file) => fs.existsSync(file)) ?? places[0]));
+}
+
 /** @type {import('../src/core/export.js').ExportTools} */
-const NODE = { png: svgToPng, tint: tintToPng, film: filmScene, runtime: bundleRuntime, videoFormats: VIDEO_FORMATS };
+const NODE = { png: svgToPng, tint: tintToPng, film: filmScene, runtime: bundleRuntime, voice, videoFormats: VIDEO_FORMATS };
 
 /**
  * A document, or some of its objects, as a file.

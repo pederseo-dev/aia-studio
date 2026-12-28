@@ -31,8 +31,51 @@ function setFolded(section, fold) {
   if (toggle instanceof HTMLElement) toggle.title = `${fold ? 'Unfold' : 'Fold'} ${section.querySelector('h2')?.textContent ?? 'the panel'}`;
 }
 
+const HEIGHT_KEY = 'aia.panels.time';
+
+/** The panel under the canvas (the timeline, or Live's script) takes the height its top edge is dragged to. */
+function setupHeight() {
+  const edge = /** @type {HTMLElement} */ (document.getElementById('time-size'));
+  const space = /** @type {HTMLElement} */ (document.getElementById('space'));
+  const [least, usual] = [140, 240];
+  /** @param {number | null} to null: as it was */
+  const set = (to) => {
+    // The canvas keeps some room, in a small window too.
+    const height = to === null ? usual : Math.round(Math.max(least, Math.min(to, space.clientHeight - 160)));
+    document.body.style.setProperty('--time', `${height}px`);
+    try {
+      localStorage.setItem(HEIGHT_KEY, String(height));
+    } catch {
+      // Not kept: as usual next time.
+    }
+  };
+  const now = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--time')) || usual;
+  try {
+    const kept = Number(localStorage.getItem(HEIGHT_KEY));
+    if (kept >= least) document.body.style.setProperty('--time', `${kept}px`);
+  } catch {
+    // As usual.
+  }
+  edge.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    edge.setPointerCapture(e.pointerId);
+  });
+  edge.addEventListener('pointermove', (e) => {
+    if (edge.hasPointerCapture(e.pointerId)) set(space.getBoundingClientRect().bottom - e.clientY);
+  });
+  edge.addEventListener('dblclick', () => set(null));
+  edge.addEventListener('keydown', (e) => {
+    const by = { ArrowUp: 20, ArrowDown: -20 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    set(now() + by);
+  });
+}
+
 /** Makes every panel (a section with data-panel) fold by its title. */
 export function setupPanels() {
+  setupHeight();
   const folded = loadFolded();
   for (const section of document.querySelectorAll('section[data-panel]')) {
     if (!(section instanceof HTMLElement)) continue;

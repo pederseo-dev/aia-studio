@@ -71,7 +71,7 @@ export function valueError(spec, value) {
     case 'boolean':
       return typeof value === 'boolean' ? null : 'must be true or false';
     case 'color':
-      return typeof value === 'string' && COLOR.test(value) ? null : 'must be a color like "#ff8800"';
+      return typeof value === 'string' && COLOR.test(value) ? null : `must be a color like "#ff8800"${spec.nullable ? ', or null for none' : ''}`;
     case 'asset':
       return typeof value === 'string' && ASSET_FILE.test(value)
         ? null

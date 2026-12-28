@@ -250,6 +250,8 @@ Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip wi
   at 180); += and -= count from the setup's value: prefer them for bones (elbow_r.rotation-=40), or read the setup
   first (aia show <doc> <bone>, or aia keys <doc> <clip>, which gives each track's setup value).
   A point is x,y in its layer's coordinates; a point without a name gets one when keyed.
+- A child bone's x, y are along and across its parent bone, not the artboard's: over an upright spine, neck.x moves the
+  head up or down and neck.y sideways. Try it with a render.
 - What can be animated: a bone's x, y, rotation; a layer's x, y, rotation, scaleX, scaleY, opacity, visible; a
   switch's active (its variant, changing at the key); a part's fill, stroke, fillOpacity, strokeOpacity,
   strokeWidth, visible; a named point's x, y. Colors blend per channel.
@@ -259,7 +261,7 @@ Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip wi
   [targets] moves them in time; aia key … --at t --ease ease-out [targets] (no values) changes their curve; aia key …
   --at t --setup keys the setup's values of all the clip animates (back to rest); aia key … --pose <clip>
   copies what a pose sets as keys at t; aia clip <doc> <clip> --duration 2 --stretch changes the length, keys with it;
-  --loop loop (a cycle: make its last key equal its first) or pingpong. aia clip <doc> lists scenes, puppet clips,
+  --loop loop (a cycle: make its last key equal its first) or pingpong (and now-and-then, for a puppet clip). aia clip <doc> lists scenes, puppet clips,
   poses and params.
 - In a scene, a pose is copied as keys: aia key puppet intro --at 2 --pose happy.
 
@@ -276,8 +278,10 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
   aia key puppet head_3q --at 1 head.x+=10 nose.x+=14
   aia key puppet head_left --at 1 head.x-=18 nose.x-=30
   aia param puppet mood --stop 0=sad,1=happy                    (no setup between: sad ──── happy, a fader)
-  aia param puppet viseme --options rest,a,o                    (not "mouth": the switch has that id; ids are shared)
-  aia param puppet viseme --stop o=viseme_o                     (an enum: an option shows its poses, no blend)
+  aia param puppet state --options awake,asleep --stop asleep=eyes_shut   (an enum: an option shows its poses, no blend)
+  aia param puppet viseme --lipsync --options rest,a,o          (the mouth: the text moves it. Not "mouth": the
+                                                                switch has that id; ids are shared)
+  aia param puppet viseme --stop o=viseme_o
   aia key puppet viseme_o --at 1 mouth.active=mouth_o
   aia param puppet look --pad --stop up=look_up,down=look_down,left=look_left,right=look_right
                                                                 (a pad: a joystick over a 3 × 3 grid of places)
@@ -294,24 +298,46 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
 
 Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ Live does the same).
 - Each clip changes only what it keys, so idle (the body), talk (viseme) and blink (the lids) add up; where two key
-  the same thing, the one started last wins. A loop or pingpong clip plays until it is stopped; a once clip leaves at
+  the same thing, the one started last wins. A clip that loops plays until it is stopped; a once clip leaves at
   its end. Playing a clip that plays starts it again from its start. Keep each clip to what it is about: an idle
   that keys the eyes would fight a look the app sets.
 - Each clip comes in and goes out with its fade: aia clip puppet blink --fade 0.05 (0.2 s by default; 0 cuts; a once
   clip's is at most half its length). Numbers and colors blend over the fade; what is not a number (a switch's
-  variant, visible, an enum param like a viseme) changes at half of it.
+  variant, visible, an enum param like a mood) changes at half of it.
 - The app sets the params; a clip that keys one wins by its weight while it plays.
 - See what an app would show with a script of steps (<time> play <clip>, <time> stop [<clip>], <time> set p=v,…):
   aia render puppet --live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" --times 0,0.5,1,1.5,2,2.5
   The answer says what plays at each frame, its weight and where it is in its length (talk 50 % coming in
   (0.1/1.6 s)); bounds takes --live with --at too.
-- The app's AI drives the character from its manifest (aia manifest puppet; player.manifest() in the runtime): the
-  params with their range or options and poses, the puppet clips with their length, loop, fade, the params they key
-  and what else they animate (two clips that animate the same thing do not add up), and each one's description.
-  Describe every param and puppet clip: that is how that AI chooses.
-- To put the character in an app: aia export puppet --format aia (puppet.aia: the document as it plays, its pictures
-  inside) and aia export puppet --format runtime (aia-runtime.js, which plays it in any web page with no
-  dependencies: aiaRuntime.load(svg, 'puppet.aia'), then play, stop, set and manifest; its top says how).
+- Nothing starts by itself: the app, or a mark in its script, starts what goes on in the background (breathing, a
+  blink). A clip with --loop now-and-then, once started, plays again every 2 to 6 s, at uneven times, until it is
+  stopped: that is a blink.
+- Scripts: what the character says, with marks of what it does at that word:
+  aia render puppet --say "Hello {mood: happy} good to see you! {wave} {wait: 0.5} {look: 1, 0} {dance: false}"
+  {param: value} sets a param, over a moment (a number, an option, or a point's x, y); {clip} plays a clip and {clip:
+  false} stops it; {wait: 0.5} is a pause. The names are the document's ids. A mark that does not fit the contract does
+  nothing and is not said; the answer names it. The text moves the lipsync param (aia param … --lipsync), and the
+  mouth closes at its pauses. What a mark sets or starts stays until another mark: begin with {breathe} {blink}.
+  Where the mouth and another param change the same switch, the mouth shows while it talks. Points and bones add up.
+- Its own voice: aia voice puppet normal --speaker pablo --pitch 0.9 (it speaks, only Spanish), or babble (made-up
+  syllables, for any language). Then perform is heard, in the editor's Live and in the component: the mouth and the marks
+  go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any.
+- The app's AI drives the character from its contract (aia contract puppet; contract in its component): every
+  param and puppet clip by its name, with the values it takes and its description. Describe each one the AI
+  chooses: "0 serious, 100 laughing out loud" says more than its name. Two clips that animate the same thing do not
+  add up, so say in the description what a clip moves when it matters.
+- To put the character in an app: aia export puppet --format component (puppet.js, one ES module with everything inside):
+    import { createPuppet, contract, instructions } from './puppet.js';
+    const puppet = createPuppet(document.querySelector('#character'));
+    const talk = puppet.perform('Hello {wave}');       talk.text is the clean text, talk.ignored the marks that do nothing
+    const live = puppet.perform();                      in pieces, as an AI writes it: live.add(piece), then live.end()
+    puppet.perform(script, { delay, duration });        fits an audio the app plays; or puppet.sync(letter)
+    puppet.perform(script, { voice: false });           in silence, when it has a voice of its own
+    puppet.set({ look: { x: 1, y: 0 } });               what moves all the time; puppet.stop() ends the talking
+  instructions goes in the prompt of the app's AI: the contract as text, with how to write a script. The app adds who the
+  character is and how it talks. Try it first: aia export puppet --format test-page (a page that opens with a double click).
+- The advanced way, for many characters or ones loaded as data: --format aia (puppet.aia, the document as it plays) and
+  --format runtime (aia-runtime.js: aiaRuntime.load(svg, 'puppet.aia'), then perform, play, stop, set and contract).
 
 What the store keeps right for you: renaming what a clip animates (an object, a point, a variant, a param) renames it
 in the clip; deleting it takes it out of the clip. Renaming a pose renames it in the stops; deleting it (or an option,
@@ -402,13 +428,17 @@ A walk cycle without sliding (a loop):
 A blink (a puppet clip an app plays now and then):
   aia key puppet blink --at 0.06 lid.upper_lid+=0,12 --puppet   (closed: a point group moved down)
   aia key puppet blink --at 0.12 lid.upper_lid+=0,0             (open again; fast, 0.1–0.15 s in all)
+  aia clip puppet blink --loop now-and-then --fade 0
 
-Visemes (lip sync, an enum param with one pose per mouth shape):
-  aia param puppet viseme --options rest,a,e,o,m        (a name of its own: the mouth switch is "mouth")
+Visemes (lip sync, a param of its own kind with one pose per mouth shape):
+  aia param puppet viseme --lipsync --options rest,a,e,o,m   (a name of its own: the mouth switch is "mouth")
+  (each option is named with its letters: ei is one mouth for e and i; the first, rest, is the mouth in silence; the
+  answer says which letters have a mouth, which borrow one and which have none. Vowels alone already talk)
   aia param puppet viseme --stop a=viseme_a,e=viseme_e,o=viseme_o,m=viseme_m
   aia key puppet viseme_a --at 1 mouth.active=mouth_a
   (one switch variant per shape, or the jaw and lips' points keyed: jaw.chin+=0,14)
-  Then a talking clip keys the param: aia key puppet talk --at 0.1 viseme=a --puppet, then --at 0.2 viseme=m …
+  What it says in a script moves it by itself (--say). For a scene, or a clip that always says the same, a clip keys
+  the param (while such a clip plays, it covers the script's mouth): aia key puppet talk --at 0.1 viseme=a --puppet, then --at 0.2 viseme=m …
 
 A head turn (a number param, a pose on each side, a 3/4 view at the middle): see aia guide animation (Params). Keep
 the param's rest at 0 with the setup there, so nothing moves at rest.`,

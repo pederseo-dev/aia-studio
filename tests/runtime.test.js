@@ -226,10 +226,9 @@ test('the runtime plays puppet clips live, stacked, frame by frame (decision 16)
   assert.equal(frames.length, 1, 'the scene goes on');
   player.stop();
   assert.equal(frames.length, 0);
-  // The manifest: the puppet clips an app plays, from the same function as aia manifest.
-  const clips = player.manifest().clips.map((c) => c.id);
-  assert.deepEqual(clips.slice(-2), ['tint', 'dim']);
-  assert.deepEqual(player.manifest().clips.find((c) => c.id === 'dim'), { id: 'dim', description: '', duration: 1, loop: 'once', fade: 0, params: [], animates: ['hand'] });
+  // The contract: what an app drives, from the same function as aia contract.
+  assert.deepEqual(Object.keys(player.contract()).slice(-2), ['tint', 'dim']);
+  assert.deepEqual(player.contract().dim, { type: 'action', seconds: 1, about: 'Plays dim once' });
 });
 
 test('a .aia file plays in the runtime as its document does, from the module and the bundled script (decision 17)', async () => {

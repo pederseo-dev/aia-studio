@@ -11,8 +11,11 @@
 //   player.set({ head_turn: 0.5 });            // params: the poses they blend show, playing or not
 //   player.play('intro');                      // a scene (Animate) plays alone, from its start
 //   player.show({ clip: 'wave', t: 0.3 });     // one moment, still
-//   player.manifest();                       // its params and puppet clips, for the app's AI (decision 16)
+//   player.perform('Hello {mood: happy}');     // acts a script (decision 21, src/core/perform.js)
+//   player.contract();                         // what it takes, for the app's AI
 //   player.update(changedDoc);
+//
+// The exported component (src/runtime/component.js) stands on it.
 //
 // A .aia file (decision 17: the document as it plays, its pictures inside) plays with
 //   const player = await loadAia(svg, 'character.aia');    // fetches it; openAia(svg, file) takes it already read
@@ -27,14 +30,24 @@
 
 import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { FRAME_MAX, advance, clear, createLive, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
-import { manifestOf } from '../core/manifest.js';
+import { FRAME_MAX, advance, clear, createLive, isBusy, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
+import { act, createActing, finish, hush, isOver, letterAt, say, syncTo } from '../core/perform.js';
+import { contractOf } from '../core/contract.js';
 import { readAiaFile } from '../core/aiaFile.js';
+import { voiceOf } from '../core/voice.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
  * @typedef {import('../core/draw.js').SvgNode} SvgNode
  * @typedef {import('../core/pose.js').Params} Params
+ * @typedef {{ delay?: number, duration?: number | null, voice?: boolean }} PerformOptions seconds: how long it waits to start, and how
+ *   long it lasts (the length of the app's audio it goes with; none: a calm voice's pace). voice: false acts it with no
+ *   sound, when the character has a voice; so does a delay or a duration
+ * @typedef {{ readonly text: string, readonly ignored: { mark: string, problem: string }[], readonly letter: number,
+ *   readonly finished: Promise<boolean>, add(piece: string): void, end(): void }} Performance a script being acted
+ *   text: what is said, without the marks; ignored: the marks that do nothing, and why; letter: the letter of the text
+ *   it is at; finished: true when it was all acted, false when another script or a stop took its place; add and end:
+ *   the next piece of a script that comes in pieces, and that no more come
  */
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -43,9 +56,10 @@ const NS = 'http://www.w3.org/2000/svg';
  * A player on an <svg> element: it sizes it to the artboard and draws the document inside.
  * @param {SVGSVGElement} svg
  * @param {Doc} doc
- * @param {{ assets?: Record<string, string> }} [options] assets: the URL of each asset file by its name
+ * @param {{ assets?: Record<string, string>, speaker?: import('./speaker.js').Speaker }} [options] assets: the URL of
+ *   each asset file by its name; speaker: what makes the document's voice heard (none: its scripts are silent)
  */
-export function createPlayer(svg, doc, { assets = {} } = {}) {
+export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
   /** @param {string} src */
   const assetUrl = (src) => (Object.prototype.hasOwnProperty.call(assets, src) ? assets[src] : `assets/${src}`);
   const page = svg.ownerDocument;
@@ -68,8 +82,19 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
   const view = page.defaultView ?? globalThis;
   /** @type {number | null} */
   let frame = null;
+  /** Whether something changed that the next frame must draw, whatever plays. */
+  let dirty = false;
+  /** Whether the svg was seen in the page: once it is taken out, its frames stop. */
+  let placed = false;
+  /**
+   * The script it acts, or acted last; line: its voice, when it is heard.
+   * @type {{ acting: import('../core/perform.js').Acting, line: import('./speaker.js').Line | null, settle: (whole: boolean) => void } | null}
+   */
+  let script = null;
+  const speaking = () => script !== null && !isOver(script.acting);
 
   function draw() {
+    dirty = false;
     const { width, height, background, nodes } = drawDocument(current, { assetUrl, pose: evaluate(current, clip ? { clip, t: time, params: live.params } : momentOf(live, current)) });
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     if (!svg.hasAttribute('width') && !svg.hasAttribute('height')) {
@@ -92,28 +117,79 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
   /**
    * Runs a frame each time the page paints while something plays.
    * @param {() => boolean} step moves on by `dt`; false when nothing plays any more
+   * @param {() => boolean} [still] whether the step changed nothing to draw
    */
-  function run(step) {
+  function run(step, still) {
     halt();
     /** @type {number | null} */
     let last = null;
     /** @param {number} now */
     const tick = (now) => {
+      if (svg.isConnected) placed = true;
+      else if (placed) {
+        frame = null;
+        script?.line?.stop();
+        script?.settle(false);
+        return;
+      }
       dt = last === null ? 0 : Math.min(FRAME_MAX, (now - last) / 1000);
       last = now;
       const going = step();
-      draw();
+      if (dirty || !still?.()) draw();
       frame = going ? view.requestAnimationFrame(tick) : null;
     };
     frame = view.requestAnimationFrame(tick);
   }
 
-  /** The live layer's frames, while a puppet clip plays. */
-  const runLive = () =>
-    run(() => {
-      advance(live, current, dt);
-      return shownOf(live, current).length > 0;
-    });
+  /** Whether the live layer shows nothing that moves: no param on its way, and at most clips between two blinks. */
+  const idle = () => Object.keys(live.glides).length === 0 && shownOf(live, current).every((s) => s.waiting);
+
+  /** The live layer's frames, while a puppet clip plays or a script is acted. When nothing changes, nothing is drawn. */
+  const runLive = () => {
+    dirty = true;
+    if (frame !== null) return;
+    let still = false;
+    run(
+      () => {
+        const was = idle();
+        script?.line?.step(dt);
+        // Also one a sync took to its end: that last step closes the mouth.
+        if (script) act(script.acting, live, current, dt);
+        else advance(live, current, dt);
+        // Also one whose end came when it had said it all.
+        if (script && !speaking()) script.settle(true);
+        still = was && idle();
+        return isBusy(live) || speaking();
+      },
+      () => still,
+    );
+  };
+
+  /** Shows the live layer again, after a scene or a still moment. */
+  function leaveMoment() {
+    if (!clip) return;
+    halt();
+    clip = null;
+  }
+
+  /** Ends the script where it is, for another or for good: the mouth closes; what it set and turned on stays. */
+  function endScript() {
+    if (!script) return;
+    const spoken = script.acting.led;
+    script.line?.stop();
+    // What it had reached and no frame did yet: two scripts may come within one frame.
+    act(script.acting, live, current, 0);
+    if (spoken || speaking()) hush(live, current);
+    script.settle(false);
+    script = null;
+  }
+
+  /** Ends all that plays live at once, with no fade, for a scene or a still moment. */
+  function clearLive() {
+    endScript();
+    clear(live);
+    live.glides = {};
+  }
 
   draw();
   return {
@@ -121,9 +197,9 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
     get document() {
       return current;
     },
-    /** What an app's AI reads to drive it: its params and puppet clips (aia manifest gives the same). */
-    manifest() {
-      return manifestOf(current);
+    /** What an app's AI reads to drive it: each param and puppet clip, and its values (aia contract gives the same). */
+    contract() {
+      return contractOf(current);
     },
     /** Plays another version of the document (for example after a change). @param {Doc} next */
     update(next) {
@@ -140,7 +216,7 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       if (!found) throw new Error(`There is no clip "${id}"`);
       if (isScene(found)) {
         // A scene plays alone: what played live goes.
-        clear(live);
+        clearLive();
         clip = id;
         time = 0;
         const once = (found.loop ?? 'once') === 'once';
@@ -150,18 +226,82 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
           return !(once && time >= duration);
         });
       }
-      clip = null;
+      leaveMoment();
       play(live, current, id);
       runLive();
     },
     /**
-     * Stops a puppet clip (it goes out with its fade), or everything with no id (a scene stops where it is).
+     * Acts a script: text with marks of what it does at that word ({mood: happy}, {wave}, {wait: 0.5}). It replaces the
+     * one that plays; what is on stays on. With no text, the script comes in pieces: `add` each one, then `end`.
+     * @param {string} [text] @param {PerformOptions} [options] @returns {Performance}
+     */
+    perform(text, { delay, duration, voice: heard = true } = {}) {
+      if (text !== undefined && typeof text !== 'string') throw new Error('perform takes a text; for one that comes in pieces: const talk = perform(), then talk.add(piece) and talk.end()');
+      leaveMoment();
+      endScript();
+      // Asked for, even if the length of the page's audio is not known yet (NaN).
+      const theirs = (delay ?? null) !== null || (duration ?? null) !== null;
+      const voice = heard && speaker && !theirs ? voiceOf(current) : null;
+      const acting = createActing({ delay, duration, led: voice !== null });
+      /** @type {(whole: boolean) => void} */
+      let settle = () => {};
+      /** @type {Promise<boolean>} */
+      const finished = new Promise((resolve) => (settle = resolve));
+      const mine = { acting, line: voice && speaker ? speaker.speak(acting, voice) : null, settle };
+      script = mine;
+      // The pieces of one another script replaced are still read, for its text; nothing acts them.
+      const wake = () => script === mine && runLive();
+      if (text !== undefined) {
+        say(acting, current, text);
+        finish(acting);
+      }
+      wake();
+      return {
+        get text() {
+          return acting.text;
+        },
+        get ignored() {
+          return acting.marks.flatMap(({ mark, problem }) => (problem ? [{ mark, problem }] : []));
+        },
+        get letter() {
+          return letterAt(acting);
+        },
+        finished,
+        add(piece) {
+          say(acting, current, piece);
+          wake();
+        },
+        end() {
+          finish(acting);
+          wake();
+        },
+      };
+    },
+    /**
+     * The app's audio is at this letter of the script's text (without its marks): the script goes there. The character's
+     * own voice lets go of it.
+     * @param {number} letter
+     */
+    sync(letter) {
+      if (!script) return;
+      script.line?.stop();
+      syncTo(script.acting, letter);
+      runLive();
+    },
+    /** Ends the script: it stops talking and its mouth closes. What is on, as the breathing, goes on. */
+    hush() {
+      endScript();
+      if (!clip) runLive();
+    },
+    /**
+     * Stops a puppet clip (it goes out with its fade), or everything with no id, the script too (a scene stops where it is).
      * @param {string} [id]
      */
     stop(id) {
       if (clip && (id === undefined || id === clip)) return halt();
+      if (id === undefined) endScript();
       stop(live, current, id);
-      if (shownOf(live, current).length) runLive();
+      if (!clip && isBusy(live)) runLive();
     },
     /**
      * Shows one moment, still: a clip (or none: the setup) at a time, with params.
@@ -173,9 +313,9 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       time = moment.t ?? 0;
       const error = moment.params ? setError(current, moment.params) : null;
       if (error) throw new Error(error);
-      if (moment.params) set(live, moment.params);
       // A still moment: what played live is gone.
-      clear(live);
+      clearLive();
+      if (moment.params) set(live, moment.params);
       draw();
     },
     /**
@@ -188,17 +328,18 @@ export function createPlayer(svg, doc, { assets = {} } = {}) {
       if (error) throw new Error(error);
       set(live, values);
       if (frame === null) draw();
+      else dirty = true;
     },
   };
 }
 
 /**
  * A player for a `.aia` file already read (its JSON parsed): its document, with its pictures.
- * @param {SVGSVGElement} svg @param {unknown} file
+ * @param {SVGSVGElement} svg @param {unknown} file @param {import('./speaker.js').Speaker} [speaker]
  */
-export function openAia(svg, file) {
+export function openAia(svg, file, speaker) {
   const { document: doc, assets } = readAiaFile(file);
-  return createPlayer(svg, doc, { assets });
+  return createPlayer(svg, doc, { assets, speaker });
 }
 
 /**

@@ -8,6 +8,7 @@ import { evaluate } from '../core/pose.js';
 import { posedDoc } from '../core/skeleton.js';
 import { tintPixels } from '../core/sprites.js';
 import { bundleRuntime } from '../core/runtimeBundle.js';
+import { voiceBytes } from '../editor/voice.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -119,23 +120,24 @@ export async function filmScene(doc, assets, plan) {
 
 // The runtime's sources (and the core modules it uses), as text, loaded only when an export needs them.
 const SOURCES = import.meta.glob(['/src/runtime/*.js', '/src/core/*.js'], { query: '?raw', import: 'default' });
-/** @type {Promise<string> | undefined} */
-let runtime;
+/** @type {Promise<Map<string, string>> | undefined} each source's text, by its path inside src/ */
+let sources;
 
-/** The runtime as one script (core/runtimeBundle.js). */
-export function runtimeScript() {
-  runtime ??= (async () => {
+/** The runtime in one piece (core/runtimeBundle.js). @param {import('../core/runtimeBundle.js').Entry} [entry] */
+export async function runtimeScript(entry) {
+  sources ??= (async () => {
     /** @type {Map<string, string>} */
     const texts = new Map();
     await Promise.all(Object.entries(SOURCES).map(async ([path, load]) => texts.set(path.replace(/^\/src\//, ''), String(await load()))));
-    return bundleRuntime((file) => {
-      const text = texts.get(file);
-      if (text === undefined) throw new Error(`The runtime needs ${file}, which the web build does not have`);
-      return text;
-    });
+    return texts;
   })();
-  runtime.catch(() => (runtime = undefined));
-  return runtime;
+  sources.catch(() => (sources = undefined));
+  const texts = await sources;
+  return bundleRuntime((file) => {
+    const text = texts.get(file);
+    if (text === undefined) throw new Error(`The runtime needs ${file}, which the web build does not have`);
+    return text;
+  }, entry);
 }
 
 /** @type {import('../core/export.js').ExportTools} */
@@ -144,6 +146,7 @@ export const WEB_TOOLS = {
   tint: tintToPng,
   film: filmScene,
   runtime: runtimeScript,
+  voice: voiceBytes,
   videoFormats: ['webm'],
   noVideo: 'MP4 and GIF are made by the desktop app (it has ffmpeg); the web version records WebM',
 };

@@ -5,6 +5,8 @@
 //   svg   the same drawing as vector graphics
 //   html  one page that plays the whole document with the runtime inside
 //   json  the objects as they are saved (with what is inside them), or with shared points placed (resolved)
+//   component  the puppet as one ES module an app imports, driven by scripts (core/component.js, decision 21)
+//   test-page  one page to try that component, from a double click (core/componentPage.js)
 //   aia   the file an app loads to have the character: the document as it plays, its pictures inside (decision 17)
 //   project  the document with its history and all its assets, to open in aia-studio again (core/project.js)
 //   runtime  the runtime for apps as one script with no dependencies, that plays a .aia (aia-runtime.js)
@@ -18,10 +20,14 @@ import { DEFAULTS, toSvg } from './draw.js';
 import { drawnBox, measure, unionBox } from './measure.js';
 import { resolveDoc } from './points.js';
 import { aiaFileOf } from './aiaFile.js';
+import { componentModule } from './component.js';
+import { componentPage } from './componentPage.js';
 import { StoreError } from './store.js';
 import { VIDEO_FORMATS, artboardOf, scenesOf, videoPlan } from './film.js';
 import { PROJECT_EXTENSION } from './project.js';
 import { sheetJson, sheetSvg, spritePlan, tintSvg } from './sprites.js';
+import { voiceOf } from './voice.js';
+import { toBase64 } from './voicePack.js';
 import { zip } from './zip.js';
 
 /**
@@ -30,33 +36,39 @@ import { zip } from './zip.js';
  * @typedef {import('./geometry.js').Box} Box
  * @typedef {import('./film.js').VideoPlan} VideoPlan
  * @typedef {import('./sprites.js').SpritePlan} SpritePlan
- * @typedef {'png' | 'svg' | 'html' | 'json' | 'aia' | 'runtime' | 'project' | 'sprites' | import('./film.js').VideoFormat} ExportFormat
+ * @typedef {'png' | 'svg' | 'html' | 'json' | 'component' | 'test-page' | 'aia' | 'runtime' | 'project' | 'sprites' | import('./film.js').VideoFormat} ExportFormat
  * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number, clips?: string[], padding?: number, pivot?: string, switches?: Record<string, string>, tint?: string[], name?: string }} ExportOptions
  *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
  *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
  *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second; clips, fps, padding, pivot, switches and tint: a sprite
- *   sheet's (see SpriteOptions); name: its files' name, without extension
+ *   sheet's (see SpriteOptions); name: the name of files that go together (a sprite sheet, a component and its voice), without extension
  * @typedef {{ data: Uint8Array, scene: string, frames: number, fps: number, width: number, height: number, seconds: number }} Film
  *   a filmed scene; seconds: the scene's length
- * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film, sprites?: { plan: SpritePlan, files: { name: string, data: string | Uint8Array }[] } }} ExportFile
- *   sprites: the PNG (the tint one too) and its JSON apart (data has them all in a .zip)
+ * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film, files?: { name: string, data: string | Uint8Array }[], sprites?: SpritePlan }} ExportFile
+ *   files: the ones that go together, apart (data has them all in a .zip): a sprite sheet's PNG (the tint one too) and
+ *   its JSON, or a component and its voice; sprites: how a sprite sheet is laid out
  * @typedef {{
  *   png(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   tint(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   film(doc: Doc, assets: Record<string, string>, plan: VideoPlan): Promise<Film>,
- *   runtime(): string | Promise<string>,
+ *   runtime(entry?: import('./runtimeBundle.js').Entry): string | Promise<string>,
+ *   voice(kind: import('./voice.js').VoiceKind): Promise<Uint8Array>,
  *   videoFormats: import('./film.js').VideoFormat[],
  *   noVideo?: string,
  * }} ExportTools
  *   what each place has to make files with: in Node resvg and ffmpeg (server/export.js), in the web version the
  *   browser's canvas and recorder (src/web/export.js). tint: a tint sheet's PNG, its pixels through tintPixels
- *   (core/sprites.js). videoFormats: the ones it can film; noVideo: why the others
+ *   (core/sprites.js). runtime: the bundled runtime (core/runtimeBundle.js). voice: a voice's file
+ *   (public/voices/). videoFormats: the ones it can film; noVideo: why the others
  *   cannot be made there
  * @typedef {ReturnType<typeof import('./store.js').createStore>} Store
  */
 
-export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'aia', 'runtime', 'project', ...VIDEO_FORMATS, 'sprites']);
+export const EXPORT_FORMATS = /** @type {ExportFormat[]} */ (['png', 'svg', 'html', 'json', 'component', 'test-page', 'aia', 'runtime', 'project', ...VIDEO_FORMATS, 'sprites']);
 const PNG_MAX = 8000;
+
+/** The formats that take the whole document. @type {ExportFormat[]} */
+const WHOLE = ['component', 'test-page', 'aia', 'runtime', 'project'];
 
 /** @param {string} message */
 const refuse = (message) => new StoreError(message, 400);
@@ -96,7 +108,7 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
     const value = ids.length ? [...new Set(ids.flatMap((n) => subtree(source, n)))] : source;
     return { name: `${stem}.json`, mime: 'application/json', data: `${JSON.stringify(value, null, 2)}\n`, box: ids.length ? frameOf(document, ids) : artboard };
   }
-  if ((format === 'aia' || format === 'runtime' || format === 'project') && ids.length) throw refuse(`${format} is for the whole document: export it without ids`);
+  if (WHOLE.includes(format) && ids.length) throw refuse(`${format} is for the whole document: export it without ids`);
   if (format === 'project') {
     return { name: `${id}.${PROJECT_EXTENSION}`, mime: 'application/json', data: `${JSON.stringify(await store.project(id))}\n`, box: artboard };
   }
@@ -112,6 +124,20 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   if (format === 'runtime') return { name: 'aia-runtime.js', mime: 'text/javascript', data: runtimeScript(await tools.runtime()), box: artboard };
   const assets = await store.assetUrls(id, document);
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
+  if (format === 'component' || format === 'test-page') {
+    const voice = voiceOf(document);
+    const sound = voice && (await tools.voice(voice.kind));
+    // The normal voice weighs 40 times the character: it goes beside the component. The page to try it is one file.
+    const beside = voice?.kind === 'normal' && format === 'component';
+    const base = name ?? id;
+    const component = componentModule(id, document, assets, await tools.runtime('component'), sound && (beside ? { file: `${base}.voice` } : { data: toBase64(sound) }), format === 'component' ? `${base}.js` : `${id}.js`);
+    if (beside && sound) {
+      const files = [{ name: `${base}.js`, data: component }, { name: `${base}.voice`, data: sound }];
+      return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: artboard, files };
+    }
+    if (format === 'component') return { name: `${base}.js`, mime: 'text/javascript', data: component, box: artboard };
+    return { name: `${id}-test.html`, mime: 'text/html', data: componentPage(id, document, component), box: artboard };
+  }
   if (format === 'html') {
     if (ids.length) throw refuse('html plays the whole document: export it without ids');
     const scenes = scenesOf(document).map((o) => o.id);
@@ -129,7 +155,7 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
       ...(tintName ? [{ name: tintName, data: await tools.tint(tintSvg(plan, assetUrl), plan.sheet.width) }] : []),
       { name: `${base}.json`, data: sheetJson(plan, `${base}.png`, tintName) },
     ];
-    return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: plan.region, sprites: { plan, files } };
+    return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: plan.region, files, sprites: plan };
   }
   const region = ids.length ? frameOf(document, ids) : artboard;
   const drawn = background ? document : { ...document, meta: { ...document.meta, background: null } };
@@ -148,9 +174,10 @@ function runtimeScript(runtime) {
 //   <script src="aia-runtime.js"></script>
 //   <script>
 //     aiaRuntime.load(document.getElementById('character'), 'character.aia').then((player) => {
+//       player.perform('Hello {wait: 0.5} there');  // acts a script: text with marks; stops with hush()
 //       player.play('idle');                  // puppet clips stack; stop('idle') fades one out, stop() all
 //       player.set({ head_turn: 0.5 });       // params blend the poses
-//       console.log(player.manifest());       // the params and clips, for the app's AI
+//       console.log(player.contract());       // what it takes, for the app's AI
 //     });
 //   </script>
 // aiaRuntime.open(svg, file) takes a .aia already read (its JSON parsed); aiaRuntime.createPlayer(svg, doc) a document.

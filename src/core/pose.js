@@ -33,6 +33,7 @@ import { pointOf, POINT_REF } from './points.js';
  * @typedef {{ kind: Kind, default: unknown, min?: number, max?: number }} Channel
  * @typedef {Record<string, Record<string, unknown>>} Values what is animated: { target: { property: value } }
  * @typedef {{ x: number, y: number }} PadValue a pad's point: x from -1 (left) to 1 (right), y from -1 (down) to 1 (up)
+ * @typedef {{ mix: Record<string, number> }} Mix how much of each option an enum shows, going from one to another
  * @typedef {Record<string, number | string | PadValue>} Params
  * @typedef {{ clip: string, t: number, weight: number }} Layer a clip playing live: t from its start, weight 0 to 1
  * @typedef {{ clip?: string | null, t?: number, layers?: Layer[], params?: Params, poses?: boolean }} Moment one clip at t,
@@ -179,7 +180,7 @@ export function channelOf(doc, target, property) {
   const channel = found ? ANIMATABLE[found.type]?.[property] : undefined;
   if (!found || !channel) return null;
   if (found.type === 'param' && !paramProps(found.object).includes(property)) return null;
-  if (found.type === 'param' && found.object?.kind === 'enum') return /** @type {Channel} */ ({ kind: 'discrete', default: null });
+  if (found.type === 'param' && found.object && hasOptions(found.object)) return /** @type {Channel} */ ({ kind: 'discrete', default: null });
   return channel;
 }
 
@@ -203,12 +204,18 @@ export function setupValue(doc, target, property) {
 /** A param's value when nobody sets it (a pad's, its center). @param {DocObject} param @returns {number | string | PadValue | null} */
 export function restOf(param) {
   if (param.kind === 'pad') return { x: 0, y: 0 };
-  if (param.kind === 'enum') {
+  if (hasOptions(param)) {
     const options = optionsOf(param);
     return typeof param.initial === 'string' && options.includes(param.initial) ? param.initial : (options[0] ?? null);
   }
   return clampParam(param, Number(param.default ?? 0));
 }
+
+/** The loop of a clip that plays again by itself at uneven times (a blink), while it is on. */
+export const NOW_AND_THEN = 'now-and-then';
+
+/** Whether a param is one of its options: an enum, or the lipsync (whose options are mouths). @param {DocObject} param */
+export const hasOptions = (param) => param.kind === 'enum' || param.kind === 'lipsync';
 
 /** @param {DocObject} param @returns {string[]} */
 export const optionsOf = (param) => (Array.isArray(param.options) ? param.options.map(String) : []);
@@ -222,6 +229,9 @@ function clampParam(param, v) {
   return Math.min(Math.max(min, max), Math.max(Math.min(min, max), v));
 }
 
+/** Whether an enum's value is a mix of its options, going from one to another (live.js). @param {unknown} value @returns {value is Mix} */
+export const isMix = (value) => value !== null && typeof value === 'object' && 'mix' in value;
+
 /**
  * A param's value from what someone set: kept in its range, an option of its enum; its rest otherwise.
  * @param {DocObject} param @param {unknown} value
@@ -233,7 +243,7 @@ function paramValue(param, value) {
     const axis = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 0);
     return { x: axis(v.x), y: axis(v.y) };
   }
-  if (param.kind === 'enum') return typeof value === 'string' && optionsOf(param).includes(value) ? value : restOf(param);
+  if (hasOptions(param)) return isMix(value) || (typeof value === 'string' && optionsOf(param).includes(value)) ? value : restOf(param);
   return typeof value === 'number' && Number.isFinite(value) ? clampParam(param, value) : restOf(param);
 }
 
@@ -340,8 +350,8 @@ export function poseWeights(param, value) {
     if (w <= 0) return;
     for (const s of stops) if (s.at === at && s.pose) out.set(s.pose, (out.get(s.pose) ?? 0) + w);
   };
-  if (param.kind === 'enum') {
-    add(/** @type {string} */ (value), 1);
+  if (hasOptions(param)) {
+    for (const [option, w] of isMix(value) ? Object.entries(value.mix) : [[/** @type {string} */ (value), 1]]) add(/** @type {string} */ (option), Number(w));
     return out;
   }
   if (param.kind === 'pad') {
@@ -406,7 +416,8 @@ export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses =
       for (const track of pose.tracks) {
         if (track.isParam) continue;
         const v = trackValue(track.keys, end, track.kind, track.setup);
-        if (v === track.setup) continue;
+        // The mouth's shape shows over another param's, even when it is the setup's own.
+        if (v === track.setup && !(track.kind === 'discrete' && param.kind === 'lipsync')) continue;
         const own = (values[track.target] ??= {});
         const now = track.property in own ? own[track.property] : track.setup;
         own[track.property] = added(track.kind, now, v, track.setup, w, playedOwn.has(`${track.target} ${track.property}`));
@@ -459,10 +470,10 @@ function paramsOf(rig, played, params) {
       if (param.kind === 'pad') {
         const [a, b] = [/** @type {PadValue} */ (paramValue(param, v)), /** @type {PadValue} */ (paramValue(param, k))];
         v = { x: over('number', a.x, b.x, weight), y: over('number', a.y, b.y, weight) };
-      } else v = over(param.kind === 'enum' ? 'discrete' : 'number', v, k, weight);
+      } else v = over(hasOptions(param) ? 'discrete' : 'number', v, k, weight);
     }
     const value = paramValue(param, v);
-    if (value !== null) out[id] = value;
+    if (value !== null) out[id] = /** @type {Params[string]} */ (value);
   }
   return out;
 }
@@ -506,7 +517,10 @@ function withKeyed(param, set, keyed) {
  */
 export function paramsAt(doc, { clip = null, t = 0, layers, params = {} } = {}) {
   const rig = rigOf(doc);
-  return paramsOf(rig, playedOf(rig, clip, t, layers), params);
+  const now = paramsOf(rig, playedOf(rig, clip, t, layers), params);
+  // A mix of options is said as the one that shows most.
+  for (const [id, v] of /** @type {[string, unknown][]} */ (Object.entries(now))) if (isMix(v)) now[id] = Object.entries(v.mix).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  return now;
 }
 
 // ---------- The rig: what each frame needs, found once per document ----------
@@ -531,7 +545,9 @@ export function rigOf(doc) {
   if (known) return known;
   /** @type {Rig} */
   const rig = { clips: new Map(), params: new Map() };
-  for (const o of doc.objects) if (o.type === 'param') rig.params.set(o.id, o);
+  // The lipsync last: where the mouth and another param change the same switch, the mouth shows.
+  const params = doc.objects.filter((o) => o.type === 'param');
+  for (const o of [...params.filter((p) => p.kind !== 'lipsync'), ...params.filter((p) => p.kind === 'lipsync')]) rig.params.set(o.id, o);
   for (const clip of doc.objects) {
     if (clip.type !== 'clip') continue;
     /** @type {RigTrack[]} */

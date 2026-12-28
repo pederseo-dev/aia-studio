@@ -17,7 +17,9 @@ import { ANIMATABLE, eased, evaluate, localTime, paramsAt, poseWeights, rigOf, t
 import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
 import { easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries, withStop, withoutDrivers } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
-import { manifestOf } from '../src/core/manifest.js';
+import { findObject } from '../src/core/document.js';
+import { contractOf } from '../src/core/contract.js';
+import { mouthShapes } from '../src/core/lipsync.js';
 import { filmSize, frameTimes, scenesOf } from '../src/core/film.js';
 import { apply } from '../src/core/geometry.js';
 import { namePoint } from '../src/core/weld.js';
@@ -402,7 +404,7 @@ test('aia makes a pad, puts poses at its places, keys it and sets it at a moment
   assert.match((await ok(`key ${id} glance --puppet --at 1 look=1,0.5`)).text, /Keyed at 1 s: look\.x 1, look\.y 0\.5/);
   assert.match((await ok(`key ${id} glance --at 0.5 look.x=-1`)).text, /look\.x -1/);
   assert.match((await aia.run(`key ${id} glance --at 0.5 look=1`)).text, /look is a pad, so it takes x,y/);
-  assert.match((await aia.run(`param ${id} look --pad --min 0`)).text, /a pad \(--pad\), one of them/);
+  assert.match((await aia.run(`param ${id} look --pad --min 0`)).text, /a pad \(--pad\) or the lipsync \(--lipsync\), one of them/);
   // Made a number param, its places and its keys by x and y no longer fit: they go, and undo brings them back.
   const changed = (await ok(`param ${id} look --min -1`)).text;
   assert.match(changed, /look: number -1 to 1; resting at 0; no poses yet/);
@@ -519,6 +521,10 @@ test('a tool’s batch in Animate is keyed into the open clip at the playhead; w
   const seenShared = resolveDoc(shared);
   const nail = find(seenShared, 'nail').vertices.map((/** @type {any} */ v, /** @type {number} */ i) => (i === 0 ? { ...v, x: v.x + 4 } : v));
   assert.deepEqual(keyedBatch(shared, seenShared, [{ op: 'set', target: 'nail', props: { vertices: nail } }], 'wave', 0.5).keyed, ['palm.a.x', 'palm.a.y']);
+  // The voice is Puppet's own, with a clip open or none; the rest of the document's settings are Design's.
+  const voice = [{ op: 'set', target: 'meta', props: { voice: 'babble', voicePitch: 1.5 } }];
+  for (const clip of ['wave', '']) assert.deepEqual(keyedBatch(doc, working, voice, clip, 0), { ops: voice, keyed: [], ignored: [] });
+  assert.deepEqual(keyedBatch(doc, working, [{ op: 'set', target: 'meta', props: { voice: 'babble', width: 10 } }], '', 0).ignored, ['the document’s settings']);
   // Adding or deleting points is Design's; with offsets (Puppet's moved params), the clip's own value is keyed.
   assert.deepEqual(keyedBatch(doc, working, [{ op: 'set', target: 'palm', props: { vertices: palm.vertices.slice(1) } }], 'wave', 0.5).ignored, ['adding or deleting points']);
   const offset = keyedBatch(doc, working, [{ op: 'set', target: 'lower', props: { rotation: 60 } }], 'wave', 0.5, { offsets: /** @type {any} */ ({ lower: { rotation: 20 } }) });
@@ -724,7 +730,7 @@ test('aia plays puppet clips live from a script, stacked with their fades, and s
   assert.match(await refused(`render ${id} --live "0 play sway" --clip sway --at 1`), /leave --clip out/);
 });
 
-test('the manifest: the params and puppet clips an app’s AI drives, from aia and the core (decision 16)', async () => {
+test('the contract: every param and puppet clip with the values it takes, from aia and the core (decision 21)', async () => {
   const aia = createAia({ store, schema });
   const { id } = await store.create({ name: 'Rig' });
   await store.apply(id, RIG, { origin: 'ai' });
@@ -734,28 +740,83 @@ test('the manifest: the params and puppet clips an app’s AI drives, from aia a
     assert.ok(r.ok, `${line}: ${r.text}`);
     return r.text;
   };
-  assert.equal(await ok(`manifest ${id}`), '{"params":[],"clips":[]}');
-  await ok(`param ${id} turn --min -1 --max 1 --description "turns the head" --stop -1=turn_left,1=turn_right`);
-  await ok(`param ${id} viseme --options rest,o --stop o=say_o`);
-  await ok(`param ${id} look --pad --stop up=look_up`);
-  await ok(`key ${id} talk --at 0.5 viseme=o lower.rotation+=10 --puppet`);
-  await ok(`clip ${id} talk --loop loop --fade 0.1 --description "talks"`);
+  assert.equal(await ok(`contract ${id}`), '{}');
+  await ok(`param ${id} laugh --min 0 --max 100 --description "0 serious, 100 laughing out loud"`);
+  await ok(`param ${id} turn --min -1 --max 1 --stop -1=turn_left,1=turn_right`);
+  await ok(`param ${id} viseme --lipsync --options rest,o --stop o=say_o`);
+  await ok(`param ${id} mood --options neutral,happy,sad`);
+  await ok(`param ${id} look --pad`);
+  await ok(`clip ${id} dance --puppet --loop loop`);
+  await ok(`clip ${id} wave --puppet --duration 1.2 --description "waves"`);
+  await ok(`clip ${id} lids --loop now-and-then --duration 0.15`);
   await ok(`key ${id} intro --at 1 upper.rotation=10`);
-  const text = await ok(`manifest ${id}`);
-  assert.match(text, /With no description: viseme, look \(an app’s AI reads them to choose\)\.$/);
-  const manifest = JSON.parse(text.slice(0, text.lastIndexOf('}') + 1));
-  assert.deepEqual(manifest, manifestOf((await store.get(id, 'user')).document), 'aia gives the core’s manifest');
-  assert.deepEqual(manifest.params, [
-    { id: 'turn', kind: 'number', min: -1, max: 1, rest: 0, description: 'turns the head', poses: [{ at: -1, pose: 'turn_left' }, { at: 1, pose: 'turn_right' }] },
-    { id: 'viseme', kind: 'enum', options: ['rest', 'o'], rest: 'rest', description: '', poses: [{ at: 'o', pose: 'say_o' }] },
-    { id: 'look', kind: 'pad', places: ['up_left', 'up', 'up_right', 'left', 'center', 'right', 'down_left', 'down', 'down_right'], rest: { x: 0, y: 0 }, description: '', poses: [{ at: 'up', pose: 'look_up' }] },
-  ]);
-  // Scenes and poses are left out; a puppet clip says the params it keys.
-  assert.deepEqual(manifest.clips, [{ id: 'talk', description: 'talks', duration: 1, loop: 'loop', fade: 0.1, params: ['viseme'], animates: ['lower'] }]);
-  // The fade it plays with: a once clip's is at most half its length.
-  await ok(`key ${id} blink --at 0.1 hand.visible=false --puppet`);
-  await ok(`clip ${id} blink --duration 0.1 --fade 0.5 --description "blinks"`);
-  assert.equal(manifestOf((await store.get(id, 'user')).document).clips[1].fade, 0.05);
+  const text = await ok(`contract ${id}`);
+  assert.match(text, /With no description: turn, mood, look, dance, lids \(an app’s AI reads them to choose\)\.$/);
+  const contract = JSON.parse(text.slice(0, text.lastIndexOf('}') + 1));
+  assert.deepEqual(contract, contractOf((await store.get(id, 'user')).document), 'aia gives the core’s contract');
+  assert.deepEqual(contract, {
+    laugh: { type: 'number', min: 0, max: 100, rest: 0, about: '0 serious, 100 laughing out loud' },
+    turn: { type: 'number', min: -1, max: 1, rest: 0, about: 'Sets turn: -1 turn_left, 1 turn_right' },
+    viseme: { type: 'lipsync', options: ['rest', 'o'], rest: 'rest', about: 'The mouth: what the character says moves it' },
+    mood: { type: 'option', options: ['neutral', 'happy', 'sad'], rest: 'neutral', about: 'Sets mood' },
+    look: { type: 'point', rest: [0, 0], about: 'Sets look' },
+    dance: { type: 'switch', about: 'Plays dance over and over, until it is turned off' },
+    wave: { type: 'action', seconds: 1.2, about: 'waves' },
+    lids: { type: 'switch', about: 'Plays lids now and then, until it is turned off' },
+  });
+});
+
+test('the lipsync is a kind of param, one per character; only a puppet clip plays now and then (decision 21)', async () => {
+  const aia = createAia({ store, schema });
+  const { id } = await store.create({ name: 'Rig' });
+  await store.apply(id, RIG, { origin: 'ai' });
+  /** @param {string} line */
+  const ok = async (line) => {
+    const r = await aia.run(line);
+    assert.ok(r.ok, `${line}: ${r.text}`);
+    return r.text;
+  };
+  /** @param {string} line @param {RegExp} why */
+  const refused = async (line, why) => {
+    const r = await aia.run(line);
+    assert.ok(!r.ok, line);
+    assert.match(r.text, why);
+  };
+  const get = async (/** @type {string} */ o) => findObject((await store.get(id, 'user')).document, o);
+  assert.match(await ok(`param ${id} viseme --lipsync`), /Letters: a, e, i, o, u · borrowed: y from i, w from u · no shape: m b p/);
+  await refused(`param ${id} mouth2 --lipsync`, /viseme is already the lipsync/);
+  await refused(`param ${id} fader --min 0 --max 2 --lipsync`, /one of them/);
+  // Other options leave it the lipsync; an enum made the lipsync keeps its options.
+  await ok(`param ${id} viseme --options rest,a,o`);
+  assert.equal((await get('viseme'))?.kind, 'lipsync');
+  await ok(`param ${id} viseme --pad`);
+  await ok(`param ${id} mood --options rest,u`);
+  await ok(`param ${id} mood --enum`);
+  assert.deepEqual([(await get('mood'))?.kind, (await get('mood'))?.options], ['enum', ['rest', 'u']]);
+  await refused(`param ${id} fader2 --enum`, /needs its options/);
+  await ok(`param ${id} mood --lipsync`);
+  assert.deepEqual([(await get('mood'))?.kind, (await get('mood'))?.options], ['lipsync', ['rest', 'u']]);
+  await refused(`param ${id} wait`, /scripts use \{wait: 0\.5\}/);
+  await ok(`clip ${id} lids --loop now-and-then`);
+  assert.equal((await get('lids'))?.usage, 'puppet');
+  await refused(`clip ${id} intro2 --scene --loop now-and-then`, /only a puppet clip plays now-and-then/);
+  // Made a pose it cannot: it goes, and undo brings it back.
+  await ok(`clip ${id} lids --pose`);
+  assert.notEqual((await get('lids'))?.loop, 'now-and-then');
+  await store.undo(id, 'ai');
+  assert.equal((await get('lids'))?.loop, 'now-and-then');
+});
+
+test('a lipsync’s mouth shapes: options named with their letters, the closest one for a letter with none', () => {
+  /** @param {string[]} options @param {string} [initial] */
+  const shapes = (options, initial) => mouthShapes(/** @type {any} */ ({ id: 'v', type: 'param', parent: null, kind: 'lipsync', options, ...(initial ? { initial } : {}) }));
+  const some = shapes(['rest', 'a', 'ei', 'ou', 'mbp']);
+  assert.equal(some.rest, 'rest');
+  assert.deepEqual(some.letters, { a: 'a', e: 'ei', i: 'ei', o: 'ou', u: 'ou', m: 'mbp', b: 'mbp', p: 'mbp' });
+  assert.ok(some.missing.includes('s') && !some.missing.includes('h'), 'an s has none; an h is silent');
+  // Only two vowels: the others borrow; the resting option gives no letters, whatever its name.
+  assert.deepEqual(shapes(['a', 'closed', 'o'], 'closed').borrowed, { e: 'a', u: 'o', w: 'o' });
+  assert.deepEqual(shapes(['rest']).letters, {});
 });
 
 test('a scene’s frames as a video: once ends on its last moment, a loop goes once round, a pingpong there and back', () => {

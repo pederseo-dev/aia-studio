@@ -7,6 +7,10 @@
     "name": { "type": "string", "default": "Untitled", "description": "Name of the document, as the tabs show it.", "help": "Name of the document." },
     "width": { "type": "number", "default": 800, "min": 1, "description": "Width of the artboard in px.", "help": "Artboard width in px." },
     "height": { "type": "number", "default": 600, "min": 1, "description": "Height of the artboard in px.", "help": "Artboard height in px." },
-    "background": { "type": "color", "default": "#ffffff", "nullable": true, "description": "Background color of the artboard. null = transparent.", "help": "Artboard background. Empty = transparent." }
+    "background": { "type": "color", "default": "#ffffff", "nullable": true, "description": "Background color of the artboard. null = transparent.", "help": "Artboard background. Empty = transparent." },
+    "voice": { "type": "choice", "values": ["none", "normal", "babble"], "default": "none", "description": "The character's own voice, that says its scripts in Live and in the exported component, the mouth following it: normal speaks (Spanish only), babble says made-up syllables, one for each of the text's (any language); none leaves the sound to the app.", "help": "The character's voice: none, normal (it speaks Spanish) or babble (made-up syllables)." },
+    "voiceSpeaker": { "type": "choice", "values": ["sofia", "elena", "pablo", "mateo"], "default": "sofia", "description": "Who speaks with the normal voice: sofia and elena are women's voices, pablo and mateo men's.", "help": "Who speaks (normal voice)." },
+    "voicePitch": { "type": "number", "default": 1, "min": 0.5, "max": 2, "description": "How high the voice is: 1 as it is, 2 an octave higher (a small creature), 0.5 an octave lower (a giant). It does not change how fast it speaks.", "help": "How high the voice is (1: as it is)." },
+    "voiceSpeed": { "type": "number", "default": 1, "min": 0.5, "max": 2, "description": "How fast the voice speaks: 1 as it is, 2 twice as fast.", "help": "How fast the voice speaks (1: as it is)." }
   }
 }

@@ -20,6 +20,9 @@ export { AiaError, compactJson, tokenize } from './aia/common.js';
  * @typedef {import('./aia/common.js').Command} Command
  */
 
+/** The flags a command takes: the ones its usage names. @param {Command} command */
+const flagsOf = ({ usage }) => [...new Set([...usage.matchAll(/--([a-z][\w-]*)/g)].map(([, flag]) => flag))];
+
 /**
  * @param {{ store: ReturnType<typeof import('./store.js').createStore>, schema: import('../src/core/schema.js').Schema }} options
  */
@@ -73,7 +76,12 @@ export function createAia({ store, schema }) {
       const [name = 'help', ...rest] = words;
       const command = commands[name];
       if (!command) throw new AiaError(`There is no command "${name}" (aia help lists them)`);
-      return await command.run(parseArgs(rest));
+      const args = parseArgs(rest);
+      const takes = flagsOf(command);
+      const wrong = Object.keys(args.flags).find((flag) => !takes.includes(flag));
+      if (wrong && !command.checksFlags) throw new AiaError(`aia ${name} has no --${wrong} (${takes.length ? `it takes ${takes.map((flag) => `--${flag}`).join(', ')}` : 'it takes none'})`);
+      if (command.words !== undefined && args.positional.length > command.words) throw new AiaError(`"${args.positional[command.words]}" is a word too many: ${command.usage}`);
+      return await command.run(args);
     } catch (e) {
       return { ok: false, text: e.message };
     }

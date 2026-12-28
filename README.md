@@ -18,7 +18,7 @@ version is the whole editor (Design, Animate, Puppet and Export) without the AI;
 > aia-studio was rebuilt from scratch, in parts. Here so far: the desktop app shell and local server; Design mode (vector and image layers, named and shared points, followed curves, point
 > groups, switches, bones and binding); Animate (scenes on a timeline) and Puppet (puppet clips, poses, params and the
 > live layer); the `aia` command language with its CLI and a thin MCP; rendered previews; and Export: images, a sprite sheet for games, the
-> `.aia` file with the runtime that plays it in any app, and video (mp4, webm, gif, with a bundled ffmpeg). Where it stands, what
+> puppet as a component for any web app, and video (mp4, webm, gif, with a bundled ffmpeg). Where it stands, what
 > is next and the open topics are in [docs/roadmap.md](docs/roadmap.md) (the full history in [docs/rebuild.md](docs/rebuild.md)). The previous version stays in the tag `v1-final`.
 
 ## Why HTML, CSS, JS and SVG
@@ -44,7 +44,23 @@ npm run aia -- guide start          # how documents work
 npm run aia -- ops face '[{"op":"create","type":"vector","id":"head"}]'
 npm run aia -- render face --out face.png
 npm run aia -- export face --format html --out face.html   # a page that plays it, with the runtime inside
+npm run aia -- export pip --format component --out pip.js  # the character for an app (--format test-page tries it)
 ```
+
+A puppet is exported as one `.js` with no dependencies: the character, what it takes, and what acts its scripts. An app
+gives it text with marks, which its own AI can write:
+
+```js
+import { createPip, instructions } from './pip.js';
+
+const pip = createPip(document.querySelector('#pip'));
+pip.perform('Hello {mood: happy} good to see you! {wave}'); // the mouth follows the text; each mark happens at its word
+// instructions: what Pip can do, as text for the AI's prompt (it can be read in Node too)
+```
+
+Give it a voice in Puppet (or `aia voice pip normal`) and `perform` is heard, in the browser and with no service behind: **normal**
+speaks Spanish, in a second file that goes beside the `.js` (14 MB), and **babble** says made-up syllables, from inside the
+`.js`. Without one, the app gives the sound.
 
 The MCP server for chats without a terminal is `node mcp/server.js` (stdio, two tools: `aia` and `render`); the
 repo's `.mcp.json` registers it for Claude Code.
@@ -96,15 +112,15 @@ choose another one.
 | `electron/` | The desktop app's main process: single instance, the window, the local server. |
 | `schema/` | Each type and its properties: the single source for validation, the editor and the AI's help. |
 | `src/core/` | Document and operations (no DOM; the same in the browser and in Node). |
-| `src/runtime/` | The runtime: plays a document in any web page, with no dependencies (the export carries it). |
+| `public/voices/` | The voices, and whose they are: [NOTICE.txt](public/voices/NOTICE.txt). |
+| `src/runtime/` | The runtime: plays a document in any web page and acts its scripts, with no dependencies (the export carries it). |
 | `bin/`, `mcp/` | The `aia` CLI and the thin MCP server, both over the interpreter in `server/aia.js`. |
 | `server/` | The local server on `127.0.0.1` (and the same API inside Vite in development), the documents on disk with their history, the documents folder. |
 | `src/editor/` | The visual editor (plain JS, built with Vite): Design, Animate and Puppet modes with Layers, the canvas tools, the timeline, the Inspector and Export. |
 | `tests/` | Tests (`node --test`). |
 | `docs/` | [roadmap.md](docs/roadmap.md) (where it stands, what is next), [rebuild.md](docs/rebuild.md) (the rebuild's history and decisions in full) and, in [docs/v1/](docs/v1/), the records and design docs of the previous version. |
 
-Planned, once their design is decided: Lottie, clips that play by themselves (a blink now and then) and gestures,
-and `aia open` to open the editor from the AI's side.
+Planned, once their design is decided: Lottie, and `aia open` to open the editor from the AI's side.
 
 Video is made by [FFmpeg](https://ffmpeg.org/), included through the `ffmpeg-static` package and run as its own
 program. That FFmpeg build is licensed under the GPL v3: its license and where its source is go with it

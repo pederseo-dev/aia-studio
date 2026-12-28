@@ -44,7 +44,7 @@ const server = new McpServer(
   },
 );
 
-/** A file bigger than this (a .aia with pictures, the runtime, a page) is saved to disk, not read back as text. */
+/** A file bigger than this (a component, a .aia with pictures, a page) is saved to disk, not read back as text. */
 const FILE_INLINE_MAX = 50_000;
 
 /** Pictures over this, together, are not shown, only saved: clients refuse an answer of about 1 MB. */
@@ -112,10 +112,11 @@ server.registerTool(
       at: z.number().nonnegative().optional().describe('the moment of the clip or of the live script, in seconds'),
       times: z.string().optional().describe('several moments of the clip or of the live script, "0,0.25,0.5": a strip of frames side by side'),
       live: z.string().optional().describe('puppet clips played as an app plays them, stacked: "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" (with at or times)'),
+      say: z.string().optional().describe('a script acted as an app does, the text with its marks: "Hello {mood: happy} there {wave}" (8 moments of it, or at or times)'),
       param: z.string().optional().describe('params and values, "head_turn=0.5,viseme=o": the poses they blend show'),
     },
   },
-  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, live, param }) =>
+  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, live, say, param }) =>
     run([
       'render',
       doc,
@@ -130,6 +131,7 @@ server.registerTool(
       ...(at !== undefined ? ['--at', String(at)] : []),
       ...(times ? ['--times', times] : []),
       ...(live ? ['--live', live] : []),
+      ...(say ? ['--say', say] : []),
       ...(param ? ['--param', param] : []),
     ]),
 );

@@ -16,7 +16,9 @@ import { takenBy } from '../../src/core/operations.js';
  *   files: several files that go together, under these names (one names another)
  *   image: a PNG to look at; file: something to save (the CLI writes it, the MCP returns it)
  * @typedef {{ positional: string[], flags: Record<string, string | true> }} Args
- * @typedef {{ usage: string, summary: string, details?: string, run: (args: Args) => Promise<Result> }} Command
+ * @typedef {{ usage: string, summary: string, details?: string, words?: number, checksFlags?: boolean, run: (args: Args) => Promise<Result> }} Command
+ *   usage: names every flag it takes (another one is refused); words: how many words it takes at most;
+ *   checksFlags: it refuses the wrong ones itself
  * @typedef {ReturnType<typeof createContext>} Context the helpers the commands share
  */
 
@@ -28,7 +30,7 @@ const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 /** Flags whose value may be left out (aia clip … --pose, or aia key … --pose <clip>): they take the next word unless it is a flag. */
 const OPTIONAL_WORD_FLAGS = new Set(['pose']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup', 'pad']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup', 'pad', 'lipsync', 'enum']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value

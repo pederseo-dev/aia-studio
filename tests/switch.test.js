@@ -176,7 +176,7 @@ test('aia draws a new layer inside a switch with --in, says which one it shows, 
   await aia.run('switch face mouth mouth_o');
   assert.match((await aia.run('switch face mouth --first')).text, /^mouth shows its first layer; inside it, from the back: mouth_a \(shows: the first/);
   assert.match((await aia.run('switch face mouth mouth_o mouth_e')).text, /takes one layer to show, not 2/);
-  assert.match((await aia.run('switch face mouth --none')).text, /has no --none \(only --first\)/);
+  assert.match((await aia.run('switch face mouth --none')).text, /has no --none \(it takes --first\)/);
   await aia.run(['ops', 'face', JSON.stringify([{ op: 'set', target: 'mouth_a', props: { visible: false } }])]);
   assert.match((await aia.run('switch face mouth')).text, /mouth_a \(shows: the first, none is named; but it is hidden, so nothing draws\)/);
 });

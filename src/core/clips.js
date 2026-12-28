@@ -4,11 +4,14 @@
 //   inside the clip; a param's stop names a pose (or null, the setup) at a value of its range or one of its options;
 // - renaming an object, a point, a param or a pose follows into the tracks and stops;
 // - deleting what a track animates (or a switch's variant a key shows) drops it, and a stop whose pose or option is
-//   gone (or that no longer fits the param) goes; undo brings them back.
+//   gone (or that no longer fits the param) goes; undo brings them back;
+// - only a puppet clip plays now and then; a character has one lipsync (src/core/lipsync.js).
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, PAD_CELLS, channelOf, evaluate, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, NOW_AND_THEN, PAD_CELLS, channelOf, evaluate, hasOptions, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
+import { scriptNamesError } from './lipsync.js';
+import { VOICE_PROPS } from './voice.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -39,7 +42,7 @@ export function keyValueError(doc, target, property, value) {
   if (!channel || !found) return 'cannot be animated';
   if (found.type === 'param') {
     const param = /** @type {DocObject} */ (found.object);
-    if (param.kind === 'enum') {
+    if (hasOptions(param)) {
       const options = Array.isArray(param.options) ? param.options : [];
       return typeof value === 'string' && options.includes(value) ? null : `must be an option of ${target}: ${options.join(', ') || '(it has none)'}`;
     }
@@ -81,6 +84,7 @@ export function channelError(doc, target, property) {
 export function clipsError(doc) {
   for (const clip of doc.objects) {
     if (clip.type !== 'clip') continue;
+    if (clip.loop === NOW_AND_THEN && !isPuppet(clip)) return `clip ${clip.id}: only a puppet clip plays ${NOW_AND_THEN}`;
     const duration = Number(clip.duration ?? 1);
     for (const [target, properties] of Object.entries(tracksOf(clip))) {
       for (const [property, keys] of Object.entries(properties)) {
@@ -98,7 +102,7 @@ export function clipsError(doc) {
       }
     }
   }
-  return stopsProblem(doc);
+  return stopsProblem(doc) ?? scriptNamesError(doc);
 }
 
 /**
@@ -112,7 +116,7 @@ export function stopError(doc, param, stop) {
     if (!pose) return `there is no pose "${stop.pose}"`;
     if (pose.type !== 'clip' || !isPose(pose)) return `${stop.pose} is not a pose (a clip with usage "pose")`;
   }
-  if (param.kind === 'enum') {
+  if (hasOptions(param)) {
     const options = Array.isArray(param.options) ? param.options : [];
     if (typeof stop.at !== 'string' || !options.includes(stop.at)) return `${JSON.stringify(stop.at)} is not an option of ${param.id} (options: ${options.join(', ') || 'none yet'})`;
     return null;
@@ -210,7 +214,10 @@ export function mendClips(before, after, ops) {
   const setTracks = new Set();
   /** @type {Set<string>} */
   const setStops = new Set();
+  /** @type {Set<string>} */
+  const setLoop = new Set();
   for (const op of ops) {
+    if (op.props && typeof op.props === 'object' && 'loop' in op.props) setLoop.add(String(op.op === 'create' ? op.id : op.target));
     if (op.op === 'create' && op.type === 'clip') setTracks.add(String(op.id));
     if (op.op === 'create' && op.type === 'param') setStops.add(String(op.id));
     if (op.op !== 'set' || !op.props || typeof op.props !== 'object') continue;
@@ -228,6 +235,8 @@ export function mendClips(before, after, ops) {
     if (clip.type !== 'clip') continue;
     /** @type {Record<string, unknown>} */
     const props = {};
+    // Made a scene or a pose, it cannot play now and then.
+    if (clip.loop === NOW_AND_THEN && !isPuppet(clip) && !setLoop.has(clip.id)) props.loop = 'once';
     if (!setTracks.has(clip.id)) {
       /** @type {Tracks} */
       const kept = {};
@@ -466,7 +475,7 @@ export function withStop(param, at, pose) {
   const stops = stopsOf(param).filter((s) => !(pose !== null && s.pose === pose) && !(s.at === at && s.pose === pose));
   stops.push({ at, pose });
   const rest = restOf(param);
-  if (param.kind !== 'enum' && param.kind !== 'pad' && pose !== null && at !== rest && !stops.some((s) => s.at === rest)) stops.push({ at: /** @type {number} */ (rest), pose: null });
+  if (!hasOptions(param) && param.kind !== 'pad' && pose !== null && at !== rest && !stops.some((s) => s.at === rest)) stops.push({ at: /** @type {number} */ (rest), pose: null });
   return sortedStops(stops);
 }
 
@@ -508,7 +517,7 @@ export function withoutDrivers(doc) {
     const add = (at, pose) => {
       if (!stops.some((s) => s.at === at && s.pose === pose)) stops.push({ at, pose });
     };
-    if (param.kind === 'enum') {
+    if (hasOptions(param)) {
       if (typeof driver.equals === 'string') add(driver.equals, clip.id);
     } else {
       add(Number(driver.from ?? 0), null);
@@ -539,7 +548,7 @@ const PIVOT_PROPS = new Set(['originX', 'originY']);
  * in skeleton.js) in Animate or Puppet, turned into keys of that clip at time t, as v1's autokey: each animatable
  * property it sets is keyed with the value it sets; a part's vertices that moved are keyed as their points (named
  * first, as welding names them, when they have no name). What only manages the document goes through as it is
- * (deleting, moving or renaming objects, the clips and params themselves, locking); what cannot be animated (drawing,
+ * (deleting, moving or renaming objects, the clips and params themselves, the voice, locking); what cannot be animated (drawing,
  * rigging, adding or deleting points, the document's settings) is left out, and said in `ignored`.
  * @param {Doc} setup the saved document @param {Doc} working @param {Operation[]} ops @param {string} clipId @param {number} t
  * @param {{ offsets?: import('./pose.js').Values }} [options] offsets: what moved params add to the values seen
@@ -566,7 +575,8 @@ export function keyedBatch(setup, working, ops, clipId, t, { offsets = {} } = {}
   for (const op of ops) {
     const object = typeof op.target === 'string' ? findObject(setup, op.target) : undefined;
     const animationOwn = op.op === 'create' ? op.type === 'clip' || op.type === 'param' : object?.type === 'clip' || object?.type === 'param';
-    if (animationOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
+    const voiceOwn = op.op === 'set' && op.target === 'meta' && Object.keys(op.props ?? {}).every((p) => VOICE_PROPS.has(p));
+    if (animationOwn || voiceOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
       through.push(op);
       continue;
     }

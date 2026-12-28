@@ -252,7 +252,7 @@ test('the editor gets both files in one .zip', async () => {
   // Read back by its directory: two stored files, with their bytes and the check of each.
   assert.equal(data.readUInt32LE(data.length - 22), 0x06054b50);
   let at = data.readUInt32LE(data.length - 6);
-  for (const want of file.sprites?.files ?? []) {
+  for (const want of file.files ?? []) {
     assert.equal(data.readUInt32LE(at), 0x02014b50);
     const [size, length, start] = [data.readUInt32LE(at + 24), data.readUInt16LE(at + 28), data.readUInt32LE(at + 42)];
     assert.equal(data.toString('utf8', at + 46, at + 46 + length), want.name);
