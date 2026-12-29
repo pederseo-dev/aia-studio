@@ -225,7 +225,7 @@ export function outputCommands(ctx) {
     },
 
     render: {
-      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--live "script" --at t | --times a,b,…] [--say "text" [--at t | --times a,b,…]] [--param p=v,…] [--out file.png]',
+      usage: 'aia render <doc> [--width N] [--grid [step]] [--crop x,y,w,h | <id>,…] [--only <id>,…] [--labels] [--bones] [--silhouette] [--turn bone=deg,…] [--clip c [--at t | --times a,b,…]] [--live "script" --at t | --times a,b,…] [--say "text" [--at t | --times a,b,…]] [--param p=v,…] [--out file.png]',
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
@@ -237,6 +237,8 @@ export function outputCommands(ctx) {
         'region around those objects, with what is around them.\n' +
         '--only eye_l,pupil_l draws only those parts or layers (and what is inside them), framed around them.\n' +
         '--labels names each element at its center, marks the named points (labeled) and the shared ones (rings).\n' +
+        '--silhouette fills all that is drawn with black on white, to see whether the figure alone tells who it is and what it\n' +
+        'does; with a clip or a script too, and with --width 80 as small as it may be seen. --only leaves the scenery out.\n' +
         '--bones draws the bones over the drawing, as the editor shows them, each with its name and color.\n' +
         '--turn arm_l=30,neck=-10 turns those bones by those degrees from the setup (clockwise), to see how what is\n' +
         'bound to them follows; the document does not change.\n' +
@@ -278,7 +280,8 @@ export function outputCommands(ctx) {
         } else if (args.flags.crop !== undefined) throw new AiaError('--crop is x,y,w,h or ids: --crop 300,200,200,150 or --crop eye_l');
         else if (only) region = framedAll(frames, only);
         const whole = region === artboard;
-        if (frames.length > 1) return strip(id, frames, times, region, whole, { only, bones: args.flags.bones === true, width: number(args, 'width'), assets: await store.assetUrls(id, document), moment: /** @type {any} */ (moment), stored });
+        const silhouette = args.flags.silhouette === true;
+        if (frames.length > 1) return strip(id, frames, times, region, whole, { only, silhouette, bones: args.flags.bones === true, width: number(args, 'width'), assets: await store.assetUrls(id, document), moment: /** @type {any} */ (moment), stored });
         const asked = number(args, 'width');
         let width = Math.min(RENDER_MAX, asked ?? (whole ? artboard.width : 800));
         // The height stays within the limit too.
@@ -286,8 +289,7 @@ export function outputCommands(ctx) {
         const unit = region.width / width; // artboard units per image px
         const step = gridStep(args.flags.grid, region);
         const assets = await store.assetUrls(id, document);
-        const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null, only, region, out: outOf(document, region) });
-        const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
+        const inner = drawnIn(document, region, { assets, only, silhouette });
         const labels = args.flags.labels === true ? labelMarks(document, unit, only) : '';
         const bones = args.flags.bones === true ? boneMarks(document, unit) : '';
         const margin = step ? RULER * unit : 0;
@@ -306,7 +308,7 @@ export function outputCommands(ctx) {
         const shows = whole ? `the whole artboard (${artboard.width} × ${artboard.height})` : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)} of the ${artboard.width} × ${artboard.height} artboard`;
         const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
         const posedAt = moment ? momentText(stored, moment, moment.clip || isLive(moment) ? times[0] : undefined) : '';
-        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
+        const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', silhouette ? 'as a silhouette' : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
         return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${asked && width < Math.floor(asked) ? `; --width ${asked} would go over the limit, ${RENDER_MAX} px a side (aia export --scale makes bigger ones, --crop looks closer)` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}.${moment?.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
       },
     },
@@ -439,16 +441,33 @@ function framedAll(frames, ids) {
   return { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) };
 }
 
+/**
+ * What is drawn in a region, as the inside of an SVG; as a silhouette, all of it black on white (render --silhouette).
+ * @param {Doc} doc @param {Box} region
+ * @param {{ assets: Record<string, string>, only?: string[], silhouette: boolean }} options
+ */
+function drawnIn(doc, region, { assets, only, silhouette }) {
+  const shown = silhouette ? { ...doc, meta: { ...doc.meta, background: null } } : doc;
+  const drawn = toSvg(shown, { assetUrl: (src) => assets[src] ?? null, only, region, out: outOf(shown, region) });
+  const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
+  if (!silhouette) return inner;
+  const box = `x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}"`;
+  return (
+    `<rect ${box} fill="#ffffff"/><filter id="silhouette" filterUnits="userSpaceOnUse" ${box}>` +
+    `<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><g filter="url(#silhouette)">${inner}</g>`
+  );
+}
+
 /** Pixels under each frame of a strip, for its time. */
 const STRIP_LABEL = 22;
 
 /**
  * A strip of frames (render --times): each moment of the clip drawn in the same region, side by side, its time under it.
  * @param {string} id @param {Doc[]} frames posed @param {number[]} times @param {Box} region @param {boolean} whole
- * @param {{ only?: string[], bones: boolean, width?: number, assets: Record<string, string>, moment: import('./moment.js').MomentFlags, stored: Doc }} options
+ * @param {{ only?: string[], silhouette: boolean, bones: boolean, width?: number, assets: Record<string, string>, moment: import('./moment.js').MomentFlags, stored: Doc }} options
  * @returns {import('./common.js').Result}
  */
-function strip(id, frames, times, region, whole, { only, bones, width: asked, assets, moment, stored }) {
+function strip(id, frames, times, region, whole, { only, silhouette, bones, width: asked, assets, moment, stored }) {
   const gap = 8;
   let width = asked ?? Math.min(300, region.width);
   const wanted = width;
@@ -459,8 +478,7 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const outWidth = frames.length * width + gap * (frames.length - 1);
   const outHeight = height + STRIP_LABEL;
   const cells = frames.map((doc, i) => {
-    const drawn = toSvg(doc, { assetUrl: (src) => assets[src] ?? null, only, region, out: outOf(doc, region) });
-    const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
+    const inner = drawnIn(doc, region, { assets, only, silhouette });
     const marks = bones ? boneMarks(doc, unit) : '';
     const x = i * (width + gap);
     return (
@@ -471,7 +489,7 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${outWidth} ${outHeight}"><rect width="${outWidth}" height="${outHeight}" fill="#ececf0"/>${cells.join('')}</svg>`;
   const image = svgToPng(svg, outWidth, { text: true });
   const shows = whole ? 'the whole artboard' : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)}`;
-  const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}${asked && width < Math.floor(wanted) ? ` (--width ${asked} each is over the limit, ${RENDER_MAX} px for the whole strip)` : ''}`;
+  const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}${asked && width < Math.floor(wanted) ? ` (--width ${asked} each is over the limit, ${RENDER_MAX} px for the whole strip)` : ''}${silhouette ? '; as silhouettes' : ''}`;
   if (isLive(moment)) return { ok: true, text: `${head}${only ? `; only ${only.join(', ')}` : ''}:\n${times.map((t) => `  ${momentText(stored, moment, t)}`).join('\n')}${moment.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
   const posed = momentText(stored, moment);
   return { ok: true, text: `${head}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };

@@ -377,8 +377,7 @@ hand the handles of each curve. It had got around both with scripts of its own; 
   - **A refused call says every wrong line**: after one fails the rest runs on the copy, and what fails on the same
     things is said apart, as it may be only because of the first.
   - **`aia points <doc> <part | layer>`** gives the points as `--points` takes them, and the exact `--d` when they are not enough.
-- Not done, noted: `render --silhouette`, a stroke of varying width, a guide of character design, making a mask or a group
-  without `ops`.
+- Not done, noted: a stroke of varying width, making a mask or a group without `ops`.
 
 ## Bones that reach: Target and Reach (decision 25, 2026-12-29)
 
@@ -450,6 +449,27 @@ at an m, b or p, as before. **Asked for by Rita's trial, not built:**
 - Where a part goes and how fast, frame by frame (`aia bounds … --times`, or a trail in `render`).
 - Moments where a hold clip may leave inside its loop: now it ends the turn it is in, up to 2.4 s with a long one.
 - A shorter answer of `aia reach` (it repeats all the clip's keys), and switches and groups without `aia ops`.
+
+## Guides to design and to act (decision 27, 2026-12-29)
+
+`aia guide design` (before drawing) and `aia guide acting` (before animating): the guides said how to use the tool, not what
+makes a character good. They are advice, which the tool never checks nor refuses, in our own words, each piece with the
+command to see it. `guide start` and the MCP's instructions lead to each one when it is time.
+- **Design**: who it is and what it is for (asking three short questions at most), shapes from its trait, the whole figure
+  first as a shadow, few colors told apart by their light, no mirror, made to move.
+- **Acting**: whoever is not acting is still, poses before movement, one idea at a time, prepare, arrive and stop with one
+  part at most going past. The examples of a body that breathes all the time left the other guides.
+- **`render --silhouette`**: all that is drawn, black on white, also in a clip or a script.
+- The times are to start from: they come from Rita's gestures and from measuring one episode of a series.
+- Sources, for the ideas: Erik Fountain's storyboard notes for Adventure Time, Toon Mentor and IIT Bombay on character design,
+  SIGGRAPH's summary of the animation principles, and TV riggers in Toon Boom's and Cartoon Brew's articles.
+- [Tried by an outside AI](ai-tests/2026-12-29-cactus.md) with a one-line request: a grumpy cactus that greets
+  (`prueba_ai_cactus`), about 95 calls. It found both guides by itself. Most of the advice changed the drawing: two colors
+  that melted in gray, the brows too big, the action beside the body. Corrected after it: `bind --near` tearing a wide trunk,
+  an arm out of the picture between two poses, a blink that lasted 1 s, tracks that join late, characters with no legs.
+- **It asked for, not built**: a check of a whole clip against the artboard; several poses in one picture, and strips in rows;
+  `bind --near` among some bones only, and what each point got in the answer of `run`; `aia key --pose`; a clip made by
+  `aia key` that ends at its last key; masks, switches and a layer's opacity without `ops`; many small lines in one part.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -577,6 +597,8 @@ Each links to its full text in rebuild.md.
     live; and taking a joint to a place with plain keys.
 26. [Smooth in the app, and mouths that can be read](#smooth-in-the-app-and-mouths-that-can-be-read-decision-26-2026-12-29):
     a frame moves only what moves, and the mouths are planned over what is heard.
+27. [Guides to design and to act](#guides-to-design-and-to-act-decision-27-2026-12-29): `aia guide design` and `acting`,
+    advice with the command to check it, and `render --silhouette`.
 
 ## How we work
 

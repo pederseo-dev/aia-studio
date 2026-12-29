@@ -77,6 +77,20 @@ test('mistakes come back as a reason to read, not as a crash', async () => {
   assert.match(await ok('delete face --yes'), /Deleted face/);
 });
 
+test('the guide leads to designing and acting in time, and every flag of its examples exists', async () => {
+  const start = await ok('guide start');
+  assert.match(start, /aia guide design before drawing/);
+  assert.match(start, /aia guide acting before moving/);
+  for (const topic of ['design', 'acting']) {
+    const lines = [...(await ok(`guide ${topic}`)).matchAll(/aia (render|bounds|key|clip) puppet[^\n]*/g)];
+    assert.ok(lines.length > 5, topic);
+    for (const [line, name] of lines) {
+      const usage = await ok(`help ${name}`);
+      for (const [flag] of line.replace(/"[^"]*"/g, '').matchAll(/--[a-z]+/g)) assert.ok(usage.includes(flag), `${topic}: ${line} (${flag})`);
+    }
+  }
+});
+
 test('help and the guide cover every command and every type', async () => {
   const help = await ok('help');
   for (const name of Object.keys(aia.commands)) assert.match(help, new RegExp(`aia ${name}`));
@@ -345,6 +359,9 @@ test('aia render says what region it shows and its scale; a grid, a closer look,
   assert.match(close.text, /showing the region 298,232,84,64 of the 800 × 600 artboard; 1 unit = 9\.52 px/);
   assert.match((await aia.run('render face --crop 300,200,100,50')).text, /region 300,200,100,50 .* 1 unit = 8 px \(8×\)/);
   assert.match((await aia.run('render face --only eye_l')).text, /; only eye_l\./);
+  const shape = await aia.run('render face --silhouette --width 80');
+  assert.match(shape.text, /80 × 60 px .*; as a silhouette\./);
+  assert.notDeepEqual(shape.image, (await aia.run('render face --width 80')).image);
   // A tall region keeps the image within the limit.
   const tall = await aia.run('render face --crop 0,0,10,600');
   assert.ok(tall.image && pngSize(tall.image).height <= 2000);

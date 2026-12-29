@@ -37,7 +37,7 @@ const server = new McpServer(
   {
     instructions:
       'aia-studio is a 2D vector drawing and animation tool. Everything is done with `aia` commands through the aia tool: ' +
-      'start with "help" and "guide start". Send several commands in one call, one on each line: draw one zone (head, then ' +
+      'start with "help" and "guide start"; read "guide design" before drawing a character and "guide acting" before moving one. Send several commands in one call, one on each line: draw one zone (head, then ' +
       'torso) and end with render, to see it in the same answer. Before changing a document, look at "history <doc>": steps by "user" are the ' +
       'person’s own touch-ups and must be kept. Measure instead of guessing: "bounds <doc>" gives where each part is on ' +
       'the artboard, in numbers. After a visible change, look at it with the render tool (grid: true numbers it; crop ' +
@@ -115,6 +115,7 @@ server.registerTool(
       only: z.string().optional().describe('ids, comma-separated: draw only these parts or layers, framed around them'),
       labels: z.boolean().optional().describe('name each element at its center and mark the named and shared points'),
       bones: z.boolean().optional().describe('draw the bones over the drawing, each with its name'),
+      silhouette: z.boolean().optional().describe('all that is drawn in black on white, to check that the figure alone reads'),
       turn: z.string().optional().describe('a test pose, not saved: bones and degrees, "arm_l=30,neck=-10"'),
       clip: z.string().optional().describe('a clip to draw at a moment (at its end unless at or times say when)'),
       at: z.number().nonnegative().optional().describe('the moment of the clip or of the live script, in seconds'),
@@ -124,7 +125,7 @@ server.registerTool(
       param: z.string().optional().describe('params and values, "head_turn=0.5,viseme=o": the poses they blend show'),
     },
   },
-  async ({ doc, width, grid, crop, only, labels, bones, turn, clip, at, times, live, say, param }) =>
+  async ({ doc, width, grid, crop, only, labels, bones, silhouette, turn, clip, at, times, live, say, param }) =>
     run([
       'render',
       doc,
@@ -134,6 +135,7 @@ server.registerTool(
       ...(only ? ['--only', only] : []),
       ...(labels ? ['--labels'] : []),
       ...(bones ? ['--bones'] : []),
+      ...(silhouette ? ['--silhouette'] : []),
       ...(turn ? ['--turn', turn] : []),
       ...(clip ? ['--clip', clip] : []),
       ...(at !== undefined ? ['--at', String(at)] : []),

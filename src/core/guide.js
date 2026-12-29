@@ -34,6 +34,9 @@ Animation (at the root, never drawn; aia guide animation):
            (--pose) (Puppet mode, played live by an app): aia key <doc> <clip> --at 0.5 arm.rotation=30
   param    Puppet: a control (head_turn, viseme) whose stops blend poses: aia param <doc> <param> --stop 1=<pose>
 
+Making a character, read each one when you get there: aia guide design before drawing it · aia guide bones before
+rigging it · aia guide acting before moving it.
+
 Work like this:
   1. aia show <doc>                 read the document as it is saved
   2. aia history <doc>              steps with origin "user" are the person's own touch-ups: keep them
@@ -86,8 +89,8 @@ Drawing without writing vertices (the layer is made if it is not there):
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
   aia style face mouth --fill #c04040 --stroke-cap butt (restyle parts already drawn; the same flags as aia rect)
 
-Topics: aia guide ops · aia guide paths · aia guide points · aia guide bones · aia guide animation · aia guide types ·
-aia guide <type>`,
+Topics: aia guide design · aia guide ops · aia guide paths · aia guide points · aia guide masks · aia guide bones ·
+aia guide acting · aia guide animation · aia guide motion · aia guide types · aia guide <type>`,
   },
   ops: {
     title: 'Operations: the only way to change a document',
@@ -223,6 +226,64 @@ Point groups belong to the vector layer, a list of named points of its parts:
   { "op": "set", "target": "face", "props": { "groups": { "upper_lid": ["lid.top", "brow.mid"] } } }
   aia group face face.upper_lid lid.0 lid.1 brow.mid    (--add, --remove, --delete)`,
   },
+  design: {
+    title: 'Designing a character, before and while drawing it: who it is, shapes, silhouette, colors, made to move',
+    text: `Advice, not rules of the tool: nothing here is checked or refused, and what the person asks for comes first. Go in
+this order: what is wrong in a big shape is not fixed by its details.
+
+1. Before drawing, know in a line or two: who it is and its age, one trait (proud, shy, always late), its part (hero,
+   helper, nuisance), the style, and what it is for. What it is for changes the work:
+     Puppet (an app plays it live)   a mouth for each sound, eyes that shut, a mood or two, hands for its gestures
+     a scene to export as video      only what its shots show
+     a sprite in a game              few colors and big shapes: it is seen 60 to 100 px high
+   What the person did not say: ask it, three short questions at most, in one message. If there is no one to ask, or they
+   leave it to you, say your choice in one line and go on.
+
+2. Shapes, from the trait. By habit people read round as gentle, square as steady or stubborn, pointed as sharp, quick or
+   dangerous. It is a habit, not a law, and going against it is a joke in itself (a round, tiny villain). Pick one shape for
+   the body and another for the head or the hair: a night guard who is a brick with a small egg on top. Make one thing
+   clearly too big or too small, for a reason: a big head looks younger, big hands stronger, long legs more elegant.
+
+3. The whole figure first, in 5 to 10 plain shapes: body, head, limbs, feet, and what makes it itself (a hat, a tail).
+   No face yet. Then look at it as a shadow, and small:
+     aia render puppet --silhouette
+     aia render puppet --silhouette --width 80
+   Say what you see as if you did not know it: who is it, which way does it look, where are its hands? What you cannot tell,
+   change now, in the big shapes: take an arm off the body, make the hat taller, lean the whole figure. Only then hair and
+   clothes, and look again; the face, folds and buttons last.
+
+4. Few colors: 3 to 5, and one for the lines. They have to be told apart by how light they are, not only by their hue:
+   the light of a color, from 0 to 255, is about 0.3 red + 0.6 green + 0.1 blue (#e05555, that is 224, 85, 85, gives 127).
+   Two that touch with less than about 40 between them melt into one: make one lighter, or put a line between.
+   The lightest or strongest color goes where people should look, usually the face.
+
+5. Not a mirror, and not the same shape all over. Copy a side (aia copy … --mirror) to save work, then change it: a parting
+   in the hair, one brow higher, a pocket on one side, the weight on one leg. Mix long with short and curved with straight:
+   if every part is the same oval, the eye has nowhere to go.
+
+6. Made to move. First write down what it will do (wave, drink, look aside), and draw the pieces that needs, no more:
+   more can be added later. Then:
+   - One layer per piece that moves, cut at the joints (aia guide bones). Nothing drawn on elbows, knees or wrists: no seam,
+     stripe, patch or hem across them; end a sleeve before the elbow or after it. Bend each joint and look:
+       aia render puppet --turn elbow_r=60 --crop arm_upper_r,arm_lower_r
+   - The setup is the rest: arms loose and a little away from the body, mouth shut, looking ahead, weight on both feet (or on
+     whatever holds it up: a pot, a tail). A smile, crossed arms or a hand on the hip is a pose for later: from a
+     pose, every gesture starts by undoing it.
+   - The front view first. If it turns its head, the 3/4 view after, with eyes, nose and chin at the same heights as in the
+     front one (aia bounds puppet eye_l eye_l_3q: compare y), or the head hops when it turns.
+   - Mouths and hands that change shape are variants of a switch (aia guide switch), named so that they sort: mouth_rest,
+     mouth_a, mouth_o; hand_open, hand_fist, hand_point. All the variants of a hand have the wrist in the same place, and
+     all the mouths the same center (aia bounds gives it).
+
+7. Look before you call it done, and fix what fails:
+     aia render puppet                                       is it who you said in step 1?
+     aia render puppet --silhouette --width 80               still?
+     aia render puppet --crop head                           do the eyes look at the same place? is the mouth shut?
+     aia render puppet --turn shoulder_r=-60,elbow_r=-60     do the pieces hold together? (with your bones)
+     aia bounds puppet                                       is all of it inside the artboard, with room for its arms?
+   Then two or three poses very far from the rest (aia clip puppet <pose> --pose, then its keys): if it cannot take them,
+   mend the drawing now. How to move it: aia guide acting.`,
+  },
   bones: {
     title: 'Bones and binding: how to rig a character, in order',
     text: `A bone layer (type skeleton, Moho's) holds the bones and the drawing they move. The bones as stored are the rest
@@ -250,6 +311,8 @@ Rig in this order:
   3. Bind. A piece that does not bend follows one bone whole (Bind Layer):
        aia bind puppet hand_l --bone elbow_l              (a layer or a part)
        aia bind puppet body --near                        (every unbound piece to the bone nearest its middle)
+     --near looks at all the bones: in a wide piece beside an arm (a trunk), points of its side go to the arm, and it
+     tears when the arm turns. Bind that piece whole, to its own bone, and look: aia render puppet --turn shoulder_l=60.
      A line that bends at a joint (a sleeve, a neck) follows bone by bone at its points (Bind Points). It bends only
      at its points: give it points at the joint first (aia add-point), then
        aia bind puppet sleeve_l --near                     (each point to the bone nearest to it; the answer lists them)
@@ -272,7 +335,8 @@ Rig in this order:
 Limbs that bend clean (a knee, an elbow): cut the piece at the joint instead of bending one shape, above all when it is
 wide. Put the joint in the middle of its width; end both pieces in a round end, an arc of a radius of half the width around
 the joint; let them overlap about a third of the width (30 px on a leg 100 wide); and give the lower one its line, the
-upper one covering it. Bind each piece whole to its bone and look at it bent as far as it will go. Hands with several
+upper one covering it. If a line crosses the joint, hide that stretch: aia edge (aia guide points).
+Bind each piece whole to its bone and look at it bent as far as it will go. Hands with several
 shapes (fist, open) go in a switch.
 
 What the store keeps right for you: renaming a bone renames what is bound to it; deleting a bone binds what
@@ -294,7 +358,7 @@ things, as the editor's modes and lists:
   The code for the game: aia guide sprites.
 - A puppet clip (Puppet mode, --puppet): a short animation an app or its AI plays live (wave, blink, idle). It can
   key params.
-- A pose (Puppet mode, aia clip <doc> <pose> --pose): a still shape (a smile, a head turned, a mouth shape), keyed
+- A pose (Puppet mode, made first with aia clip <doc> <pose> --pose, then keyed): a still shape (a smile, a head turned, a mouth shape), keyed
   at one moment, usually its end (t = 1), that params blend (see Params below). It keys no params.
 
 Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip with --puppet):
@@ -302,7 +366,8 @@ Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip wi
   aia key puppet intro --at 0.6 elbow_r.rotation-=20
   aia key puppet blink --at 0.1 lid.upper_lid+=0,12 --puppet    (a point group, moved from the setup)
   aia key puppet say_o --at 1 mouth.active=mouth_o jaw.chin=410,330 lip.fill=#c04040 --puppet
-- Time is in seconds. Time 0 is the setup: a track with no key at 0 starts from the setup's value.
+- Time is in seconds. Time 0 is the setup: a track with no key at 0 starts from the setup's value and moves from there to
+  its first key. A part that joins later needs a key at rest just before: aia key puppet intro --at 2 elbow_r.rotation+=0.
 - Values are absolute, as the setup stores them (a bone's rotation is relative to its parent bone, so an arm may rest
   at 180); += and -= count from the setup's value: prefer them for bones (elbow_r.rotation-=40), or read the setup
   first (aia show <doc> <bone>, or aia keys <doc> <clip>, which gives each track's setup value).
@@ -362,15 +427,15 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
 
 Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ Live does the same).
 - How a clip repeats says what it is:
-  - The background (--loop loop, pingpong or now-and-then) plays until it is stopped, all of it together: idle (the
-    body), talk (viseme) and blink (the lids) add up. Where two key the same thing, the one started last wins.
+  - The background (--loop loop, pingpong or now-and-then) plays until it is stopped, all of it together: habit
+    (a glance), talk (viseme) and blink (the lids) add up. Where two key the same thing, the one started last wins.
   - A gesture (once, or hold) goes over the background, also over one started later: what both key is the gesture's
     while it lasts. Gestures go one at a time, in order: one asked for while another plays waits for it to end.
     A gesture always ends, so stopping a once clip does nothing.
 - A gesture that stays (thinking, listening, leaning) is a hold: it comes in, goes round between two marks, and goes out
   when it is stopped or another gesture waits, once its round ends (so make rounds short, about 1 s).
     aia key puppet think --at 0.4 --pose thinking --puppet        (in: from the rest to the pose)
-    aia key puppet think --at 0.9 neck.rotation+=4                (the round: something small that moves)
+    aia key puppet think --at 0.9 neck.rotation+=4                (the round: one small thing that moves, or nothing)
     aia key puppet think --at 1.4 --pose thinking                 (the round ends as it starts)
     aia key puppet think --at 1.8 --setup                         (out: back to the rest)
     aia clip puppet think --hold 0.4,1.4                          (its marks; it answers what jumps, if anything)
@@ -385,7 +450,7 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   aia render puppet --live "0 play idle; 0.5 play talk; 1 set look=1,0; 2 stop talk" --times 0,0.5,1,1.5,2,2.5
   The answer says what plays at each frame, its weight and where it is in its length (talk 50 % coming in
   (0.1/1.6 s)); bounds takes --live with --at too.
-- Nothing starts by itself: the app, or a mark in its script, starts what goes on in the background (breathing, a
+- Nothing starts by itself: the app, or a mark in its script, starts what goes on in the background (a
   blink). A clip with --loop now-and-then, once started, plays again every 2 to 6 s, at uneven times, until it is
   stopped: that is a blink.
 - Scripts: what the character says, with marks of what it does at that word:
@@ -393,7 +458,7 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   {param: value} sets a param, over a moment (a number, an option, or a point's x, y); {clip} plays a clip and {clip:
   false} stops it; {wait: 0.5} is a pause. The names are the document's ids. A mark that does not fit the contract does
   nothing and is not said; the answer names it. The text moves the lipsync param (aia param … --lipsync), and the
-  mouth closes at its pauses. A param or a background clip stays until another mark: begin with {breathe} {blink}.
+  mouth closes at its pauses. A param or a background clip stays until another mark: begin with {blink}.
   The voice does not wait for the gestures: the answer says which ones came late, waiting for the one before. A new
   script drops the gestures that wait, and the one that plays ends.
   Where the mouth and another param change the same switch, the mouth shows while it talks. Points and bones add up.
@@ -420,7 +485,7 @@ What the store keeps right for you: renaming what a clip animates (an object, a 
 in the clip; deleting it takes it out of the clip. Renaming a pose renames it in the stops; deleting it (or an option,
 or narrowing a range) takes its stops away.
 
-Recipes: aia guide motion.`,
+Recipes: aia guide motion. What to do with all this so that it acts: aia guide acting.`,
   },
 
   sprites: {
@@ -501,6 +566,79 @@ aia guide motion). The cut follows the shape when it is moved, turned, bent by b
   whole, --only eye as it is cut.`,
   },
 
+  acting: {
+    title: 'Acting, before animating: when to be still, poses that read, one idea at a time, rhythm',
+    text: `Advice, not rules of the tool. The keys are in aia guide animation and the recipes (a walk, a blink) in aia guide motion;
+this is what to do with them.
+
+What each thing is, in Puppet:
+  a param         how it is (mood: calm, cross)         stays until it is changed
+  a pose          a still shape (leaning, shrugging)    never plays alone: a param or a clip shows it
+  a gesture       what it does (a clip, once or hold)   leaves the rest and comes back to it
+  the background  a blink, a small habit (now-and-then) by itself, now and then
+
+1. Whoever is not acting is still. A body that sways without stopping looks like a machine, and takes the eye from what
+   matters. Life comes from a blink, and from one small habit of its own every few seconds (a glance aside, a sniff, a tug
+   at the cap), which starts and ends at the rest:
+     aia clip puppet habit --loop now-and-then --fade 0
+   It plays again 2 to 6 s after it ends: to see it less often, make the clip longer, still at its end (--duration 4).
+   Look at it with nothing else playing: from one frame to the next only the lids, or that habit, should change:
+     aia render puppet --live "0 play blink; 0 play habit" --times 0,0.5,1,1.5,2,3,4,5
+
+2. Poses before movement. A gesture is a few still pictures: the start, the moment it happens (the hand touches the cup) and
+   the end. Make those first, each one a pose, and look at each one still:
+     aia clip puppet leaning --pose                        (first: a key alone would make a scene)
+     aia key puppet leaning --at 1 spine.rotation+=12
+     aia render puppet --clip leaning --silhouette         can you tell what it is doing?
+     aia render puppet --clip leaning --crop head          and what it feels, and where it looks?
+   - An action beside the body reads; in front of the chest it is lost. Take the hand out to the side.
+   - A hand shows what it does: fingers that can be counted, the shape that goes with it (the switch of hands).
+   - The eyes look at what it is about: the thing, or who it talks to. Both at the same place.
+   - If it will be seen small, the body has to tell it: a look or a raised brow is lost (aia render … --width 150).
+   - It keeps its size. Bones do that by themselves; if you key points or a scale, look at the piece at rest and in the pose,
+     side by side: the arm is as long and as thick in both.
+       aia render puppet --clip greet --times 0,0.4 --crop arm_upper_r,arm_lower_r
+   - Hands and head stay inside the picture, with air around them:
+     aia bounds puppet hand_r head --clip leaning
+     An arm that swings goes farther out between two poses than in them: once it is animated, look at the whole picture in
+     the middle of its fastest stretch (aia render puppet --clip greet --times 0.2,0.25,0.3,0.35,0.4).
+   Do not animate a pose that does not read still: movement will not save it.
+
+3. One idea at a time. If it is surprised and then points, it finishes being surprised first. The rest of the body helps
+   that idea or keeps quiet: a nod with the word is enough, a hat bouncing at the same time is a second show.
+
+4. Rhythm: a short preparation, a quick arrival, a stop. Times to start from and then try, not laws (a heavy character
+   needs more, a nervous one less):
+     prepare   0.15–0.25 s   a little the other way: it sinks, or leans back; the eyes go first
+     arrive    0.1–0.3 s     fast in the middle: that is what gives it force
+     stop      0.4 s or more for a look, 0.6 s or more for the pose that matters: time to read it
+   At most one part goes past its place and settles back (the hand, the hair, the tail), a few degrees and once. The others
+   arrive and stop: if everything bounces, it looks made of rubber.
+     aia key puppet greet --at 0.4 --pose greeting --ease ease-out --puppet               (arrive)
+     aia key puppet greet --at 0.2 --setup --ease ease-in                                 (nothing leaves before this)
+     aia key puppet greet --at 0.2 spine.rotation+=4 shoulder_r.rotation+=8 --ease ease-in           (prepare)
+     aia key puppet greet --at 0.4 wrist_r.rotation-=12                                   (only the hand goes past)
+     aia key puppet greet --at 0.55 wrist_r.rotation-=6                                   (and settles)
+     aia key puppet greet --at 1.2 --pose greeting --ease ease-in-out                     (the stop: the same pose again)
+     aia key puppet greet --at 1.6 --setup                                                (back to the rest)
+     aia render puppet --clip greet --times 0,0.1,0.2,0.3,0.4,0.55,0.8,1.2,1.4,1.6
+   What is seen many times (a greeting on a page) is short: 1 to 2 s in all, and something moves from the start.
+   In the strip the frames of the stop should look the same, and the ones of the arrival very different.
+   A big change of face goes under a blink: shut the eyes for the frames where the mood or the mouth changes.
+
+5. Talking. The mouth, the brows and the eyes do the work; the body changes pose when the idea changes, not at every word.
+   A long line is shared among several poses, two or three marks in it, and still between them:
+     aia render puppet --say "{blink} I saw it first. {wait: 0.3} {lean} You were asleep! {mood: cross} {shrug}"
+   The answer says when each mark is reached and which gestures came late: if one had to wait, there are too many, or
+   the one before is too long.
+
+6. Look again, and change the times at least once: the first ones are nearly always too even, and the looks too short.
+     aia render puppet --clip greet --times 0,0.2,0.4,0.8,1.2,1.6 --silhouette        does the shadow alone tell it?
+     aia render puppet --clip greet --times 0.4,0.8,1.2 --crop hand_r,head            hand, face and eyes, closer
+   (a strip is 2000 px wide in all: few times in each, to see a face)
+   and in the editor, ▶ Live, ask the person how it feels: a strip does not show the rhythm.`,
+  },
+
   motion: {
     title: 'Animation recipes: poses first, a walk cycle without sliding, a blink, visemes, a head turn',
     text: `Poses first, then the in-betweens. Block the story in a few key poses (the extremes: the start, the
@@ -533,7 +671,7 @@ A walk cycle without sliding (a loop):
 A blink (a puppet clip an app plays now and then):
   aia key puppet blink --at 0.06 lid.upper_lid+=0,12 --puppet   (closed: a point group moved down)
   aia key puppet blink --at 0.12 lid.upper_lid+=0,0             (open again; fast, 0.1–0.15 s in all)
-  aia clip puppet blink --loop now-and-then --fade 0
+  aia clip puppet blink --duration 0.12 --loop now-and-then --fade 0     (it ends as it opens: the next one is 2 to 6 s later)
 
 Visemes (lip sync, a param of its own kind with one pose per mouth shape):
   aia param puppet viseme --lipsync --options rest,a,e,o,m   (a name of its own: the mouth switch is "mouth")
