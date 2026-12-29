@@ -365,6 +365,11 @@ hand the handles of each curve. It had got around both with scripts of its own; 
   handles are as long as an arc's, so 4 points make a circle. Works with `--redraw`; saves ordinary vertices.
 - **`render` crashed with a crop**: resvg ends the process on a cut or see-through layer far out of the picture. What paints
   nothing in the region is left out (`outOf` in `src/core/measure.js`), also in PNG, sprite and video exports.
+- [Tried by an outside AI](ai-tests/2026-12-29-rita-corrections.md) correcting a finished character (longer legs, a neck, a
+  warmer face): 44 calls, 8 of them changes: 5 accepted, with 54 commands inside, and 3 refused. It asked for, most useful
+  first: `transform --move` of several layers at once; places on the artboard as input, or the layer's offset said by `bounds`;
+  every wrong line of a call, not only the first that fails when run; the points of a part in the form `--points` takes; and
+  commands for deleting a layer and sizing the artboard.
 - Not done, noted: `render --silhouette`, a stroke of varying width, a guide of character design, making a mask or a group
   without `ops`.
 
