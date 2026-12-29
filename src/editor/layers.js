@@ -1,7 +1,7 @@
 // The Layers panel, as in Moho: the layer on top of the list is drawn on top. Click selects, double click or F2
-// renames, the eye hides, the padlock locks, and dragging reorders (on the middle of a group or a switch: into it).
+// renames, the eye hides, the padlock locks, and dragging reorders (on the middle of a group, a switch or a mask: into it).
 // A switch layer's ▾ picks which of its layers shows; the ones it does not show are dimmed (a picked one shows on the
-// canvas anyway, to edit it).
+// canvas anyway, to edit it). In a mask, the row at the bottom is marked: it is the shape that cuts the others.
 
 import { childrenOf, findObject, idFromName } from '../core/document.js';
 import { holdsLayers, isLayer } from '../core/transform.js';
@@ -9,6 +9,7 @@ import { boneLayerOf } from '../core/skeleton.js';
 import { toggleBinding } from './boneTools.js';
 import { orderOps } from '../core/order.js';
 import { isHiddenVariant, showNewVariant, variantOf } from '../core/switches.js';
+import { shapeOf } from '../core/masks.js';
 import { icon } from './icons.js';
 import { chooseImages } from './images.js';
 import { isLocked, notify, run, select, state, toggleSelect } from './state.js';
@@ -31,7 +32,7 @@ const DOUBLE_CLICK = 250; // ms
 const taken = (/** @type {string} */ id) => !!state.document && (id === 'meta' || !!findObject(state.document, id));
 
 /**
- * Where a new layer goes, as in Moho: above the selected layer, or inside it (on top) if it is a group or a switch; with a part
+ * Where a new layer goes, as in Moho: above the selected layer, or inside it (on top) if it is a group, a switch or a mask; with a part
  * selected, next to its vector layer; at the top of the root with nothing selected.
  * @returns {{ parent: string | null, index?: number }}
  */
@@ -48,7 +49,7 @@ export function newLayerPlace() {
   return { parent: selected.parent, index: childrenOf(doc, selected.parent).indexOf(selected) + 1 };
 }
 
-/** @param {'vector' | 'group' | 'switch' | 'skeleton'} type */
+/** @param {'vector' | 'group' | 'switch' | 'mask' | 'skeleton'} type */
 export function addLayer(type) {
   if (!state.document) return;
   const id = idFromName(`${{ vector: 'layer', skeleton: 'skeleton' }[type] ?? type}_1`, taken);
@@ -192,8 +193,8 @@ function row(object, depth) {
   const kind = document.createElement('span');
   kind.className = 'kind';
   // Layers lists only layers (a part is named in the options bar).
-  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers', skeleton: 'Bone layer: holds bones and the drawing they move' }[object.type] ?? object.type;
-  kind.innerHTML = icon(/** @type {any} */ (object.type === 'skeleton' ? 'skeleton' : object.type in { group: 1, vector: 1, image: 1, switch: 1 } ? object.type : 'vector'));
+  kind.title = { group: 'Group layer', vector: 'Vector layer', image: 'Image layer', switch: 'Switch layer: shows one of its layers', mask: 'Mask layer: its bottom layer is the shape, the others show only inside it', skeleton: 'Bone layer: holds bones and the drawing they move' }[object.type] ?? object.type;
+  kind.innerHTML = icon(/** @type {any} */ (object.type === 'skeleton' ? 'skeleton' : object.type in { group: 1, vector: 1, image: 1, switch: 1, mask: 1 } ? object.type : 'vector'));
 
   const name = document.createElement('span');
   name.className = 'name';
@@ -218,6 +219,8 @@ function row(object, depth) {
 
   line.append(fold, kind, name);
   if (object.type === 'switch') line.append(variantButton(object));
+  const cuts = shapeMark(object);
+  if (cuts) line.append(cuts);
   line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
   line.addEventListener('click', (event) => {
     // Bind Layer: a row binds its layer to the picked bone (or unbinds it), or picks it, as a click on its drawing does.
@@ -271,6 +274,18 @@ function offVariant(id) {
   const doc = state.document;
   const object = doc ? findObject(doc, id) : undefined;
   return !!doc && !!object && isHiddenVariant(doc, object);
+}
+
+/** The mark of a mask's shape on its row, or null for any other layer. @param {DocObject} object */
+function shapeMark(object) {
+  const doc = state.document;
+  const mask = doc && object.parent ? findObject(doc, object.parent) : undefined;
+  if (!doc || mask?.type !== 'mask' || shapeOf(doc, mask) !== object) return null;
+  const mark = document.createElement('span');
+  mark.className = 'shape-mark';
+  mark.innerHTML = icon('cuts');
+  mark.title = `The shape of ${mask.id}: the layers over it show only inside it. Drag another layer to the bottom to cut with that one`;
+  return mark;
 }
 
 /** The ▾ of a switch layer's row: which of its layers it shows, and a menu to pick another. @param {DocObject} sw */
@@ -379,7 +394,7 @@ export function render() {
 export function setupLayers() {
   for (const item of document.querySelectorAll('#layer-menu [data-type]')) {
     const type = item.getAttribute('data-type');
-    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group' | 'switch' | 'skeleton'} */ (type))));
+    item.addEventListener('click', () => (type === 'image' ? chooseImages() : addLayer(/** @type {'vector' | 'group' | 'switch' | 'mask' | 'skeleton'} */ (type))));
   }
   document.getElementById('layer-delete')?.addEventListener('click', deleteSelected);
   // A click on the empty part of the panel clears the selection, so a new layer goes to the root.

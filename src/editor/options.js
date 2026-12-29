@@ -30,6 +30,7 @@ const KINDS = /** @type {Record<string, string>} */ ({
   group: 'Group layer',
   image: 'Image layer',
   switch: 'Switch layer',
+  mask: 'Mask layer',
   skeleton: 'Bone layer',
   bone: 'Bone',
   path: 'Shape',

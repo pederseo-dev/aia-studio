@@ -8,7 +8,7 @@ import { holdsLayers } from '../../src/core/transform.js';
 import { addImageOps, replaceImageOps } from '../../src/core/images.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { variantOf } from '../../src/core/switches.js';
-import { AiaError, changes, compactJson, ok } from './common.js';
+import { AiaError, changes, compactJson, maskText, ok } from './common.js';
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -233,11 +233,11 @@ export function documentsCommands(ctx) {
     },
 
     image: {
-      usage: 'aia image <doc> <file> [--id name] [--in group|switch] [--at x,y] [--width N | --height N] [--opacity 0.5] | --replace <layer>',
+      usage: 'aia image <doc> <file> [--id name] [--in group|switch|mask] [--at x,y] [--width N | --height N] [--opacity 0.5] | --replace <layer>',
       summary: 'Adds an image layer from a picture file (PNG, JPEG, WebP or SVG), for example a reference to draw over',
       details:
         'The file is copied into the document’s assets folder; <file> is a path on this computer (relative to where\n' +
-        'aia runs, or absolute). The layer goes on top of the root (--in: of a group or a switch), as big as the picture made\n' +
+        'aia runs, or absolute). The layer goes on top of the root (--in: of a group, a switch or a mask), as big as the picture made\n' +
         'smaller to fit the artboard, centered (--at: on that point of the artboard). The picture is drawn from (0, 0)\n' +
         'in the layer’s coordinates: x, y place it, and aia transform moves, turns and scales it as any layer.\n' +
         'A reference to trace: --opacity 0.5, then lock it (set locked: true) so it is not picked by mistake.\n' +
@@ -264,7 +264,7 @@ export function documentsCommands(ctx) {
           else {
             const parent = typeof args.flags.in === 'string' ? args.flags.in : null;
             const holder = parent === null ? undefined : findObject(document, parent);
-            if (parent !== null && !holdsLayers(holder)) throw new AiaError(`${id} has no group, switch or bone layer "${parent}"`);
+            if (parent !== null && !holdsLayers(holder)) throw new AiaError(`${id} has no group, switch, mask or bone layer "${parent}"`);
             plan = addImageOps(document, {
               src,
               naturalWidth,
@@ -282,11 +282,12 @@ export function documentsCommands(ctx) {
         if (opacity !== undefined) plan.ops.push({ op: 'set', target: plan.id, props: { opacity } });
         const note = typeof replace === 'string' ? `${plan.id}: picture ${src}` : `Image layer ${plan.id}`;
         await store.apply(id, plan.ops, { origin: ORIGIN, note });
-        const layer = findObject((await store.get(id, ORIGIN)).document, plan.id);
+        const after = (await store.get(id, ORIGIN)).document;
+        const layer = findObject(after, plan.id);
         const size = `${naturalWidth} × ${naturalHeight} px${reused ? ', already in assets' : ''}`;
         return ok(
           `${typeof replace === 'string' ? 'Changed the picture of' : 'Added the image layer'} ${plan.id}: ${src} (${size}), ` +
-            `drawn ${layer?.width} × ${layer?.height} at ${layer?.x ?? 0}, ${layer?.y ?? 0}.`,
+            `drawn ${layer?.width} × ${layer?.height} at ${layer?.x ?? 0}, ${layer?.y ?? 0}.${typeof replace === 'string' ? '' : maskText(after, layer?.parent ?? null, plan.id)}`,
         );
       },
     },

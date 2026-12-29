@@ -21,6 +21,10 @@ export const ICONS = {
   vector: stroke('<path d="M5 18.5C7.5 9 16.5 9 19 18.5"/><path d="M6.5 11.5h11"/><circle cx="6.5" cy="11.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="11.5" r="1.2" fill="currentColor"/><rect x="3.3" y="17" width="3.4" height="3.4" fill="currentColor"/><rect x="17.3" y="17" width="3.4" height="3.4" fill="currentColor"/>'),
   // Switch: two arrows that trade places.
   switch: stroke('<path d="M4 8h13M14 4.5 17.5 8 14 11.5"/><path d="M20 16H7M10 12.5 6.5 16l3.5 3.5"/>'),
+  // Mask: a shape, and a layer over it that shows only inside (solid) and is cut outside (dashed).
+  mask: stroke('<circle cx="9.5" cy="9.5" r="6"/><path d="M15.5 9.5a6 6 0 0 1-6 6v-6z" fill="currentColor"/><path d="M15.5 9.5h5v11h-11v-5" stroke-dasharray="2.6 2.2"/>'),
+  // Scissors: the layer a mask cuts with.
+  cuts: stroke('<circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.7 8.5 20 16.5M8.7 15.5 20 7.5"/>'),
   // Classic diagonal bone (two knobs at each end), as v1's, so it is not confused with a brush.
   bone: stroke(`<path transform="rotate(-45 12 12)" d="${BONE}"/>`),
   // Folder with a bone: the bone layer.

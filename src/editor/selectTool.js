@@ -29,10 +29,13 @@ import {
   transformProps,
   worldOf,
 } from '../core/transform.js';
+import { seenBox } from '../core/measure.js';
+import { partsAt } from '../core/pick.js';
+import { resolveDoc } from '../core/points.js';
 import { copyOps } from '../core/copy.js';
 import { partsToMove } from '../core/shapes.js';
 import { addPainter, onToolDown, showPreview } from './canvas.js';
-import { editPoints, inShownLayer, isLocked, run, select, selectMany, selectedParts, state, toggleSelect } from './state.js';
+import { editPoints, inShownLayer, isHidden, isLocked, run, select, selectMany, selectedParts, showingNow, shownDoc, state, toggleSelect } from './state.js';
 import { isPart } from './schema.js';
 import { pointEditDown } from './pointEdit.js';
 import { drag, element, screen, svg, toDoc } from './view.js';
@@ -158,9 +161,14 @@ function commit(s, m, verb, asCopy = false) {
   run(ops, { select: state.selection, note: noteFor(s, verb) }).finally(() => showPreview(null));
 }
 
-/** The part under the pointer that can be picked (not in a locked layer). @param {EventTarget | null} target */
-export function partAt(target) {
-  const id = /** @type {Element} */ (target)?.closest?.('.content [data-id]')?.getAttribute('data-id');
+/** The part under the pointer that can be picked (not in a locked layer). @param {PointerEvent} event */
+function partAt(event) {
+  const target = /** @type {Element} */ (event.target);
+  // The browser also hits a line where a fill of its mask's shape covers it: there the core says what is on top.
+  const covered = target?.closest?.('.content [mask]') && state.document;
+  const id = covered
+    ? partsAt(resolveDoc(shownDoc(covered)), toDoc(event), 0, (o) => !isHidden(o.id) && !isLocked(o.id), showingNow())[0]?.id
+    : target?.closest?.('.content [data-id]')?.getAttribute('data-id');
   const object = id && state.document ? findObject(state.document, id) : undefined;
   return object && isPart(object.type) && !isLocked(object.id) ? object : undefined;
 }
@@ -373,10 +381,12 @@ function marquee(event) {
         return;
       }
       const r = rectOf(p);
+      const resolved = resolveDoc(doc);
       const hits = doc.objects
         .filter((o) => isPart(o.type) && !isLocked(o.id) && inShownLayer(o.id))
         .filter((o) => {
-          const b = worldBox(doc, o);
+          // What a mask cuts is not there to pick.
+          const b = seenBox(resolved, /** @type {DocObject} */ (findObject(resolved, o.id)), worldBox(doc, o), { showing: showingNow() });
           return b && b.x <= r.x + r.width && b.x + b.width >= r.x && b.y <= r.y + r.height && b.y + b.height >= r.y;
         })
         .map((o) => o.id);
@@ -405,7 +415,7 @@ function selectDown(event) {
   if (handle === 'origin') return originDrag(event);
   if (handle === 'rotate') return rotateDrag(event);
   if (handle) return handleScale(event, /** @type {keyof typeof HANDLES} */ (handle));
-  const part = partAt(event.target);
+  const part = partAt(event);
   const image = part ? undefined : imageAt(event.target);
   if (image) {
     // Inside a selected group, dragging it moves the group, as for parts; otherwise it is picked and dragged.
@@ -434,7 +444,7 @@ const singleTool = (act) => (/** @type {PointerEvent} */ event) => {
   const handle = handleAt(event);
   if (handle === 'origin') return originDrag(event);
   if (handle && handle !== 'rotate' && state.tool === 'scale') return handleScale(event, /** @type {keyof typeof HANDLES} */ (handle));
-  const part = partAt(event.target);
+  const part = partAt(event);
   if (part && !selectedLayerHolding(part) && !pick(event, part)) return;
   const image = part ? undefined : imageAt(event.target);
   if (image && !selectedLayerHolding(image) && state.selected !== image.id) select(image.id);

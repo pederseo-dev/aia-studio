@@ -13,13 +13,15 @@ const TOPICS = {
     text: `A document is a flat list of objects, each with a stable id that is also its name ("head", "left_eye") and the
 id of its parent (null at the root). The list is in tree order; siblings draw in order, the last one on top.
 
-Layers (at the root, or inside a group, a switch or a bone layer):
+Layers (at the root, or inside a group, a switch, a mask or a bone layer):
   group    holds other layers
   skeleton a bone layer: holds bones and the drawing they move. aia bone <doc> <bone layer> <bone> --from x,y
            --to x,y makes one; aia bind <doc> <layer|part|point> --bone <bone> binds drawing to it (or --near:
            each point to its nearest bone); aia render <doc> --turn <bone>=30 tries it (aia guide bones)
   switch   holds layers and shows one of them at a time (its variants: mouths, eyes, hands): aia switch <doc> <switch>
            lists them, aia switch <doc> <switch> <layer> shows another (aia guide switch)
+  mask     holds layers; the one at the back is its shape, and the others show only inside it (a pupil in its eye, a
+           tongue in its mouth), with the shape's line over them: ops create type "mask" (aia guide masks)
   vector   holds parts: the drawing
   image    a picture (PNG, JPEG, WebP, SVG), for example a reference to draw over: aia image <doc> <file>
            (aia guide image). Lower its opacity and lock it to trace over it.
@@ -173,6 +175,8 @@ named after the line it goes along most (or --id name), each with its own place 
 Shapes inside the gap that do not touch its lines become holes. Shapes add up: a second one is head_fill_2; recolor
 one with a set op. Renaming a line renames its shapes (head_fill → face_fill). Only welded points join lines: where
 lines cross without a point, aia crossings face ink lists the places and --weld all welds them there.
+Covering is a matter of order: a shape's fill and its stroke are two parts, so other parts can go between them. For
+what moves and crosses an edge, use a mask instead (aia guide masks).
   aia follow face skin.0 skin.1       (--long: the other way; --off: stop following)
 
 Hiding stretches of a stroke (Moho's Hide Edge), without touching the fill: name the part whose stroke it is and
@@ -423,6 +427,34 @@ the canvas it gives as the sheet:
   }
 Draw the parts to color in white or a light gray. Each color takes as much memory as the sheet: make only the ones in
 use. The page has to come from a server, not from a file opened by hand, for the browser to let it read pixels.`,
+  },
+
+  masks: {
+    title: 'Cutting with a shape (eyes, mouths): a mask, or only the order of strokes and fills',
+    text: `Two ways, that work together:
+- Order the strokes and fills when all of it lives in one layer and covering is enough: a line over its fill, a cheek
+  under the line of the face, teeth behind a lip. A shape's fill and its stroke are two parts (aia fill, aia shape),
+  each with its own place: aia order <doc> <part> --up.
+- A mask when something moves and crosses an edge, and must not show out of it: a pupil that looks, an eyelid that
+  closes, a tongue, a blush, a shadow on a face.
+
+A mask is a layer that holds layers, as a switch. The one at the back is its shape; the ones over it show only inside
+what the shape fills (its holes are holes). The shape's fill is drawn under them and its line over them, so nothing covers
+the line of the eye. An eye:
+  aia ops face '[{"op":"create","type":"mask","id":"eye"}]'
+  aia ellipse face eye_white white --box 100,100,120,80 --in eye --fill #ffffff --stroke #222222 --stroke-width 5
+  aia ellipse face pupil iris --box 140,115,45,50 --in eye --fill #222222          (over it: cut to the white)
+  aia rect face lid skin --box 90,10,140,85 --in eye --fill #e8b48c                 (over the pupil, out of sight)
+Then it moves as any layer: aia key face look --at 1 pupil.x=30, and a blink is the lid coming down (lid.y=90 and back;
+aia guide motion). The cut follows the shape when it is moved, turned, bent by bones or animated.
+- A mouth: the inside of the mouth at the back, then the teeth and the tongue. The shape can be a switch (a mouth for each
+  sound): they are cut to the one that shows, and with a closed mouth that is only an open line, nothing shows.
+- Another shape is another layer at the back: aia order face eye_white --bottom. Hiding the shape hides what it cuts.
+- In the shape layer the order counts as always: a line of the shape under one of its fills stays covered.
+- To make it all see-through, set the opacity of the mask, not of its shape: the shape's fill and line are drawn apart, so
+  with an opacity of its own (or a fillOpacity) the line would let see what is under it.
+- bounds says which layers are cut and what is left of them; a mask measures as its shape. render --only pupil draws it
+  whole, --only eye as it is cut.`,
   },
 
   motion: {

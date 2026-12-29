@@ -3,8 +3,9 @@
 // its center. What the AI reads is always in artboard coordinates, whatever layers are moved, turned or scaled.
 
 import { findObject, childrenOf, subtree } from './document.js';
-import { DEFAULTS } from './draw.js';
-import { apply, controlsOf, holeOutlinesOf, IDENTITY, outlineOf, stretchesIn } from './geometry.js';
+import { DEFAULTS, kept } from './draw.js';
+import { apply, controlsOf, holeOutlinesOf, IDENTITY, multiply, outlineOf, stretchesIn } from './geometry.js';
+import { cuttingLeaves, masksOf, shapeLeaves, shapeOf } from './masks.js';
 import { resolveDoc } from './points.js';
 import { isLayer, worldOf } from './transform.js';
 import { isDrawn, switchHiding, variantOf, variantsHolding } from './switches.js';
@@ -17,8 +18,9 @@ import { boneOnArtboard } from './skeleton.js';
  * @typedef {import('./geometry.js').Point} Point
  * @typedef {import('./geometry.js').Matrix} Matrix
  * @typedef {import('./geometry.js').Vertex} Vertex
- * @typedef {{ id: string, type: string, box: Box | null, center: Point | null, shown: boolean, hiddenBy: string | null }} Measure
- *   hiddenBy: the switch that does not show it (it is in another variant), or null
+ * @typedef {{ id: string, type: string, box: Box | null, center: Point | null, shown: boolean, hiddenBy: string | null, cutBy: string | null, seen: Box | null }} Measure
+ *   hiddenBy: the switch that does not show it (it is in another variant), or null; cutBy: a mask it goes out of,
+ *   or null, and seen: the box of what shows of it then (null: nothing does), by the box of the mask's shape
  */
 
 /**
@@ -107,8 +109,34 @@ export function artboardBox(doc, object) {
     const variant = shown === null ? undefined : findObject(doc, shown);
     return variant ? artboardBox(doc, variant) : null;
   }
+  // A mask is where its shape is: nothing shows out of it.
+  if (object.type === 'mask') {
+    const shape = shapeOf(doc, object);
+    return shape ? artboardBox(doc, shape) : null;
+  }
   if (isLayer(object)) return unionBox(childrenOf(doc, object.id).map((child) => artboardBox(doc, child)));
   return outlineBox(outlineOf(object), object.closed !== false, worldOf(doc, object.id));
+}
+
+/** What two boxes share, or null when they only touch; a straight line has a box with no width or no height, and counts. @param {Box | null} a @param {Box | null} b @returns {Box | null} */
+function sharedBox(a, b) {
+  if (!a || !b) return null;
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  const [width, height] = [Math.min(a.x + a.width, b.x + b.width) - x, Math.min(a.y + a.height, b.y + b.height) - y];
+  const apart = (/** @type {number} */ shared, /** @type {number} */ one, /** @type {number} */ other) => shared < 0 || (shared === 0 && one > 0 && other > 0);
+  return apart(width, a.width, b.width) || apart(height, a.height, b.height) ? null : { x, y, width, height };
+}
+
+/** The box of what a mask's shape lets show, or null when nothing. @param {Doc} doc resolved @param {DocObject} mask @param {import('./masks.js').Shown} [shown] */
+function windowBox(doc, mask, shown) {
+  const world = worldOf(doc, mask.id);
+  return unionBox(
+    cuttingLeaves(shapeLeaves(doc, mask, shown)).map(({ object: o, m }) => {
+      const [w, h] = [Number(o.width ?? 100), Number(o.height ?? 100)];
+      const vertices = o.type === 'image' ? [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }] : outlineOf(o);
+      return outlineBox(vertices, true, multiply(world, m));
+    }),
+  );
 }
 
 /**
@@ -122,6 +150,15 @@ export function measure(doc, ids) {
   const objects = (ids ? ids.map((id) => findObject(resolved, id)) : resolved.objects).filter((o) => !!o && o.type !== 'clip' && o.type !== 'param');
   return /** @type {DocObject[]} */ (objects).map((o) => {
     const box = artboardBox(resolved, o);
+    // Its own place is told whole, to work on it; what a mask cuts of it, apart.
+    /** @type {string | null} */
+    let cutBy = null;
+    let seen = box;
+    for (const mask of masksOf(resolved, o)) {
+      const shows = sharedBox(seen, windowBox(resolved, mask));
+      if (seen && (!shows || Math.abs(shows.width - seen.width) > 0.05 || Math.abs(shows.height - seen.height) > 0.05)) cutBy ??= mask.id;
+      seen = shows;
+    }
     return {
       id: o.id,
       type: o.type,
@@ -129,6 +166,8 @@ export function measure(doc, ids) {
       center: box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null,
       shown: isDrawn(resolved, o),
       hiddenBy: switchHiding(resolved, o),
+      cutBy,
+      seen,
     };
   });
 }
@@ -170,10 +209,23 @@ function miterReach(vertices, closed) {
 
 /**
  * The box a part or an image layer paints on the artboard, its stroke included as its layers scale it, or null when
- * it paints nothing.
- * @param {Doc} doc resolved @param {DocObject} o @returns {Box | null}
+ * it paints nothing: only what the masks it is in let show.
+ * @param {Doc} doc resolved @param {DocObject} o @param {string[]} [only] what is drawn, when not all is @returns {Box | null}
  */
-export function paintedBox(doc, o) {
+export function paintedBox(doc, o, only) {
+  return seenBox(doc, o, wholeBox(doc, o), only ? { keep: kept(doc, only), showing: variantsHolding(doc, only) } : {});
+}
+
+/**
+ * What the masks over an object let show of a box, by the boxes of their shapes; null when nothing.
+ * @param {Doc} doc resolved @param {DocObject} o @param {Box | null} box on the artboard @param {import('./masks.js').Shown} [shown]
+ */
+export function seenBox(doc, o, box, shown) {
+  return masksOf(doc, o, shown?.keep).reduce((/** @type {Box | null} */ b, mask) => sharedBox(b, windowBox(doc, mask, shown)), box);
+}
+
+/** The box a part or an image layer paints, whatever masks it is in. @param {Doc} doc resolved @param {DocObject} o @returns {Box | null} */
+function wholeBox(doc, o) {
   if (o.type === 'image') return typeof o.src === 'string' ? artboardBox(doc, o) : null;
   const filled = o.fill !== null && o.fillOpacity !== 0;
   const width = o.stroke === null || o.strokeOpacity === 0 ? 0 : Number(o.strokeWidth ?? DEFAULTS.strokeWidth);
@@ -201,5 +253,5 @@ export function painted(doc, only) {
 /** The box of all that is drawn at a moment. @param {Doc} posed @param {string[] | undefined} only @returns {Box | null} */
 export function drawnBox(posed, only) {
   const doc = resolveDoc(posed);
-  return unionBox(painted(doc, only).map((o) => paintedBox(doc, o)));
+  return unionBox(painted(doc, only).map((o) => paintedBox(doc, o, only)));
 }

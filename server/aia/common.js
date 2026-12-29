@@ -6,6 +6,7 @@ import { around, bounds, IDENTITY, multiply, rotate, roundVertex, scale, shapePo
 import { holdsLayers, worldOf } from '../../src/core/transform.js';
 import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
+import { shapeOf } from '../../src/core/masks.js';
 import { measure } from '../../src/core/measure.js';
 import { variantOf } from '../../src/core/switches.js';
 import { takenBy } from '../../src/core/operations.js';
@@ -125,8 +126,23 @@ export function boxLine(m) {
   return `${m.id}: box ${tenth(x)},${tenth(y)},${tenth(width)},${tenth(height)} · center ${tenth(m.center.x)},${tenth(m.center.y)}${hiddenText(m)}`;
 }
 
-/** Why an object is not drawn, for its line. @param {import('../../src/core/measure.js').Measure} m */
+/**
+ * What being in a mask does to a new layer, for the answer that made it: '' when it is not in one.
+ * @param {import('../../src/core/document.js').Doc} doc @param {string | null} into @param {string} layer
+ */
+export function maskText(doc, into, layer) {
+  const mask = into ? findObject(doc, into) : undefined;
+  if (mask?.type !== 'mask') return '';
+  const shape = shapeOf(doc, mask)?.id;
+  return shape === layer ? `\n${layer} is the shape of the mask ${into}: the layers put over it show only inside it.` : `\n${layer} shows only inside ${shape}, the shape of the mask ${into}.`;
+}
+
+/** Why an object is not drawn or is cut, for its line. @param {import('../../src/core/measure.js').Measure} m */
 function hiddenText(m) {
+  if (m.shown && m.cutBy) {
+    if (!m.seen) return ` (nothing of it shows: outside the shape of the mask ${m.cutBy})`;
+    return ` (cut by the mask ${m.cutBy}: what shows is within ${[m.seen.x, m.seen.y, m.seen.width, m.seen.height].map(tenth).join(',')})`;
+  }
   if (m.shown) return '';
   return m.hiddenBy ? ` (hidden: ${m.hiddenBy} shows another layer; aia switch)` : ' (hidden)';
 }
@@ -360,7 +376,7 @@ export function createContext({ store, schema }) {
 
   /**
    * Draws a shape's vertices as a new part of a vector layer (made if there is none: on top of the root, or with --in
-   * of a group or a switch).
+   * of a group, a switch or a mask).
    * @param {Args} args @param {string} id @param {import('../../src/core/geometry.js').Vertex[]} vertices @param {string} kind
    * @param {{ props?: Record<string, unknown>, flag?: string, taken?: string }} [options] props: the part's, besides its
    *   vertices and style; flag: where its places were given; taken: what else to do when the id is a part of that layer
@@ -377,7 +393,7 @@ export function createContext({ store, schema }) {
     const into = args.flags.in;
     if (into !== undefined) {
       const box = typeof into === 'string' ? findObject(doc, into) : undefined;
-      if (!holdsLayers(box)) throw new AiaError(`--in names a group, switch or bone layer, and ${id} has none called "${into}"`);
+      if (!holdsLayers(box)) throw new AiaError(`--in names a group, switch, mask or bone layer, and ${id} has none called "${into}"`);
       if (holder && holder.parent !== into) throw new AiaError(`${layer} already is a layer, in ${holder.parent ?? 'the root'}: --in only says where a new layer goes`);
     }
     // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
@@ -400,7 +416,7 @@ export function createContext({ store, schema }) {
     const sw = typeof into === 'string' && !holder ? findObject(after, into) : undefined;
     const shows = sw?.type === 'switch' ? variantOf(after, sw) : null;
     const variant = sw?.type === 'switch' && shows !== layer ? `\n${into} shows ${shows}, not ${layer}: aia switch ${id} ${into} ${layer} to show it.` : '';
-    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}`);
+    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}${holder ? '' : maskText(after, typeof into === 'string' ? into : null, layer)}`);
   };
 
   /** curve / corner: reshapes points as point editing does. @param {Args} args @param {boolean} corner */

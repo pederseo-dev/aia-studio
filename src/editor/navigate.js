@@ -6,7 +6,9 @@
 // The view is not part of the document: each document's is kept in this browser, and a document seen for the first
 // time (or after Ctrl+0) fits the artboard, following the window when it is resized.
 
-import { state } from './state.js';
+import { subtree } from '../core/document.js';
+import { drawnBox } from '../core/measure.js';
+import { shownDoc, state } from './state.js';
 import { area, svg, view } from './view.js';
 import { fitView, keepView, placeKept, stepScale, zoomAt } from './viewMath.js';
 
@@ -105,12 +107,20 @@ export function zoomSelection() {
     ? [...svg.querySelectorAll('.overlay .handle.point.picked')]
     : state.selection.flatMap((id) => [...svg.querySelectorAll(`.content [data-id="${CSS.escape(id)}"]`)]);
   // A point counts by its middle (where the vertex is), not by its square, whose size is in screen px.
+  /** @type {{ left: number, right: number, top: number, bottom: number }[]} */
   const boxes = elements
     .map((el) => el.getBoundingClientRect())
     .filter((b) => b.width || b.height)
     .map((b) => (points ? { left: (b.left + b.right) / 2, right: (b.left + b.right) / 2, top: (b.top + b.bottom) / 2, bottom: (b.top + b.bottom) / 2 } : b));
-  if (!boxes.length) return;
   const origin = svg.getBoundingClientRect();
+  // The browser counts what a mask cuts too: with one inside, the core says where what shows is.
+  const doc = state.document;
+  if (!points && state.selection.some((id) => subtree(doc, id).some((o) => o.type === 'mask'))) {
+    const box = drawnBox(shownDoc(doc), state.selection);
+    const [x, y] = box ? [origin.left + view.x + box.x * view.scale, origin.top + view.y + box.y * view.scale] : [0, 0];
+    boxes.splice(0, boxes.length, ...(box ? [{ left: x, top: y, right: x + box.width * view.scale, bottom: y + box.height * view.scale }] : []));
+  }
+  if (!boxes.length) return;
   const left = Math.min(...boxes.map((b) => b.left)) - origin.left;
   const top = Math.min(...boxes.map((b) => b.top)) - origin.top;
   const right = Math.max(...boxes.map((b) => b.right)) - origin.left;

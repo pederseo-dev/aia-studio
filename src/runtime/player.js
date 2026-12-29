@@ -62,6 +62,8 @@ const NS = 'http://www.w3.org/2000/svg';
 export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
   /** @param {string} src */
   const assetUrl = (src) => (Object.prototype.hasOwnProperty.call(assets, src) ? assets[src] : `assets/${src}`);
+  /** Several characters in one page: the ids of their masks never mix. */
+  const idPrefix = `aia-${Math.random().toString(36).slice(2, 10)}-`;
   const page = svg.ownerDocument;
   /** @param {SvgNode} node @returns {Element} */
   const build = (node) => {
@@ -95,7 +97,7 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
 
   function draw() {
     dirty = false;
-    const { width, height, background, nodes } = drawDocument(current, { assetUrl, pose: evaluate(current, clip ? { clip, t: time, params: live.params } : momentOf(live, current)) });
+    const { width, height, background, nodes } = drawDocument(current, { assetUrl, idPrefix, pose: evaluate(current, clip ? { clip, t: time, params: live.params } : momentOf(live, current)) });
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     if (!svg.hasAttribute('width') && !svg.hasAttribute('height')) {
       svg.setAttribute('width', String(width));

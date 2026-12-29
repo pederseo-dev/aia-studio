@@ -1,0 +1,8 @@
+{
+  "name": "mask",
+  "extends": "layer",
+  "childTypes": ["vector", "image", "group", "switch", "mask", "skeleton"],
+  "description": "Mask layer: it holds layers, and the one at the back is its shape: the ones over it show only inside what the shape fills (all its fills together; its closed lines when it fills nothing; an image's frame). The shape's strokes are drawn over what is cut, and its fills under it, so a pupil never covers the line of its eye. It cuts wherever the shape goes: moved, turned, posed by bones, with animated points, or another variant when the shape is a switch. With no shape to cut with (hidden, or only an open line), what is over it does not show. Another shape: another layer at the back (aia order). Its transform applies to everything inside it.",
+  "help": "Mask layer: its bottom layer is the shape, and the layers over it show only inside it.",
+  "properties": {}
+}

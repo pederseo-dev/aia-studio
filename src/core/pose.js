@@ -61,6 +61,7 @@ export const ANIMATABLE = /** @type {any} */ ({
   vector: LAYER,
   image: LAYER,
   group: LAYER,
+  mask: LAYER,
   skeleton: LAYER,
   switch: { ...LAYER, active: { kind: 'discrete', default: null } },
   bone: { x: { kind: 'number', default: 0 }, y: { kind: 'number', default: 0 }, rotation: { kind: 'number', default: 0 } },

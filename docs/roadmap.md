@@ -312,7 +312,7 @@ gesture in line says "waits"), `aia clip --hold from,to`, `--ease smooth`, the g
 after: gestures no longer blend into each other, and the holds come in and go out. A gesture turned off while it waits still
 plays, one round. Making a character's holds is by hand: they need their way in and out keyed.
 
-Next stages, in the order proposed, not debated in detail: drawing (`aia path`, done, below; masks, being defined; SVG import), rig (IK to make
+Next stages, in the order proposed, not debated in detail: drawing (`aia path`, done, below; masks, done, below; SVG import), rig (IK to make
 poses), a reference character of whole body, and pieces reused between documents.
 
 ## Drawing: `aia path` (2026-12-29)
@@ -327,6 +327,23 @@ The first step of the drawing stage: free shapes with curves, without writing ve
   nearest new point (up to a quarter of its size). The answer says where each went and what was lost. A weld stays where its
   point is. A shape that follows lines is not redrawn: its line is.
 - Several parts in one step is `aia ops`, which takes vertices, not `--d`.
+
+## Drawing: the Mask layer (decision 23, 2026-12-29)
+
+A layer of its own, a sibling of Switch: a folder that changes how what is inside it is drawn. Nothing is added to groups.
+
+- **The layer at the back is the shape; the ones over it show only inside it.** Another shape is another order. No
+  properties, no invert, no several shapes: they come if they are needed.
+- **The shape's outline is drawn over what it cuts, and its fill under it**, so a pupil never covers the line of its eye.
+- The shape is what the shape layer fills (all its fills together; with none, its closed lines). Nothing there (hidden, or
+  a variant that is only an open line, a closed mouth): nothing shows. An image as the shape cuts with its frame.
+- **It works with strokes and fills (Create Shape), it does not replace them.** Their order inside the shape layer stays: a
+  stroke that has a fill over it is still covered there. Ordering is for what lives in one layer and only has to be covered; a
+  mask, for what moves and crosses the edge.
+- What is cut does not count: a mask measures as its shape, sheets and exports are framed by what shows, and a click does
+  not pick what is not seen. A layer asked for alone, without its shape, is drawn and measured whole.
+- Found on the way: a layer with a shape made by Create Shape did not turn when it was animated with no origin set (its middle came
+  out as no number), in any kind of layer. Fixed in `contentBounds`.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 

@@ -12,7 +12,7 @@ import { partsAt } from '../core/pick.js';
 import { kindOf } from '../core/shapes.js';
 import { worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
-import { isHidden, isLocked, select, state } from './state.js';
+import { isHidden, isLocked, select, showingNow, state } from './state.js';
 import { STROKE_HIT, element, screen, svg, toDoc } from './view.js';
 
 /**
@@ -33,7 +33,7 @@ const pickable = (part) => !isHidden(part.id) && !isLocked(part.id);
  * @param {Doc} doc @param {Point} p @param {boolean} down
  */
 function partAt(doc, p, down) {
-  const found = partsAt(doc, p, screen(STROKE_HIT), pickable);
+  const found = partsAt(doc, p, screen(STROKE_HIT), pickable, showingNow());
   if (!found.length) return null;
   const now = found.findIndex((f) => f.id === state.selected);
   return found[down && now >= 0 ? (now + 1) % found.length : 0].id;

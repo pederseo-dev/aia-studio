@@ -108,11 +108,11 @@ export function shapesCommands(ctx) {
 
   return {
     path: {
-      usage: 'aia path <doc> <layer> <id> --d "M x,y C … Z" [--redraw] [--in group|switch] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      usage: 'aia path <doc> <layer> <id> --d "M x,y C … Z" [--redraw] [--in group|switch|mask] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       words: 3,
       summary: 'Draws any outline or line, with curves, from SVG path data into a vector layer; or draws a part again',
       details:
-        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). --d is SVG\n' +
+        'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). --d is SVG\n' +
         'path data in quotes, in the layer’s coordinates (x right, y down): M start, L H V lines, C S Q T curves, A arcs, Z\n' +
         'closes; lowercase counts from the last point. It is saved as editable points with their curve handles.\n' +
         'With Z it is a closed shape; without, an open line (no fill unless --fill is given). Closed outlines inside the\n' +
@@ -142,10 +142,10 @@ export function shapesCommands(ctx) {
     },
 
     rect: {
-      usage: 'aia rect <doc> <layer> <id> --box x,y,w,h [--in group|switch] [--radius r] [--names a,b,c,d] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      usage: 'aia rect <doc> <layer> <id> --box x,y,w,h [--in group|switch|mask] [--radius r] [--names a,b,c,d] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Draws a rectangle (a path of 4 corners, or 8 points with rounded corners) into a vector layer',
       details:
-        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
+        'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). The box is\n' +
         'in the layer’s coordinates. --names names its\n' +
         'points in order, clockwise from the top-left one. Without --fill or --stroke it gets the schema’s defaults.\n' +
         'A free shape, with curves: aia path. Several parts at once: one aia ops batch (aia guide ops).',
@@ -159,10 +159,10 @@ export function shapesCommands(ctx) {
     },
 
     ellipse: {
-      usage: 'aia ellipse <doc> <layer> <id> --box x,y,w,h [--in group|switch] [--points n] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      usage: 'aia ellipse <doc> <layer> <id> --box x,y,w,h [--in group|switch|mask] [--points n] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Draws an ellipse (a path of evenly round points, 4 by default) into a vector layer',
       details:
-        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
+        'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). The box is\n' +
         'in the layer’s coordinates. --points gives more\n' +
         'points to weld or bind to (8, 12…); the first is at the top, then clockwise. --names names them in that order.\n' +
         'A free shape, with curves: aia path. Several parts at once: one aia ops batch (aia guide ops).',
@@ -402,7 +402,7 @@ export function shapesCommands(ctx) {
       usage: 'aia transform <doc> <id>... [--move dx,dy] [--rotate deg] [--scale s | sx,sy] [--around x,y] | --apply',
       summary: 'Moves, turns and scales a layer (its own transform) or a part (its vertices), around its origin',
       details:
-        'A layer (vector, image, group or switch) keeps its drawing and changes its x, y, rotation, scaleX, scaleY; the first time,\n' +
+        'A layer (vector, image, group, switch, mask or bone layer) keeps its drawing and changes its x, y, rotation, scaleX, scaleY; the first time,\n' +
         'its origin is fixed where its center is, so it stays put when its content changes. A part is only geometry:\n' +
         'its vertices are rewritten. --move is in the coordinates the object lives in (a part: its layer’s).\n' +
         'Several parts of one layer turn and scale together around the center of their box, or --around x,y.\n' +

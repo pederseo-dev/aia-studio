@@ -2,7 +2,7 @@
 // tools draw what they need (the selection frame and its handles, the pen's outline). While a tool drags, it shows
 // a preview document instead of the saved one, and commits a single batch when the pointer is released.
 
-import { childrenOf } from '../core/document.js';
+import { childrenOf, findObject } from '../core/document.js';
 import { drawDocument, partData } from '../core/draw.js';
 import { syncShared } from '../core/points.js';
 import { hidesAll } from '../core/edges.js';
@@ -83,7 +83,7 @@ export function render() {
   content.append(...drawing.nodes.map(toElement));
   if (GHOST_TOOLS.includes(state.tool)) {
     addGhosts(content, doc);
-    addLineHits(content);
+    addLineHits(content, doc);
   }
   overlay = /** @type {SVGGElement} */ (element('g', { class: 'overlay' }));
   artboard.append(background, content, overlay);
@@ -116,6 +116,7 @@ function ghost(part, kind) {
 function addGhosts(content, doc) {
   for (const group of content.querySelectorAll('g[data-id]')) {
     const id = group.getAttribute('data-id') ?? '';
+    if (findObject(doc, id)?.type !== 'vector') continue;
     const parts = childrenOf(doc, id);
     if (!parts.some(ghostKind)) continue;
     const drawn = new Map([...group.children].map((el) => [el.getAttribute('data-id'), el]));
@@ -135,10 +136,12 @@ const LINE_HIT = 10; // screen px, how wide the band around a line without fill 
 /**
  * Lines without fill are picked by their stroke, which is thin; an invisible wider band right after each one (so in
  * its place among the parts) makes them easy to pick, even over a fill under them.
- * @param {Element} content
+ * The strokes a mask draws apart from their fills are not lines: what is cut under them stays easy to pick.
+ * @param {Element} content @param {Doc} doc
  */
-function addLineHits(content) {
+function addLineHits(content, doc) {
   for (const line of content.querySelectorAll('path[data-id][fill="none"][stroke]')) {
+    if (findObject(doc, line.getAttribute('data-id') ?? '')?.fill !== null) continue;
     const hit = element('path', { d: line.getAttribute('d') ?? '', 'data-id': line.getAttribute('data-id') ?? '', class: 'line-hit', fill: 'none', stroke: 'transparent', 'stroke-width': screen(LINE_HIT) });
     line.after(hit);
   }

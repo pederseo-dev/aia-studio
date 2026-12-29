@@ -16,8 +16,8 @@
 // them; `around` draws everything in that frame instead.
 
 import { findObject, subtree } from './document.js';
-import { DEFAULTS, toSvg } from './draw.js';
-import { drawnBox, measure, unionBox } from './measure.js';
+import { DEFAULTS, kept, toSvg } from './draw.js';
+import { drawnBox, measure, seenBox, unionBox } from './measure.js';
 import { resolveDoc } from './points.js';
 import { aiaFileOf } from './aiaFile.js';
 import { componentModule } from './component.js';
@@ -80,7 +80,10 @@ const refuse = (message) => new StoreError(message, 400);
  * @param {Doc} doc @param {string[]} ids @returns {Box}
  */
 function frameOf(doc, ids) {
-  const box = unionBox(measure(doc, ids).map((m) => m.box));
+  // What a mask cuts does not count, when its shape is drawn too.
+  const resolved = resolveDoc(doc);
+  const shown = { keep: kept(resolved, ids) };
+  const box = unionBox(measure(doc, ids).map((m) => seenBox(resolved, /** @type {DocObject} */ (findObject(resolved, m.id)), m.box, shown)));
   if (!box) throw refuse(`${ids.join(', ')} ${ids.length === 1 ? 'draws' : 'draw'} nothing to export`);
   const parts = ids.flatMap((id) => subtree(doc, id)).filter((o) => o.type === 'path' && o.stroke !== null);
   const pad = Math.max(0, ...parts.map((p) => Number(p.strokeWidth ?? DEFAULTS.strokeWidth) / 2)) + 1;

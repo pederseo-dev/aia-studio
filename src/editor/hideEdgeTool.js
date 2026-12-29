@@ -13,7 +13,7 @@ import { strokesAt } from '../core/pick.js';
 import { edgeOps, edgesOps, hiddenStretches, isHidden as isHiddenStretch, stretchVertices } from '../core/edges.js';
 import { addPainter, onToolDown, paintOverlay } from './canvas.js';
 import { fromLayer } from './pointEdit.js';
-import { isHidden, isLocked, notify, run, state } from './state.js';
+import { isHidden, isLocked, notify, run, showingNow, state } from './state.js';
 import { STROKE_HIT, drag, element, screen, svg, toDoc } from './view.js';
 
 /**
@@ -46,7 +46,7 @@ function strokedParts(doc) {
  * @returns {Stretch | null}
  */
 function stretchAt(doc, p, under = false) {
-  const hits = strokesAt(doc, p, screen(STROKE_HIT), (part) => !isHidden(part.id) && !isLocked(part.id)).slice(0, under ? 2 : 1);
+  const hits = strokesAt(doc, p, screen(STROKE_HIT), (part) => !isHidden(part.id) && !isLocked(part.id), showingNow()).slice(0, under ? 2 : 1);
   return hits[hits.length - 1] ?? null;
 }
 

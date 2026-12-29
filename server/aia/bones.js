@@ -105,11 +105,11 @@ export function bonesCommands(ctx) {
 
   return {
     bone: {
-      usage: 'aia bone <doc> <bone layer> [<bone> [--to x,y] [--from x,y] [--parent <bone> | --root] [--in group|switch|bone layer] | <bone> --delete]',
+      usage: 'aia bone <doc> <bone layer> [<bone> [--to x,y] [--from x,y] [--parent <bone> | --root] [--in group|switch|mask|bone layer] | <bone> --delete]',
       summary: 'Makes a bone layer, or a bone in it (from its joint to its tip); moves or reparents a bone that is there',
       details:
         'A bone layer (Moho’s) holds the bones and the drawing they move; aia bind binds the drawing to them.\n' +
-        'With the bone layer alone, it makes it (on top of the root; --in: of a group, a switch or another bone layer),\n' +
+        'With the bone layer alone, it makes it (on top of the root; --in: of a group, a switch, a mask or another bone layer),\n' +
         'so the drawing can go in it with --in before there are bones.\n' +
         'A new bone: --from is the joint, --to the tip, in the bone layer’s coordinates (the artboard’s, unless the bone\n' +
         'layer is moved). Inside another bone (--parent) it starts at its parent’s tip unless --from says where.\n' +
@@ -132,7 +132,7 @@ export function bonesCommands(ctx) {
         const into = args.flags.in;
         if (into !== undefined) {
           if (layer) throw new AiaError(`${layerId} already is a bone layer: --in only says where a new one goes`);
-          if (typeof into !== 'string' || !holdsLayers(findObject(doc, into))) throw new AiaError(`--in names a group, switch or bone layer, and ${id} has none called "${into}"`);
+          if (typeof into !== 'string' || !holdsLayers(findObject(doc, into))) throw new AiaError(`--in names a group, switch, mask or bone layer, and ${id} has none called "${into}"`);
         }
         /** @type {Operation[]} */
         const ops = [];

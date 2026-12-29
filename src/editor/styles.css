@@ -215,6 +215,9 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 .row .variant span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .variant .ico { width: 12px; height: 12px; transform: rotate(90deg); flex: none; }
 .row .variant:hover:not(:disabled) { color: var(--text); background: var(--border); }
+/* The layer a mask cuts with. */
+.row .shape-mark { flex: none; display: inline-flex; color: var(--accent); padding: 0 2px; }
+.row .shape-mark .ico { width: 14px; height: 14px; }
 .variant-menu { min-width: 140px; }
 .variant-menu .ico { width: 14px; height: 14px; color: var(--accent); }
 .row .fold { border: none; background: none; padding: 0; width: 16px; height: 16px; display: inline-flex; color: var(--faint); }

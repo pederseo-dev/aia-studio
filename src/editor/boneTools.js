@@ -22,7 +22,7 @@
 import { findObject, idFromName } from '../core/document.js';
 import { apply, holesOf, multiply, round2, verticesOf } from '../core/geometry.js';
 import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, reparentManyOps, turnsTogether, unbindOps } from '../core/skeleton.js';
-import { invert, isLayer, worldOf } from '../core/transform.js';
+import { contentBounds, invert, isLayer, worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
 import { isHidden, isLocked, notify, onChange, run, select, selectMany, shownDoc, state } from './state.js';
@@ -679,7 +679,9 @@ function paint(overlay, doc) {
   /** @param {string} id @param {string} kind @param {string} [color] */
   const outline = (id, kind, color) => {
     const g = document.querySelector(`#canvas .content [data-id="${id}"]`);
-    const box = g instanceof SVGGraphicsElement ? g.getBBox() : null;
+    // A mask is as big as its shape, whatever it cuts.
+    const layer = findObject(posed, id);
+    const box = !(g instanceof SVGGraphicsElement) ? null : layer?.type === 'mask' ? contentBounds(posed, layer) : g.getBBox();
     if (!box || (!box.width && !box.height)) return;
     const m = worldOf(posed, id);
     const corners = [apply(m, { x: box.x, y: box.y }), apply(m, { x: box.x + box.width, y: box.y }), apply(m, { x: box.x + box.width, y: box.y + box.height }), apply(m, { x: box.x, y: box.y + box.height })];

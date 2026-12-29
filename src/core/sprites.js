@@ -68,7 +68,7 @@ export function spriteTimes(clip, fps) {
 /** Whether any of some objects paints something at a moment. @param {Doc} posed @param {Set<string>} ids @param {string[] | undefined} only */
 const paintsAny = (posed, ids, only) => {
   const doc = resolveDoc(posed);
-  return painted(doc, only).some((o) => ids.has(o.id) && paintedBox(doc, o));
+  return painted(doc, only).some((o) => ids.has(o.id) && paintedBox(doc, o, only));
 };
 /**
  * The pivot on the artboard, in the setup: a named point of a part, or a place.

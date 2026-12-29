@@ -8,7 +8,8 @@
 // artboard's at the root). worldOf gives the matrix from an object's own coordinates to the artboard's.
 
 import { childrenOf, findObject } from './document.js';
-import { apply, applyVector, around, bounds, IDENTITY, multiply, originOf, rotate, round2, scale, transformOrigin, transformPart, translate } from './geometry.js';
+import { apply, applyVector, around, bounds, IDENTITY, multiply, originOf, rotate, round2, scale, transformOrigin, transformPart, translate, verticesOf } from './geometry.js';
+import { resolveDoc } from './points.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -20,10 +21,10 @@ import { apply, applyVector, around, bounds, IDENTITY, multiply, originOf, rotat
  */
 
 /** Whether an object is a layer (anything in Layers), not a part or a bone. @param {DocObject | undefined} o */
-export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group' || o?.type === 'switch' || o?.type === 'skeleton';
+export const isLayer = (o) => o?.type === 'vector' || o?.type === 'image' || o?.type === 'group' || o?.type === 'switch' || o?.type === 'mask' || o?.type === 'skeleton';
 
-/** Whether a layer holds other layers: a group, a switch or a bone layer. @param {DocObject | undefined} o */
-export const holdsLayers = (o) => o?.type === 'group' || o?.type === 'switch' || o?.type === 'skeleton';
+/** Whether a layer holds other layers: a group, a switch, a mask or a bone layer. @param {DocObject | undefined} o */
+export const holdsLayers = (o) => o?.type === 'group' || o?.type === 'switch' || o?.type === 'mask' || o?.type === 'skeleton';
 
 /**
  * How a layer bound to a bone moves when the bone turns: a matrix in its parent's coordinates, before its own
@@ -78,17 +79,20 @@ export function mapBox(box, m) {
 
 /**
  * The box around a layer's content, in the layer's own coordinates (its parts, its child layers as they are drawn
- * inside it, an image layer's picture), or null if it is empty.
- * @param {Doc} doc @param {DocObject} layer
+ * inside it, an image layer's picture; a mask's is its shape, as nothing shows out of it), or null if it is empty.
+ * Shared points count where they are, also in a document as it is stored.
+ * @param {Doc} doc @param {DocObject} layer @param {boolean} [resolved] whether the shared points are already placed
  * @returns {Box | null}
  */
-export function contentBounds(doc, layer) {
+export function contentBounds(doc, layer, resolved = false) {
   if (layer.type === 'image') return { x: 0, y: 0, width: Number(layer.width ?? 100), height: Number(layer.height ?? 100) };
   /** @type {Box[]} */
   const boxes = [];
-  for (const child of childrenOf(doc, layer.id)) {
+  const children = childrenOf(doc, layer.id);
+  if (!resolved && children.some((o) => verticesOf(o).some((v) => v.ref && v.x === undefined))) return contentBounds(resolveDoc(doc), layer, true);
+  for (const child of layer.type === 'mask' ? children.slice(0, 1) : children) {
     if (isLayer(child)) {
-      const box = contentBounds(doc, child);
+      const box = contentBounds(doc, child, resolved);
       if (box) boxes.push(mapBox(box, layerMatrix(doc, child)));
     } else {
       const box = bounds([child]);
