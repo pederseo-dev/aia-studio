@@ -23,11 +23,11 @@ import { setupConnectAi } from './connectAi.js';
 import { setupDesktopApp } from './desktopApp.js';
 import { api } from './api.js';
 import { setupAbout } from './about.js';
-import { renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
+import { movePuppetPanels, renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
 import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
 import { setupImageDrop } from './images.js';
 import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
-import { followChanges, onChange, redo, restore, setTool, state, undo, walkParts } from './state.js';
+import { followChanges, onChange, onFrame, redo, restore, setTool, state, undo, walkParts } from './state.js';
 
 // The web version (decision 19) has no AI: the Desktop app button stands where Connect AI is.
 if (api.web) document.body.setAttribute('data-web', '');
@@ -67,6 +67,13 @@ onChange(() => {
   renderPuppetPanels();
   renderCanvas();
   renderTimeline();
+});
+// A frame of Live. The timeline and the Inspector are not seen in it.
+onFrame(() => {
+  if (state.selection.length) renderOptions();
+  renderLayers();
+  movePuppetPanels();
+  renderCanvas();
 });
 
 /** @type {Record<string, typeof state.tool>} */

@@ -9,7 +9,7 @@ import { hidesAll } from '../core/edges.js';
 import { assetUrl } from './images.js';
 import { showingNow, shownDoc, state } from './state.js';
 import { area, element, screen, svg, view } from './view.js';
-import { placeView, showZoom } from './navigate.js';
+import { placeView, screenSize, showZoom, sizeChanged } from './navigate.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -60,7 +60,7 @@ export function render() {
   const drawing = drawDocument(shownDoc(doc), { assetUrl, showing: showingNow() });
   // Where the artboard sits: the document's kept view, or the artboard fitted (navigate.js).
   placeView(drawing);
-  const box = area.getBoundingClientRect();
+  const box = screenSize();
   svg.setAttribute('width', String(box.width));
   svg.setAttribute('height', String(box.height));
 
@@ -163,7 +163,10 @@ export const onToolDown = (tool, handler) => {
 };
 
 export function setupCanvas() {
-  new ResizeObserver(() => render()).observe(area);
+  new ResizeObserver(() => {
+    sizeChanged();
+    render();
+  }).observe(area);
   svg.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !state.document) return;
     event.preventDefault();

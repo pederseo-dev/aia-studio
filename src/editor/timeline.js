@@ -347,7 +347,7 @@ export function togglePlay() {
     if (!current) return stop();
     atTime(localTime(current, raw));
     drawCanvas();
-    renderTimeline();
+    moveTimeline(now);
     if (once && raw >= duration) return stop();
     frame = requestAnimationFrame(tick);
   };
@@ -428,8 +428,26 @@ function tabs(doc, clip) {
   return row;
 }
 
+/** Moves the clock and the playhead's line of the timeline as it was built last. @type {() => void} */
+let movePlayhead = () => {};
+/** @type {(() => void)[]} what else follows the playhead there: the rows' values, and the keys under it */
+let followers = [];
+/** When the values were written last, in ms. */
+let toldAt = 0;
+/** While playing, the values are written this often, in ms: they cannot be read any faster, and writing each frame makes the browser paint the rows again, which takes longer than a frame. */
+const TELL_EVERY = 100;
+
+/** The playhead moved and nothing else did, playing: what follows it moves, with no row built again. @param {number} now ms */
+function moveTimeline(now) {
+  movePlayhead();
+  if (now - toldAt < TELL_EVERY) return;
+  toldAt = now;
+  for (const follow of followers) follow();
+}
+
 export function renderTimeline() {
   const doc = state.document;
+  followers = [];
   if (state.mode === 'design' || !doc) {
     if (frame !== null) stop();
     panel.replaceChildren();
@@ -452,8 +470,9 @@ export function renderTimeline() {
   // clip keys or its slider sets.
   /** @param {string} target @param {string} p */
   const seen = (target, p) => {
-    const param = findObject(doc, target);
-    if (param?.type !== 'param') return setupValue(doc, target, p);
+    const now = state.document ?? doc;
+    const param = findObject(now, target);
+    if (param?.type !== 'param') return setupValue(now, target, p);
     return paramEntries(target, shownParam(param)).find((e) => e.property === p)?.value;
   };
 
@@ -473,7 +492,7 @@ export function renderTimeline() {
     b.addEventListener('click', onClick);
     return b;
   };
-  const time = el('span', 'tl-time', `${state.time.toFixed(2)} s`);
+  const time = el('span', 'tl-time');
   const length = /** @type {HTMLInputElement} */ (el('input'));
   length.type = 'number';
   length.min = '0.01';
@@ -623,19 +642,26 @@ export function renderTimeline() {
   rows.append(ruler);
 
   /**
-   * A row: its name (and value at the playhead), and its keys.
+   * A row: its name (and value at the playhead, which follows it), and its keys.
    * @param {string} label @param {{ t: number, eases: string[] }[]} keys
-   * @param {{ className?: string, value?: string, onName?: () => void, title?: string, channel?: Channel, which?: string[] }} [options]
+   * @param {{ className?: string, value?: () => string, onName?: () => void, title?: string, channel?: Channel, which?: string[] }} [options]
    *   channel: a channel's row (its keys are picked and dragged alone, ◇ keys it, × deletes its track); which: the
    *   tracks a ◆ of this row drags together (a moment)
    */
-  const row = (label, keys, { className = '', value = '', onName, title, channel, which = [] } = {}) => {
+  const row = (label, keys, { className = '', value, onName, title, channel, which = [] } = {}) => {
     const r = el('div', `tl-row ${className}${keys.length ? '' : ' unkeyed'}`);
     const nameCell = el('div', 'tl-name');
     const text = el('span', 'tl-label', label);
     if (title) nameCell.title = title;
     nameCell.append(text);
-    if (value) nameCell.append(el('span', 'tl-value', value));
+    if (value) {
+      const shown = el('span', 'tl-value');
+      followers.push(() => {
+        const now = value();
+        if (shown.textContent !== now) shown.textContent = now;
+      });
+      nameCell.append(shown);
+    }
     if (onName) {
       nameCell.classList.add('link');
       nameCell.addEventListener('click', onName);
@@ -664,8 +690,9 @@ export function renderTimeline() {
     const lane = el('div', 'tl-lane');
     for (const k of keys) {
       const picked = !!channel && !!chosen && chosen.clip === clip.id && chosen.channel.target === channel.target && chosen.channel.label === channel.label && sameTime(chosen.t, k.t);
-      const key = /** @type {HTMLButtonElement} */ (el('button', `tl-key ${easeClass(k.eases)}${sameTime(k.t, state.time) ? ' current' : ''}${picked ? ' chosen' : ''}`));
+      const key = /** @type {HTMLButtonElement} */ (el('button', `tl-key ${easeClass(k.eases)}${picked ? ' chosen' : ''}`));
       key.type = 'button';
+      followers.push(() => key.classList.toggle('current', sameTime(k.t, state.time)));
       key.style.left = `${x(k.t)}px`;
       key.title = channel
         ? `${short(k.t)} s (${[...new Set(k.eases)].join(', ')}). Click to pick it; drag to move it.`
@@ -700,7 +727,7 @@ export function renderTimeline() {
       rows.append(head);
       if (!open) continue;
       for (const channel of channels) {
-        const now = channel.props.map((p) => valueText(seen(channel.target, p), p)).join(', ');
+        const now = () => channel.props.map((p) => valueText(seen(channel.target, p), p)).join(', ');
         rows.append(row(channel.label, channelKeys(tracks, channel), { className: 'tl-channel', value: now, channel }));
       }
     }
@@ -715,7 +742,7 @@ export function renderTimeline() {
         row(`${target}.${p}`, channelKeys(tracks, channel), {
           className: 'tl-channel',
           channel,
-          value: valueText(seen(target, p), p),
+          value: () => valueText(seen(target, p), p),
           title: object && object.type !== 'param' ? `Pick ${objectId} to see all its channels` : undefined,
           onName: object && object.type !== 'param' ? () => select(objectId) : undefined,
         }),
@@ -740,7 +767,12 @@ export function renderTimeline() {
 
   // The playhead, over the lanes; a press on the ruler or a lane moves it, and a drag scrubs.
   const head = el('div', 'tl-playhead');
-  head.style.left = `${LABEL + x(Math.min(state.time, duration))}px`;
+  movePlayhead = () => {
+    head.style.left = `${LABEL + x(Math.min(state.time, duration))}px`;
+    time.textContent = `${state.time.toFixed(2)} s`;
+  };
+  movePlayhead();
+  for (const follow of followers) follow();
   rows.append(head);
   rows.addEventListener('pointerdown', (event) => {
     const lanes = /** @type {Element} */ (event.target).closest('.tl-lane');
@@ -754,8 +786,7 @@ export function renderTimeline() {
     /** @param {PointerEvent} e */
     const scrub = (e) => {
       atTime(timeAt(e));
-      head.style.left = `${LABEL + x(state.time)}px`;
-      time.textContent = `${state.time.toFixed(2)} s`;
+      movePlayhead();
       drawCanvas();
     };
     scrub(event);

@@ -24,6 +24,10 @@ const adders = /** @type {HTMLElement} */ (document.getElementById('script-add')
 let shownDoc = null;
 /** @type {string} what the boxes were last built from */
 let builtFrom = '';
+/** @type {import('../core/document.js').Doc | null} the document its contract was last read from */
+let readFrom = null;
+/** @type {{ acting: import('../core/perform.js').Acting, at: number } | null} the script and the letter shown */
+let told = null;
 /** @type {import('../core/contract.js').Contract} */
 let contract = {};
 /** @type {import('../core/perform.js').Acting | null} the script whose ignored marks are listed */
@@ -359,15 +363,21 @@ export function renderScriptView() {
   const now = liveScript();
   const speaking = !!now && !now.over;
   // The character may be edited while this shows, by an AI for one.
-  const next = contractOf(state.saved);
-  const key = JSON.stringify(next);
-  if (key !== builtFrom) {
-    builtFrom = key;
-    contract = next;
-    buildAdders();
+  if (readFrom !== state.saved) {
+    readFrom = state.saved;
+    const next = contractOf(state.saved);
+    const key = JSON.stringify(next);
+    if (key !== builtFrom) {
+      builtFrom = key;
+      contract = next;
+      buildAdders();
+    }
   }
-  play.textContent = speaking ? '■ Stop' : '▶ Act';
-  play.title = speaking ? 'Stop the script and its clips' : 'Act the script from how it starts (Ctrl+Enter)';
+  const does = speaking ? '■ Stop' : '▶ Act';
+  if (play.textContent !== does) {
+    play.textContent = does;
+    play.title = speaking ? 'Stop the script and its clips' : 'Act the script from how it starts (Ctrl+Enter)';
+  }
   const { state: saying, problem } = now?.line ?? {};
   const note = problem ? `No voice: ${problem}` : speaking && saying === 'preparing' ? 'Getting the voice ready…' : '';
   voiceNote.hidden = !note;
@@ -375,7 +385,10 @@ export function renderScriptView() {
   progress.hidden = !now;
   if (now) {
     const at = isOver(now.acting) ? now.acting.text.length : letterAt(now.acting);
-    progress.replaceChildren(el('span', 'said', now.acting.text.slice(0, at)), now.acting.text.slice(at));
+    if (told?.acting !== now.acting || told.at !== at) {
+      told = { acting: now.acting, at };
+      progress.replaceChildren(el('span', 'said', now.acting.text.slice(0, at)), now.acting.text.slice(at));
+    }
   }
   if (listed === (now?.acting ?? null)) return;
   listed = now?.acting ?? null;

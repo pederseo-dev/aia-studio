@@ -166,7 +166,7 @@ function row(object, depth) {
   const item = document.createElement('li');
   item.setAttribute('role', 'treeitem');
   const line = document.createElement('div');
-  line.className = `row${rowState(object.id)}${object.visible === false ? ' hidden-layer' : ''}${offVariant(object.id) ? ' off-variant' : ''}`;
+  line.className = 'row';
   line.dataset.id = object.id;
   line.dataset.type = object.type;
   line.draggable = true;
@@ -201,27 +201,24 @@ function row(object, depth) {
   name.textContent = object.id;
   name.addEventListener('dblclick', () => startRename(name));
 
-  const toggle = (/** @type {'visible' | 'locked'} */ prop, /** @type {boolean} */ on, /** @type {string} */ title) => {
+  // How it is, on or off, is said by showRow.
+  const toggle = (/** @type {'visible' | 'locked'} */ prop) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `toggle${on ? ' on' : ''}`;
-    button.title = title;
-    button.setAttribute('aria-pressed', String(on));
-    button.innerHTML = icon(prop === 'visible' ? (on ? 'eye' : 'eyeOff') : on ? 'lock' : 'openLock');
+    button.dataset.prop = prop;
     button.addEventListener('click', (event) => {
       event.stopPropagation();
-      run([{ op: 'set', target: object.id, props: { [prop]: !on } }]);
+      const now = state.document && findObject(state.document, object.id);
+      if (now) run([{ op: 'set', target: object.id, props: { [prop]: !isOn(now, prop) } }]);
     });
     return button;
   };
-  const visible = object.visible !== false;
-  const locked = object.locked === true;
 
   line.append(fold, kind, name);
-  if (object.type === 'switch') line.append(variantButton(object));
+  if (object.type === 'switch') line.append(variantButton(object.id));
   const cuts = shapeMark(object);
   if (cuts) line.append(cuts);
-  line.append(toggle('locked', locked, locked ? 'Unlock' : 'Lock on the canvas'), toggle('visible', visible, visible ? 'Hide' : 'Show'));
+  line.append(toggle('locked'), toggle('visible'));
   line.addEventListener('click', (event) => {
     // Bind Layer: a row binds its layer to the picked bone (or unbinds it), or picks it, as a click on its drawing does.
     // It waits a moment: the clicks of a double click (renaming) bind nothing.
@@ -269,11 +266,40 @@ function row(object, depth) {
   return item;
 }
 
-/** Whether a layer is a variant its switch does not show (dimmed in the list). @param {string} id */
-function offVariant(id) {
-  const doc = state.document;
-  const object = doc ? findObject(doc, id) : undefined;
-  return !!doc && !!object && isHiddenVariant(doc, object);
+/** Whether a layer shows, or is locked. @param {DocObject} object @param {'visible' | 'locked'} prop */
+const isOn = (object, prop) => (prop === 'visible' ? object.visible !== false : object.locked === true);
+
+/**
+ * How a row looks now: picked, hidden, locked, and what a switch shows. A clip that plays changes these, so they change
+ * in the row, which stays.
+ * @param {import('../core/document.js').Doc} doc @param {HTMLElement} line @param {string[]} holding the layers that hold what is selected
+ */
+function showRow(doc, line, holding) {
+  const object = findObject(doc, line.dataset.id ?? '');
+  if (!object) return;
+  const selected = state.selection.includes(object.id);
+  line.classList.toggle('selected', selected);
+  line.classList.toggle('holds-selection', !selected && holding.includes(object.id));
+  line.classList.toggle('hidden-layer', object.visible === false);
+  // A variant its switch does not show is dimmed.
+  line.classList.toggle('off-variant', isHiddenVariant(doc, object));
+  for (const button of /** @type {NodeListOf<HTMLElement>} */ (line.querySelectorAll('[data-prop]'))) {
+    const prop = /** @type {'visible' | 'locked'} */ (button.dataset.prop);
+    const on = isOn(object, prop);
+    if (button.getAttribute('aria-pressed') === String(on)) continue;
+    button.className = `toggle${on ? ' on' : ''}`;
+    button.title = prop === 'visible' ? (on ? 'Hide' : 'Show') : on ? 'Unlock' : 'Lock on the canvas';
+    button.setAttribute('aria-pressed', String(on));
+    button.innerHTML = icon(prop === 'visible' ? (on ? 'eye' : 'eyeOff') : on ? 'lock' : 'openLock');
+  }
+  const variant = /** @type {HTMLButtonElement | null} */ (line.querySelector('.variant'));
+  if (!variant) return;
+  const shown = variantOf(doc, object);
+  const label = /** @type {HTMLElement} */ (variant.firstElementChild);
+  if (label.textContent === (shown ?? '—')) return;
+  label.textContent = shown ?? '—';
+  variant.title = shown ? `Shows ${shown}: pick another of its layers` : 'Nothing inside it yet';
+  variant.disabled = !shown;
 }
 
 /** The mark of a mask's shape on its row, or null for any other layer. @param {DocObject} object */
@@ -288,19 +314,16 @@ function shapeMark(object) {
   return mark;
 }
 
-/** The ▾ of a switch layer's row: which of its layers it shows, and a menu to pick another. @param {DocObject} sw */
-function variantButton(sw) {
-  const doc = /** @type {import('../core/document.js').Doc} */ (state.document);
-  const shown = variantOf(doc, sw);
+/** The ▾ of a switch layer's row: which of its layers it shows (showRow), and a menu to pick another. @param {string} id */
+function variantButton(id) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'variant';
-  button.title = shown ? `Shows ${shown}: pick another of its layers` : 'Nothing inside it yet';
-  button.innerHTML = `<span>${shown ?? '—'}</span>${icon('chevron')}`;
-  button.disabled = !shown;
+  button.innerHTML = `<span></span>${icon('chevron')}`;
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    openVariantMenu(sw, button);
+    const sw = state.document && findObject(state.document, id);
+    if (sw) openVariantMenu(sw, button);
   });
   return button;
 }
@@ -360,28 +383,32 @@ function partLayers() {
     .flatMap((o) => (o && isPart(o.type) ? [/** @type {string} */ (o.parent)] : o?.type === 'bone' ? [boneLayerOf(doc, o)?.id ?? ''] : []));
 }
 
-/** @param {string} id */
-const rowState = (id) => (state.selection.includes(id) ? ' selected' : partLayers().includes(id) ? ' holds-selection' : '');
-
-/** What the list was last built from: when only the selection changes, the rows stay (so a double click works). */
+/** What the list was last built from: when only how its rows look changes, they stay (so a double click works, and a clip plays smoothly). */
 let builtFrom = '';
+/** How the rows looked last. */
+let looked = '';
+
+/** Each row as it looks now. @param {import('../core/document.js').Doc} doc */
+function showRows(doc) {
+  const holding = partLayers();
+  for (const line of tree.querySelectorAll('.row')) showRow(doc, /** @type {HTMLElement} */ (line), holding);
+}
 
 export function render() {
   const doc = state.document;
   const layerButtons = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('#layer-new, #layer-delete'));
   layerButtons[0].disabled = !doc;
   layerButtons[1].disabled = !state.selected;
-  const key = doc ? JSON.stringify([state.active, doc.objects, [...folded]]) : '';
-  if (key === builtFrom && tree.querySelector('.row')) {
-    for (const line of tree.querySelectorAll('.row')) {
-      const id = /** @type {HTMLElement} */ (line).dataset.id ?? '';
-      line.classList.toggle('selected', state.selection.includes(id));
-      line.classList.toggle('holds-selection', partLayers().includes(id));
-      line.classList.toggle('off-variant', offVariant(id));
-    }
+  const layers = doc ? doc.objects.filter(isLayer) : [];
+  const key = doc ? JSON.stringify([state.active, layers.map((o) => [o.id, o.type, o.parent]), [...folded]]) : '';
+  const look = JSON.stringify([state.selection, partLayers(), layers.map((o) => [o.visible, o.locked, o.active])]);
+  if (doc && key === builtFrom && tree.querySelector('.row')) {
+    if (look !== looked) showRows(doc);
+    looked = look;
     return;
   }
   builtFrom = key;
+  looked = look;
   if (!doc) return tree.replaceChildren();
   const top = childrenOf(doc, null).filter(isLayer).reverse(); // clips and params are not layers
   if (top.length === 0) {
@@ -389,6 +416,7 @@ export function render() {
     return;
   }
   tree.replaceChildren(...top.map((object) => row(object, 0)));
+  showRows(doc);
 }
 
 export function setupLayers() {

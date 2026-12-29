@@ -38,9 +38,21 @@ function save() {
   } catch {}
 }
 
-const screenSize = () => {
-  const box = area.getBoundingClientRect();
-  return { width: box.width, height: box.height };
+/** @type {{ width: number, height: number } | null} the canvas area's size, or null to measure it */
+let size = null;
+
+/** The canvas area's size. Kept between resizes: asking the page for it makes it lay out all that changed, each frame. */
+export const screenSize = () => {
+  if (!size) {
+    const { width, height } = area.getBoundingClientRect();
+    size = { width, height };
+  }
+  return size;
+};
+
+/** The canvas area has another size (the canvas hears it, and draws again). */
+export const sizeChanged = () => {
+  size = null;
 };
 
 /** Sets where the artboard sits for a drawing of this size (the canvas calls it on every render). @param {{ width: number, height: number }} drawing */

@@ -86,10 +86,21 @@ export const state = {
 
 /** @type {Set<() => void>} */
 const listeners = new Set();
+/** @type {Set<() => void>} */
+const frameListeners = new Set();
 
 /** @param {() => void} listener */
 export function onChange(listener) {
   listeners.add(listener);
+}
+
+/**
+ * Hears each frame of Live, where only what plays moves: the document, the selection and the tabs are the same, so only
+ * what shows the pose or the script draws again (everything else would take the time the frame has).
+ * @param {() => void} listener
+ */
+export function onFrame(listener) {
+  frameListeners.add(listener);
 }
 
 function changed() {
@@ -729,7 +740,7 @@ export function liveTick(dt) {
   // Between two blinks nothing changes: nothing to draw.
   if (speaking || gliding || before || shows() || playing !== liveLayer.playing.length) {
     state.document = workingDoc();
-    changed();
+    for (const listener of frameListeners) listener();
   }
   return isBusy(liveLayer) || (!!acting && !isOver(acting));
 }

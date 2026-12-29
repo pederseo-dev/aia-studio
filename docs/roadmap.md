@@ -411,6 +411,46 @@ blend live, so no stored angle can keep a foot still.
   of poses out of date and nothing says so; the note about `--near` shows when `--near` was not used; an animated drawing order
   (an arm that goes from behind to the front); `--out` inside `aia run`.
 
+## Smooth in the app, and mouths that can be read (decision 26, 2026-12-29)
+
+Rita's gestures looked coarse in the app and fine in a video. The clips were the same; the app lost frames.
+
+**What took the time** (Rita, in a window of 1440 × 900 on a laptop at 60 Hz): drawing her takes 1.5 ms. The rest was the
+panels, built again on every frame: Layers in Live, the whole timeline while a clip plays, and a page layout each time the
+canvas asked its own size. Now a frame moves only what moves: `onFrame` (`state.js`) in Live, `moveTimeline` in the
+timeline, whose values are written 10 times a second (painting them on every frame alone took longer than a frame).
+
+| | Before | After |
+|---|---|---|
+| Live with the script | 45 fps, 24 % of frames lost | 60 fps, under 1 % |
+| A clip in the timeline | 25 fps, 59 % lost | 59 fps, 1 % |
+| The component | already smooth | the same |
+
+On a slow page the voice went on and the script did not: a frame moved it 0.1 s at most. While a voice is heard a frame now
+moves it all the time that passed (`stepOf`).
+
+**The mouths** (`src/core/mouthTrack.js`): they were chosen letter by letter, and a letter may sound for 25 ms. Now they are
+planned for the whole piece that is heard, in seconds and not in frames, the same in the editor, `render --say` and the
+component:
+- Each shows for 0.07 s at least (two frames at 30 a second; only the very last may be shorter). One that needs more begins before its sound, not after; with
+  no time for all, the lips that shut (m, b, p) stay first, then the vowels.
+- Between two shut lips the mouth has time to open. In very fast talk some shut lips are left out, or it would not open.
+- A silence of 0.1 s or more in the sound shuts it, also inside a last vowel that the voice makes long.
+
+| At 30 fps | Rita's script, Elena | Another text, Pablo | Another, Mateo, faster |
+|---|---|---|---|
+| Mouths of one frame | 18 → 0 | 30 → 0 | 15 → 0 |
+| Frames with the lips shut (m, b, p) | 4 → 9 | 42 → 56 | 5 → 10 |
+| Seconds open in silences | 1.12 → 0.38 | 0.65 → 0.16 | 0.55 → 0.13 |
+
+Not judged by ear yet. The babble says a syllable at a time and only gives its vowel's moment, so its lips do not shut
+at an m, b or p, as before. **Asked for by Rita's trial, not built:**
+- A Puppet video with its voice (`aia export --say`); `render --say` with the times of the character's own voice.
+- Moving all of a clip's keys from a moment on (`aia clip … --insert 0.1 --at 0.95`), to make a look longer.
+- Where a part goes and how fast, frame by frame (`aia bounds … --times`, or a trail in `render`).
+- Moments where a hold clip may leave inside its loop: now it ends the turn it is in, up to 2.4 s with a long one.
+- A shorter answer of `aia reach` (it repeats all the clip's keys), and switches and groups without `aia ops`.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -535,6 +575,8 @@ Each links to its full text in rebuild.md.
 24. [Several commands in one call, and drawing by points](#several-commands-in-one-call-and-drawing-by-points-decision-24-2026-12-29).
 25. [Target and Reach](#bones-that-reach-target-and-reach-decision-25-2026-12-29): two bones that follow another one, solved
     live; and taking a joint to a place with plain keys.
+26. [Smooth in the app, and mouths that can be read](#smooth-in-the-app-and-mouths-that-can-be-read-decision-26-2026-12-29):
+    a frame moves only what moves, and the mouths are planned over what is heard.
 
 ## How we work
 

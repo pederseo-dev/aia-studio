@@ -12,8 +12,8 @@ import { lipsyncOf, lipsyncProps, mouthLine } from '../core/lipsync.js';
 import { icon } from './icons.js';
 import { renderVoicePanel, setupVoicePanel } from './voicePanel.js';
 import { renderScriptView, setupScriptView } from './scriptView.js';
-import { FRAME_MAX } from '../core/live.js';
-import { cancelScrub, liveClick, livePlaying, liveStopAll, liveTick, liveWaiting, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
+import { stepOf } from '../core/live.js';
+import { cancelScrub, liveClick, livePlaying, liveScript, liveStopAll, liveTick, liveWaiting, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
 /**
@@ -115,22 +115,32 @@ export function renderPuppetPanels(force = false) {
     tab.classList.toggle('active', on);
     tab.setAttribute('aria-selected', String(on));
   }
+  showValues(doc);
+}
+
+/** A frame of Live: the bars, the values and the script move; the lists are the same. */
+export function movePuppetPanels() {
+  if (state.document) showValues(state.document);
+  renderScriptView();
+}
+
+/** What moves in the panels, without rebuilding them, so a slider being dragged stays under the pointer. @param {Doc} doc */
+function showValues(doc) {
   showLive();
-  // The values move without rebuilding, so a slider being dragged stays under the pointer.
   for (const row of paramList.querySelectorAll('[data-param]')) {
     const id = /** @type {HTMLElement} */ (row).dataset.param ?? '';
     const param = findObject(doc, id);
     if (!param) continue;
     const value = shownParam(param);
     const control = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (row.querySelector('.param-control'));
-    if (control && document.activeElement !== control) control.value = String(value);
+    if (control && document.activeElement !== control && control.value !== String(value)) control.value = String(value);
     const dot = /** @type {HTMLElement | null} */ (row.querySelector('.pad-dot'));
     if (dot && value !== null && typeof value === 'object') {
       dot.style.left = `${((value.x + 1) / 2) * 100}%`;
       dot.style.top = `${((1 - value.y) / 2) * 100}%`;
     }
     const shown = row.querySelector('.param-value');
-    if (shown) shown.textContent = valueText(value);
+    if (shown && shown.textContent !== valueText(value)) shown.textContent = valueText(value);
     row.classList.toggle('moved', paramsMode() === 'blend' ? id in state.params : state.scrub?.id === id);
     const add = /** @type {HTMLSelectElement | null} */ (row.querySelector('.param-connect'));
     if (add && !add.disabled) add.title = `Put a pose at ${atText(stopAt(param, value))} (where the ${param.kind === 'pad' ? 'point is nearest' : hasOptions(param) ? 'option is' : 'slider is'} now)`;
@@ -233,7 +243,7 @@ function runLive() {
   let last = null;
   /** @param {number} now */
   const tick = (now) => {
-    const dt = last === null ? 0 : Math.min(FRAME_MAX, (now - last) / 1000);
+    const dt = last === null ? 0 : stepOf((now - last) / 1000, !!liveScript()?.acting.heard);
     last = now;
     liveFrame = liveTick(dt) ? requestAnimationFrame(tick) : null;
   };

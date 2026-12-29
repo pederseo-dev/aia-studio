@@ -777,7 +777,8 @@ function paint(overlay, doc) {
     overlay.append(boneShape(joint, tip, kind, boneColor(doc, bone.id)));
   }
   // Each Target: a dotted line from the bone to it, and a ring on its joint, by which it is dragged while posing.
-  for (const { bone, target } of targetsOf(doc)) {
+  // The saved ones: no drag nor clip changes them, and they are found once, not each frame.
+  for (const { bone, target } of targetsOf(state.saved ?? doc)) {
     const [from, to] = [byId.get(bone), byId.get(target)];
     if (!from || !to) continue;
     overlay.append(
