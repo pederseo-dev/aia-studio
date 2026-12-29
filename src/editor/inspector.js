@@ -16,8 +16,7 @@
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
 import { VOICE_PROPS } from '../core/voice.js';
-import { boneLayerOf, bonesOf, reparentManyOps, targetOps, targetTurning } from '../core/skeleton.js';
-import { targetNotes } from '../core/targetNotes.js';
+import { boneLayerOf, bonesOf, reparentManyOps, targetTurning } from '../core/skeleton.js';
 import { showPreview } from './canvas.js';
 import { colorSwatch } from './colorSwatch.js';
 import { flipPoints } from './pointEdit.js';
@@ -27,6 +26,7 @@ import { drawStyle, isDrawTool, isLocked, notify, run, select, setDrawStyle, sta
 import { elementOf, shapesOf } from '../core/shapes.js';
 import { isPart, schema } from './schema.js';
 import { icon } from './icons.js';
+import { boneKey, boneList, changedWhere, changeRig, targetControls, targetHelp } from './targetControl.js';
 import { exportSection } from './exportSection.js';
 
 /**
@@ -332,60 +332,17 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
  * @param {Doc} doc @param {DocObject} bone @returns {HTMLElement[]}
  */
 function boneRows(doc, bone) {
-  const layer = boneLayerOf(doc, bone);
-  const spec = /** @type {import('../core/schema.js').ResolvedType} */ (schema.get('bone'));
-  if (!layer) return [];
-  const fixed = state.mode !== 'design' || isLocked(bone.id);
-  const others = bonesOf(doc, layer).filter((b) => b.id !== bone.id);
-  /** @param {string} none @param {string} value @param {(id: string) => void} onChange */
-  const list = (none, value, onChange) => {
-    const pick = document.createElement('select');
-    pick.append(new Option(none, ''), ...others.map((b) => new Option(b.id, b.id)));
-    pick.value = value;
-    pick.disabled = fixed;
-    pick.addEventListener('change', () => onChange(pick.value));
-    return pick;
+  if (!boneLayerOf(doc, bone)) return [];
+  const forget = () => {
+    builtFrom = '';
   };
-  /** Runs what a change needs, or says why it cannot be and shows what there was. @param {() => { ops: import('../core/operations.js').Operation[], note: string, freed?: string | null }} make */
-  const change = (make) => {
-    try {
-      const { ops, note, freed = null } = make();
-      if (!ops.length) return;
-      run(ops, { select: bone.id, note }).then(() => {
-        if (state.notice) {
-          // Refused: the list goes back to what there is.
-          builtFrom = '';
-          renderInspector();
-          return;
-        }
-        const notes = state.document ? targetNotes(state.document, bone.id, freed) : [];
-        if (notes.length) notify(notes.join(' '));
-      });
-    } catch (e) {
-      builtFrom = '';
-      notify(e.message);
-    }
-  };
-  const target = typeof bone.target === 'string' ? bone.target : '';
-  const why = state.mode === 'design' ? '' : ' (changed in Design)';
+  const parent = boneList(doc, bone, 'None (root bone)', bone.parent, (id) =>
+    changeRig(bone, () => ({ ops: reparentManyOps(doc, [bone.id], id), note: id ? `Parent ${bone.id} to ${id}` : `Clear the parent of ${bone.id}` }), forget),
+  );
   const rows = [
-    row('Parent', `The bone it hangs from. Changing it does not move the bone.${why}`, list('None (root bone)', others.some((b) => b.id === bone.parent) ? String(bone.parent) : '', (id) => change(() => ({ ops: reparentManyOps(doc, [bone.id], id || null), note: id ? `Parent ${bone.id} to ${id}` : `Clear the parent of ${bone.id}` })))),
+    row('Parent', `The bone it hangs from. Changing it does not move the bone.${changedWhere()}`, parent),
+    row('Target', targetHelp(), ...targetControls(doc, bone, forget)),
   ];
-  /** @type {HTMLElement[]} */
-  const controls = [list('None', target, (id) => change(() => ({ ...targetOps(doc, bone.id, id || null), note: id ? `Target of ${bone.id}: ${id}` : `No Target for ${bone.id}` })))];
-  if (target) {
-    const flip = document.createElement('label');
-    flip.className = 'bar-check';
-    flip.title = spec.properties.flip.help;
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = bone.flip === true;
-    box.disabled = fixed;
-    box.addEventListener('change', () => change(() => ({ ops: [{ op: 'set', target: bone.id, props: { flip: box.checked } }], note: `Flip ${bone.id}` })));
-    flip.append(box, 'Flip');
-    controls.push(flip);
-  }
-  rows.push(row('Target', `${spec.properties.target.help}${why}`, ...controls));
   const held = state.mode === 'design' ? undefined : targetTurning(doc, bone.id);
   if (held) {
     const p = document.createElement('p');
@@ -638,8 +595,8 @@ export function renderInspector() {
   const single = objects.length === 1 && objects[0].type === 'path' && !state.editing ? objects[0] : null;
   const element = single ? elementOf(doc, single) : null;
   const related = element ? [element, ...shapesOf(doc, element).flatMap((sh) => [sh.fill, sh.stroke])] : [];
-  // A bone's lists name the bones of its layer, and what turns it.
-  const bones = objects.length === 1 && objects[0].type === 'bone' ? doc.objects.filter((o) => o.type === 'bone').map((o) => [o.id, o.target]) : [];
+  // A bone's lists name the bones of its layer, and what turns it; and its layer may be locked.
+  const bones = objects.length === 1 && objects[0].type === 'bone' ? boneKey(doc, objects[0]) : '';
   const key = JSON.stringify([state.active, state.mode, targets, bones, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
   if (key === builtFrom) return;
   builtFrom = key;

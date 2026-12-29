@@ -395,6 +395,8 @@ blend live, so no stored angle can keep a foot still.
   circles, a bone in two Targets and a bone with no parent are refused.
 - **Reach** only computes: it takes a joint to a place and saves plain rotations of the two bones above. In the editor, a
   checkbox of Manipulate Bones; by command, `aia reach puppet eat --at 0.5 wrist_r=420,310`, on the artboard.
+- **In the editor**, Target and Flip are in the Inspector and, with Manipulate Bones and one bone picked, beside its name in the
+  options bar: one control (`src/editor/targetControl.js`) in both.
 - **In Design** the setup is what it is: moving a foot there leaves a gap from its leg, which is said; with Reach on, the leg is
   turned and saved with it.
 - **By command**: `aia bone … --target foot_l | none`, `--flip`, `--no-flip`. Answers say whether it got there or how much it

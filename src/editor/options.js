@@ -24,6 +24,7 @@ import { canCreate, createPicked, pickedCount } from './shapeTool.js';
 import { colorSwatch } from './colorSwatch.js';
 import { isPart } from './schema.js';
 import { boneOptions } from './boneTools.js';
+import { boneKey, targetControls, targetHelp } from './targetControl.js';
 
 const KINDS = /** @type {Record<string, string>} */ ({
   vector: 'Vector layer',
@@ -52,10 +53,37 @@ actions.className = 'actions';
 // With a drawing tool: the auto fill and auto stroke new shapes get, as in Moho's tool options.
 const style = document.createElement('div');
 style.className = 'draw-style';
-bar.append(style, kind, label, actions);
+// With Manipulate Bones and one bone: its Target, as in the Inspector.
+const target = document.createElement('div');
+target.className = 'target-field';
+bar.append(style, kind, label, target, actions);
 
 /** @type {string} what the style controls were last built from */
 let styleFrom = '';
+
+/** @type {string} what the Target controls were last built from: they stay while nothing about them changes, so an open list is not closed */
+let targetFrom = '';
+
+/** The Target of the picked bone, with Manipulate Bones. @param {import('../core/document.js').DocObject[]} selection */
+function renderTarget(selection) {
+  const doc = state.document;
+  const bone = state.tool === 'manipulate' && selection.length === 1 && selection[0].type === 'bone' ? selection[0] : null;
+  target.hidden = !bone;
+  const key = doc && bone ? boneKey(doc, bone) : '';
+  if (key === targetFrom) return;
+  targetFrom = key;
+  target.replaceChildren();
+  if (!doc || !bone) return;
+  const name = document.createElement('span');
+  name.textContent = 'Target';
+  target.title = targetHelp();
+  target.append(
+    name,
+    ...targetControls(doc, bone, () => {
+      targetFrom = '';
+    }),
+  );
+}
 
 /** The Create Shape tool's bar: the style of the shapes it creates, and Create shape for the picked points. */
 function renderShapeStyle() {
@@ -199,7 +227,9 @@ export function renderOptions() {
   const doc = state.document;
   const selection = doc ? state.selection.map((id) => findObject(doc, id)).filter((o) => !!o) : [];
   actions.replaceChildren();
+  renderTarget(selection);
   const bones = boneOptions();
+  bar.classList.toggle('bone-options', !!bones);
   if (bones) {
     if (bones.hint) {
       const note = document.createElement('span');

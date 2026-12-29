@@ -344,6 +344,29 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 .options .action { flex: none; }
 .bar-check { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; padding: 0 6px; }
 .bar-check input { margin: 0; }
+.options .target-field { display: flex; align-items: center; gap: 6px; flex: none; }
+.options .target-field[hidden] { display: none; }
+.options .target-field select { width: 104px; height: 22px; }
+/* The bone tools have more than a narrow window holds: the hint goes first, then the words of the buttons (their icon and
+   tooltip stay) and those beside the name, and the fields shrink. */
+#options { container: options / inline-size; }
+@container options (max-width: 800px) {
+  .bone-options .bar-hint { display: none; }
+}
+@container options (max-width: 700px) {
+  .bone-options .action span, .bone-options .kind { display: none; }
+  .bone-options .action { padding: 0 5px; }
+}
+@container options (max-width: 500px) {
+  #options.bone-options .draw-style { display: none; }
+  .bone-options .target-field, .bone-options .name-field { margin-right: -6px; }
+  .bone-options .name-field { font-size: 0; gap: 0; }
+  .bone-options .name-field input { width: 72px; font-size: 12px; }
+  .bone-options .target-field { gap: 4px; }
+  .bone-options .target-field select { width: 68px; }
+  .bone-options .bar-check { padding: 0 2px; gap: 3px; }
+  .bone-options .actions { gap: 2px; }
+}
 .options .action { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; height: 24px; padding: 0 8px 0 5px; }
 .options .action .ico { width: 15px; height: 15px; }
 .options .count { color: var(--faint); margin-right: 4px; white-space: nowrap; }
