@@ -83,7 +83,7 @@ test('undo of a long step gives back the document exactly', async () => {
 });
 
 test('if a line fails nothing changes, and the error says which and why', async () => {
-  assert.match(await no('rect face head skull --box 1,1,50,50\n\nstyle face nope --fill #ffffff'), /^Nothing was changed\. Line 3 \(style face nope.*no part "nope"/);
+  assert.match(await no('rect face head skull --box 1,1,50,50\n\nstyle face nope --fill #ffffff'), /^Nothing was changed\.\nLine 3 \(style face nope.*no part "nope"/);
   // What is badly written is said all at once, before running anything.
   const wrong = await no('rect face head skull --boxx 1\nflip face\nundo face\nrect other a b --box 1,1,2,2');
   assert.match(wrong, /Line 1 .*--boxx/);
@@ -110,6 +110,17 @@ test('undo of a step that made and renamed a part leaves in place what the perso
   await ok('undo face');
   const after = /** @type {any} */ ((await store.get('face', 'user')).document.objects.find((o) => o.id === 'z'));
   assert.deepEqual({ x: after.vertices[0].x, y: after.vertices[0].y, ref: after.vertices[0].ref }, { x: 1, y: 1, ref: undefined });
+});
+
+test('every wrong line is said, apart the ones that may fail only because of another', async () => {
+  await ok('rect face head skull --box 1,1,50,50');
+  const text = await no('path face head tuft --points "1,1 2"\nstyle face tuft --fill #ffffff\nstyle face skull --fill #00ff00\nstyle face nope --fill #ffffff\nrender face');
+  assert.match(text, /2 lines are wrong/);
+  assert.match(text, /Line 1 [\s\S]*not a point.*\nLine 4 .*no part "nope"/);
+  assert.match(text, /maybe only because of the above:\nLine 2 .*no part "tuft"$/);
+  // Named by the failed one itself, or changed by it; and not hidden when the only thing in common is a place.
+  assert.match(await no('copy face skull --move x,1\nstyle face skull_2 --fill none'), /because of the above:\nLine 2/);
+  assert.match(await no('move face nope.0 --to 100,100\nmove face nada.0 --to 100,20'), /2 lines are wrong/);
 });
 
 test('what cannot be undone, gives files or is on another document is refused inside', async () => {

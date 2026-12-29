@@ -2,17 +2,18 @@
 // that work on the store (a context made once per interpreter).
 
 import { findObject } from '../../src/core/document.js';
-import { around, bounds, IDENTITY, multiply, rotate, roundVertex, scale, shapePoint, transformPart, translate, verticesOf } from '../../src/core/geometry.js';
-import { holdsLayers, worldOf } from '../../src/core/transform.js';
+import { apply, applyVector, around, IDENTITY, multiply, originOf, rotate, round2, roundVertex, scale, shapePoint, transformPart, translate, verticesOf } from '../../src/core/geometry.js';
+import { holdsLayers, invert, isLayer, layerThrough, transformOf, transformProps, worldOf } from '../../src/core/transform.js';
 import { partsToMove } from '../../src/core/shapes.js';
 import { pointsNamed, resolveDoc } from '../../src/core/points.js';
 import { shapeOf } from '../../src/core/masks.js';
-import { measure } from '../../src/core/measure.js';
+import { measure, unionBox } from '../../src/core/measure.js';
 import { variantOf } from '../../src/core/switches.js';
 import { takenBy } from '../../src/core/operations.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
+ * @typedef {import('../../src/core/geometry.js').Matrix} Matrix
  * @typedef {{ ok: boolean, text: string, notes?: string[], image?: Buffer, name?: string, file?: { name: string, data: string | Buffer }, files?: { name: string, data: string | Uint8Array }[] }} Result
  *   notes: what in the answer needs a look (something lost, not shown…): with many commands in one call, only this is said
  *   files: several files that go together, under these names (one names another)
@@ -294,29 +295,76 @@ export function createContext({ store, schema }) {
   };
 
   /**
-   * Several parts of one layer moved, turned and scaled together around one point.
-   * @param {Args} args @param {string} id @param {any} doc @param {string[]} names
+   * From the artboard's coordinates to the ones an object's vertices are in (a part's: its layer's; a layer's own).
+   * Every place a command takes is on the artboard, as every place it says.
+   * @param {any} doc @param {string | null} at the object, or null for the root @returns {Matrix}
    */
-  const transformParts = async (args, id, doc, names) => {
-    const named = names.map((n) => {
-      const part = findObject(doc, n);
-      if (!part || part.type !== 'path') throw new AiaError(`"${n}" is not a part: layers turn one at a time, around their origin`);
-      return part;
-    });
-    // A fill moves the lines it follows.
-    const parts = partsToMove(doc, named);
-    if (new Set(parts.map((p) => p.parent)).size > 1) throw new AiaError('the parts are in different layers: transform them layer by layer');
-    const box = bounds(named);
-    const pivot = pair(args, 'around') ?? (box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: 0, y: 0 });
+  const inside = (doc, at) => {
+    const m = worldOf(doc, at);
+    if (Math.abs(m[0] * m[3] - m[1] * m[2]) < 1e-9) {
+      const object = findObject(doc, at);
+      throw new AiaError(`${object?.type === 'path' ? object.parent : at} is scaled to nothing, or a layer it is in is: give it a size first (aia ops, scaleX and scaleY)`);
+    }
+    return m.every((v, i) => v === IDENTITY[i]) ? IDENTITY : invert(m);
+  };
+
+  /** --move, --rotate and --scale. @param {Args} args */
+  const motion = (args) => {
     const move = pair(args, 'move') ?? { x: 0, y: 0 };
     const degrees = args.flags.rotate === undefined ? 0 : Number(args.flags.rotate);
+    if (!Number.isFinite(degrees)) throw new AiaError('--rotate must be a number of degrees');
     const scaleText = args.flags.scale;
     const [sx, sy = sx] = typeof scaleText === 'string' ? scaleText.split(',').map(Number) : [1, 1];
-    if (!Number.isFinite(degrees) || !Number.isFinite(sx) || !Number.isFinite(sy) || !sx || !sy) throw new AiaError('--rotate is degrees and --scale a number (or sx,sy), not 0');
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !sx || !sy) throw new AiaError('--scale must be a number (or sx,sy), not 0');
+    return { move, degrees, sx, sy, turns: degrees !== 0 || sx !== 1 || sy !== 1 };
+  };
+
+  /**
+   * Layers and parts, of any layers, moved, turned and scaled together as one piece on the artboard.
+   * @param {Args} args @param {string} id @param {any} doc @param {string[]} names
+   */
+  const transformTogether = async (args, id, doc, names) => {
+    const { move, degrees, sx, sy, turns } = motion(args);
+    if (!turns && !move.x && !move.y) throw new AiaError('Say what to do: --move dx,dy, --rotate deg or --scale s');
+    if (!turns && args.flags.around !== undefined) throw new AiaError('--around is the point to turn or scale around: it goes with --rotate or --scale');
+    const objects = [...new Set(names)].map((n) => {
+      const object = findObject(doc, n);
+      if (!object) throw new AiaError(`${id} has no object "${n}"`);
+      if (object.type !== 'path' && !isLayer(object)) throw new AiaError(`${n} is a ${object.type}: only layers and parts transform${object.type === 'bone' ? ' (aia bone moves bones)' : ''}`);
+      return object;
+    });
+    // What is inside a layer also named goes with it, once.
+    const chosen = new Set(objects.map((o) => o.id));
+    /** @param {any} o @returns {boolean} */
+    const carried = (o) => !!o.parent && (chosen.has(o.parent) || carried(findObject(doc, o.parent)));
+    const alone = objects.filter((o) => !carried(o));
+    const box = unionBox(measure(doc, alone.map((o) => o.id)).map((m) => m.box));
+    const origin = alone.length === 1 && alone[0].type === 'path' ? originOf(alone[0]) : null;
+    const center = origin ? apply(worldOf(doc, alone[0].id), origin) : box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: 0, y: 0 };
+    const pivot = pair(args, 'around') ?? center;
     const m = multiply(translate(move.x, move.y), around(pivot, multiply(rotate(degrees), scale(sx, sy))));
-    const ops = parts.map((part) => ({ op: 'set', target: part.id, props: transformPart(part, m) }));
+    // A fill moves the lines it follows; the ones in a layer that already goes along stay in their place in it.
+    const parts = partsToMove(doc, alone.filter((o) => o.type === 'path')).filter((part) => !carried(part));
+    /** @type {import('../../src/core/operations.js').Operation[]} */
+    const ops = parts.map((part) => ({ op: 'set', target: part.id, props: transformPart(part, multiply(inside(doc, part.id), multiply(m, worldOf(doc, part.id)))) }));
+    for (const layer of alone) {
+      if (layer.type === 'path') continue;
+      let next;
+      if (turns) {
+        inside(doc, layer.parent);
+        const { transform, whole } = layerThrough(doc, layer, m);
+        if (!whole && sx === sy) throw new AiaError(`${layer.id} is in a group scaled unevenly, so turning it with others would skew it, and a layer has no skew: turn it alone, or the whole group`);
+        if (!whole) throw new AiaError(`${layer.id} is turned, so scaling it unevenly with others would skew it, and a layer has no skew: scale it alone, or with one number for both sides`);
+        next = transform;
+      } else {
+        const t = transformOf(layer);
+        const by = applyVector(inside(doc, layer.parent), move);
+        next = { ...t, x: round2(t.x + by.x), y: round2(t.y + by.y) };
+      }
+      ops.push({ op: 'set', target: layer.id, props: transformProps(doc, layer, next) });
+    }
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${names.join(', ')}` });
-    return ok(`Transformed ${names.join(', ')} around ${round(pivot.x)}, ${round(pivot.y)}.\n${placedText(after, names)}`);
+    return ok(`Transformed ${names.join(', ')}${turns ? ` around ${round(pivot.x)}, ${round(pivot.y)}` : ''}.\n${placedText(after, names)}`);
   };
 
   /** @param {number} n */
@@ -388,10 +436,10 @@ export function createContext({ store, schema }) {
    * Draws a shape's vertices as a new part of a vector layer (made if there is none: on top of the root, or with --in
    * of a group, a switch or a mask).
    * @param {Args} args @param {string} id @param {import('../../src/core/geometry.js').Vertex[]} vertices @param {string} kind
-   * @param {{ props?: Record<string, unknown>, flag?: string, taken?: string }} [options] props: the part's, besides its
-   *   vertices and style; flag: where its places were given; taken: what else to do when the id is a part of that layer
+   * @param {{ props?: Record<string, unknown>, taken?: string }} [options] props: the part's, besides its
+   *   vertices and style; taken: what else to do when the id is a part of that layer
    */
-  const drawShape = async (args, id, vertices, kind, { props = {}, flag = '--box', taken: orElse = '' } = {}) => {
+  const drawShape = async (args, id, vertices, kind, { props = {}, taken: orElse = '' } = {}) => {
     const layer = need(args, 1, 'the vector layer');
     const partId = need(args, 2, 'the new part’s id');
     const doc = (await store.get(id, ORIGIN)).document;
@@ -411,23 +459,21 @@ export function createContext({ store, schema }) {
     const taken = findObject(doc, partId);
     if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name${taken.type === 'path' && taken.parent === layer ? orElse : ''}`);
     const names = namesFor(args, vertices.length);
-    const shaped = vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));
+    const placed = transformPart({ id: partId, type: 'path', parent: layer, ...props, vertices }, inside(doc, holder ? layer : typeof into === 'string' ? into : null));
+    const shaped = placed.vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));
     /** @type {import('../../src/core/operations.js').Operation[]} */
     const ops = [
       ...(holder ? [] : [{ op: 'create', type: 'vector', id: layer, ...(typeof into === 'string' ? { parent: into } : {}) }]),
-      { op: 'create', type: 'path', id: partId, parent: layer, props: { vertices: shaped, ...props, ...styleFlags(args) } },
+      { op: 'create', type: 'path', id: partId, parent: layer, props: { ...props, vertices: shaped, ...('holes' in placed ? { holes: placed.holes } : {}), ...styleFlags(args) } },
     ];
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Draw ${kind} ${partId}` });
     const named = names.filter(Boolean).length ? `, named ${names.filter(Boolean).map((n) => `${partId}.${n}`).join(', ')}` : '';
-    // In a moved, turned or scaled layer, what was given is in the layer's own coordinates, so the artboard box differs.
-    const moved = worldOf(after, partId).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9);
-    const note = moved ? `\n${layer} is transformed: ${flag} is in its own coordinates, so on the artboard the ${kind} is elsewhere.` : '';
     // A new layer in a switch is one more of its layers: say which one it shows.
     const sw = typeof into === 'string' && !holder ? findObject(after, into) : undefined;
     const shows = sw?.type === 'switch' ? variantOf(after, sw) : null;
     const variant = sw?.type === 'switch' && shows !== layer ? `\n${into} shows ${shows}, not ${layer}: aia switch ${id} ${into} ${layer} to show it.` : '';
     const masked = holder ? '' : maskText(after, typeof into === 'string' ? into : null, layer);
-    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}${masked}`, [note, variant, masked]);
+    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${variant}${masked}`, [variant, masked]);
   };
 
   /** curve / corner: reshapes points as point editing does. @param {Args} args @param {boolean} corner */
@@ -459,5 +505,5 @@ export function createContext({ store, schema }) {
   };
 
 
-  return { store, schema, ORIGIN, need, number, resolved, points, onePoint, welding, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, shapeCommand, pair };
+  return { store, schema, ORIGIN, need, number, resolved, points, onePoint, welding, inside, motion, transformTogether, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, shapeCommand, pair };
 }

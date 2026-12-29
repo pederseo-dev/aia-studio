@@ -70,7 +70,7 @@ export function createAia({ store, schema }) {
         details:
           'Over MCP, write the lines straight in the command. From a terminal, aia run <file>, or aia run - reads them from\n' +
           'stdin. They are the same commands as always (the leading "aia" may be left out), all on one document, each one\n' +
-          'seeing what the ones before did. If one fails nothing changes, and the answer says which line and why.\n' +
+          'seeing what the ones before did. If one fails nothing changes, and the answer says the wrong lines and why.\n' +
           'It can end in render: its image comes back in the same answer (from a terminal, --out says where to).\n' +
           'The answer is short: what is new and changed, where the layers are, and what needs a look; bounds, show and the\n' +
           'other questions answer in their place. new, delete, import, image, export, undo and redo go alone.\n' +

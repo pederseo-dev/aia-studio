@@ -6,12 +6,12 @@ import { findObject, subtree } from '../../src/core/document.js';
 import { createName } from '../../src/core/component.js';
 import { undescribedIn } from '../../src/core/contract.js';
 import { toSvg } from '../../src/core/draw.js';
-import { apply as applyMatrix, verticesOf } from '../../src/core/geometry.js';
+import { apply as applyMatrix, IDENTITY, verticesOf } from '../../src/core/geometry.js';
 import { measure, outOf, unionBox } from '../../src/core/measure.js';
 import { contractOf } from '../../src/core/contract.js';
 import { voiceOf } from '../../src/core/voice.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
-import { isTransformed, worldOf } from '../../src/core/transform.js';
+import { worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
 import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
@@ -315,8 +315,9 @@ export function outputCommands(ctx) {
         'Each box is x,y,width,height on the artboard, as --box takes it, around what is drawn (curves where they go,\n' +
         'not where their handles reach; strokes not counted), through every layer transform. Without ids it lists\n' +
         'every layer and part, inside each other; a part of a shape says which (fill or stroke). Hidden ones are\n' +
-        'measured where they would be, and marked. In a moved, turned or scaled layer, the commands that take a\n' +
-        'place (move --to, add-point --at, --move) use the layer’s own coordinates, not these: such a layer says so.\n' +
+        'measured where they would be, and marked. The commands that take a place take\n' +
+        'these. Only the vertices that aia ops and aia show give are in the layer’s own coordinates: a layer where they\n' +
+        'differ says so.\n' +
         'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them;\n' +
         '--clip, --at, --live, --say and --param measure a moment of the animation, as render draws it.\n' +
         'Example: aia bounds face head eye_l eye_r',
@@ -342,7 +343,7 @@ export function outputCommands(ctx) {
           if (object.type === 'bone') return `${indent}${boneText(document, object)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})`;
           const kind = object.type === 'path' ? kindOf(object) : object.type === 'skeleton' ? 'bone' : object.type;
           const what =
-            kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${isTransformed(object) ? ', transformed: its parts’ vertices are in its own coordinates' : ''})`;
+            kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${worldOf(stored, m.id).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9) ? ', transformed, or in one that is: the vertices in show and ops are in its own coordinates' : ''})`;
           return `${indent}${boxLine(m)}${what}`;
         });
         const artboard = `${document.meta.width ?? 800} × ${document.meta.height ?? 600}`;

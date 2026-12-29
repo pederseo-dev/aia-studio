@@ -38,10 +38,11 @@ function inOrder(old, next, closed) {
  * place of one, in order; else each goes to the nearest new point, if there is one near. Names given come first.
  * @param {Doc} doc resolved (shared vertices with their x, y) @param {DocObject} part
  * @param {{ vertices: Vertex[], closed: boolean }} outline @param {string[]} names for the new points, in order
+ * @param {(a: Vertex, b: Vertex) => number} [far] how far two places are, for `moved` (on the artboard)
  * @returns {{ vertices: Vertex[], kept: Kept[], welds: Kept[], lost: string[], unwelded: string[], unbound: number[] }}
  *   lost: the names gone; unwelded: the shared points it shares no more; unbound: the points left without a bone where others have one
  */
-export function redrawn(doc, part, outline, names) {
+export function redrawn(doc, part, outline, names, far = apart) {
   const old = verticesOf(part);
   const next = outline.vertices;
   /** The old vertex each new one takes the place of. @type {(number | undefined)[]} */
@@ -84,10 +85,10 @@ export function redrawn(doc, part, outline, names) {
     const handles = { ...(v.in ? { in: v.in } : {}), ...(v.out ? { out: v.out } : {}) };
     // A weld stays where its point is: drawing this part does not move the other.
     if (was?.ref && !names[i]) {
-      welds.push({ point: String(was.ref), index: i, moved: apart(was, v) });
+      welds.push({ point: String(was.ref), index: i, moved: far(was, v) });
       return { ref: was.ref, x: was.x, y: was.y, ...handles };
     }
-    if (was?.name) kept.push({ point: was.name, index: i, moved: apart(was, v) });
+    if (was?.name) kept.push({ point: was.name, index: i, moved: far(was, v) });
     const name = names[i] || was?.name;
     const bone = bound ? boneAt(was ?? old.reduce((a, b) => (apart(b, v) < apart(a, v) ? b : a))) : undefined;
     if (bound && !bone) unbound.push(i);

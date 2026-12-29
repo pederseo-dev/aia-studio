@@ -3,7 +3,7 @@
 // drawing cannot keep is refused with the reason (a PathDataError). Also an outline said only by its points, whose curves
 // are worked out here (partFromPoints).
 
-import { insidePolygon, nearestOnOutline, pointOnStretch, roundVertex, sampledOutline, vertexBounds } from './geometry.js';
+import { isSmooth, insidePolygon, nearestOnOutline, pointOnStretch, roundVertex, sampledOutline, vertexBounds } from './geometry.js';
 
 /**
  * @typedef {import('./geometry.js').Point} Point
@@ -306,6 +306,37 @@ export function outlinesThrough(text) {
   if (points.length) end(false);
   if (!outlines.length) throw new PathDataError('it is empty: "x,y x,y …"');
   return outlines;
+}
+
+/**
+ * A part said by its points, as outlinesThrough takes them, and how far from it that draws (0 when it was drawn so; more
+ * when its handles were shaped otherwise).
+ * @param {Outline[]} outlines the part's, its holes after it
+ * @returns {{ text: string, off: number }} off: Infinity when its points cannot say it (two in the same place, too few)
+ */
+export function pointsText(outlines) {
+  const tenth = (/** @type {number} */ v) => Math.round(v * 10) / 10 || 0;
+  let off = 0;
+  const words = outlines.map(({ vertices, closed }) => {
+    const points = vertices.map((v, i) => ({ x: tenth(v.x), y: tenth(v.y), corner: !isSmooth(v) && (closed || (i > 0 && i < vertices.length - 1)) }));
+    const drawn = smoothOutline(points, closed).vertices;
+    for (let i = 0; i < vertices.length - (closed ? 0 : 1); i++) {
+      const j = (i + 1) % vertices.length;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const [a, b] = [pointOnStretch(vertices[i], vertices[j], t), pointOnStretch(drawn[i], drawn[j], t)];
+        off = Math.max(off, Math.hypot(a.x - b.x, a.y - b.y));
+      }
+    }
+    return `${points.map((p) => `${p.x},${p.y}${p.corner ? '!' : ''}`).join(' ')}${closed ? ' Z' : ''}`;
+  });
+  const text = words.join(' ');
+  try {
+    const read = outlinesThrough(text);
+    if (read.some((o, i) => o.vertices.length !== outlines[i].vertices.length)) off = Infinity;
+  } catch {
+    off = Infinity;
+  }
+  return { text, off };
 }
 
 /** Path data as one part. @param {string} d */

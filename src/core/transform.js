@@ -168,7 +168,26 @@ export function decompose(doc, layer, m) {
   const at = apply(m, p);
   /** @param {number} n @param {number} places */
   const round = (n, places) => Math.round(n * 10 ** places) / 10 ** places || 0;
-  return { x: round2(at.x - p.x), y: round2(at.y - p.y), rotation: round(rotation, 2), scaleX: round(sx, 4), scaleY: round(sy, 4) };
+  // The same matrix is also a half turn more with both scales the other way: a flipped layer stays flipped, so what its
+  // clips key (its rotation) goes on meaning the same.
+  const flipped = Number(layer.scaleX ?? 1) < 0;
+  const degrees = flipped ? rotation - 180 * Math.sign(rotation || 1) : rotation;
+  const way = flipped ? -1 : 1;
+  return { x: round2(at.x - p.x), y: round2(at.y - p.y), rotation: round(degrees, 2), scaleX: round(way * sx, 4), scaleY: round(way * sy, 4) };
+}
+
+/**
+ * The transform a layer gets when a matrix acts on it on the artboard, and whether it can keep it as it is (a turned
+ * layer scaled unevenly along the artboard's axes would be skewed, and a layer has no skew).
+ * @param {Doc} doc @param {DocObject} layer @param {Matrix} m
+ * @returns {{ transform: LayerTransform, whole: boolean }}
+ */
+export function layerThrough(doc, layer, m) {
+  const wanted = multiply(conjugate(m, parentWorldOf(doc, layer)), layerMatrix(doc, layer));
+  const transform = decompose(doc, layer, wanted);
+  const made = layerMatrix(doc, layer, transform);
+  const size = Math.max(...wanted.slice(0, 4).map(Math.abs));
+  return { transform, whole: [0, 1, 2, 3].every((i) => Math.abs(made[i] - wanted[i]) <= Math.max(2e-3 * size, 2e-4)) };
 }
 
 /**

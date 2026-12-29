@@ -8,7 +8,7 @@ import { apply, holesOf, verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { pointsNamed } from '../../src/core/points.js';
 import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps, unbindOps } from '../../src/core/skeleton.js';
-import { holdsLayers, isLayer } from '../../src/core/transform.js';
+import { holdsLayers, isLayer, worldOf } from '../../src/core/transform.js';
 import { AiaError, ok } from './common.js';
 
 /**
@@ -39,7 +39,13 @@ const bonesList = (doc, layer) => (layer?.type === 'skeleton' ? bonesOf(doc, lay
 
 /** @param {ReturnType<typeof import('./common.js').createContext>} ctx */
 export function bonesCommands(ctx) {
-  const { store, ORIGIN, need, pair, resolved } = ctx;
+  const { store, ORIGIN, need, pair, resolved, inside } = ctx;
+
+  /** --from and --to, from the artboard to a bone layer's coordinates. @param {import('./common.js').Args} args @param {Doc} doc @param {string | null} at the bone layer, or what a new one goes in */
+  const placesOf = (args, doc, at) => ['from', 'to'].map((flag) => {
+    const p = pair(args, flag);
+    return p && apply(inside(doc, at), p);
+  });
 
   /**
    * `aia bone` on a bone that is there: Reparent Bone (--parent, --root) without it moving, then Manipulate Bones in
@@ -69,8 +75,7 @@ export function bonesCommands(ctx) {
       }
       parent = hangTo === layer.id ? null : hangTo;
     }
-    const from = pair(args, 'from');
-    const to = pair(args, 'to');
+    const [from, to] = placesOf(args, doc, layer.id);
     /** @type {string[]} */
     const notes = [];
     if (from || to) {
@@ -90,7 +95,10 @@ export function bonesCommands(ctx) {
       if (from && above && hangTo === undefined) {
         const parentTip = apply(/** @type {Matrix} */ (frames.get(above.id)), { x: lengthOf(above), y: 0 });
         const near = (/** @type {{ x: number, y: number }} */ p) => Math.hypot(p.x - parentTip.x, p.y - parentTip.y) < 0.5;
-        if (near(joint) && !near(newJoint)) notes.push(`Its joint left ${above.id}'s tip (${round(parentTip.x)},${round(parentTip.y)}): to keep the chain, aia bone ${id} ${layer.id} ${above.id} --to ${round(newJoint.x)},${round(newJoint.y)}.`);
+        if (near(joint) && !near(newJoint)) {
+          const [was, now] = [parentTip, newJoint].map((p) => apply(worldOf(doc, layer.id), p));
+          notes.push(`Its joint left ${above.id}'s tip (${round(was.x)},${round(was.y)}): to keep the chain, aia bone ${id} ${layer.id} ${above.id} --to ${round(now.x)},${round(now.y)}.`);
+        }
       }
       notes.push(`Points bound with --near keep their bones: to bind them to the nearest again, aia bind ${id} <part> --near.`);
     }
@@ -111,8 +119,7 @@ export function bonesCommands(ctx) {
         'A bone layer (Moho’s) holds the bones and the drawing they move; aia bind binds the drawing to them.\n' +
         'With the bone layer alone, it makes it (on top of the root; --in: of a group, a switch, a mask or another bone layer),\n' +
         'so the drawing can go in it with --in before there are bones.\n' +
-        'A new bone: --from is the joint, --to the tip, in the bone layer’s coordinates (the artboard’s, unless the bone\n' +
-        'layer is moved). Inside another bone (--parent) it starts at its parent’s tip unless --from says where.\n' +
+        'A new bone: --from is the joint, --to the tip, on the artboard. Inside another bone (--parent) it starts at its parent’s tip unless --from says where.\n' +
         'A bone that is there (Manipulate Bones, Reparent Bone): --from moves its joint (keeping direction and length),\n' +
         '--to its tip; --parent <bone> hangs it from another bone of its bone layer and --root makes it a root bone,\n' +
         'without it moving. Its child bones go with it. That changes the setup: what is bound does not move. A child\n' +
@@ -155,9 +162,9 @@ export function bonesCommands(ctx) {
         if (parentId && (parent?.type !== 'bone' || !layer || boneLayerOf(doc, parent)?.id !== layerId)) {
           throw new AiaError(`${parentId} is not a bone of ${layerId} (its bones: ${bonesList(doc, layer)})`);
         }
-        const to = pair(args, 'to');
-        if (!to) throw new AiaError('Say where its tip goes: --to x,y (in the bone layer’s coordinates)');
-        let from = pair(args, 'from');
+        const [given, to] = placesOf(args, doc, layer ? layerId : typeof into === 'string' ? into : null);
+        if (!to) throw new AiaError('Say where its tip goes: --to x,y');
+        let from = given;
         if (!from && parent && layer) from = apply(/** @type {Matrix} */ (boneFrames(doc, layer).get(parent.id)), { x: lengthOf(parent), y: 0 });
         if (!from) throw new AiaError('Say where its joint is: --from x,y (a bone inside another, --parent, starts at its tip)');
         const boneLayer = layer ?? { id: layerId, type: 'skeleton', parent: typeof into === 'string' ? into : null };

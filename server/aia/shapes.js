@@ -2,16 +2,16 @@
 // what is at a place, style, order and transform.
 
 import { childrenOf, findObject } from '../../src/core/document.js';
-import { around, bounds, ellipsePoints, ellipseVertices, IDENTITY, multiply, originOf, rectVertices, rotate, scale, transformPart, translate } from '../../src/core/geometry.js';
+import { apply, applyVector, around, ellipsePoints, ellipseVertices, IDENTITY, multiply, rectVertices, round2, scale, transformPart, translate } from '../../src/core/geometry.js';
 import { copyLayerOps, copyOps } from '../../src/core/copy.js';
 import { ORDER_MOVES, orderOps } from '../../src/core/order.js';
 import { fillOps, nodeKeys, shapeFromPointsOps } from '../../src/core/fill.js';
-import { elementOf, partsToMove } from '../../src/core/shapes.js';
+import { elementOf } from '../../src/core/shapes.js';
 import { PathDataError, partFromPath, partFromPoints } from '../../src/core/pathData.js';
 import { alsoLost, hangsFrom, redrawError, redrawn } from '../../src/core/redraw.js';
 import { partsAt } from '../../src/core/pick.js';
 import { crossingsOf, weldCrossingOps } from '../../src/core/crossings.js';
-import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps } from '../../src/core/transform.js';
+import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps, worldOf } from '../../src/core/transform.js';
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
 import { applyOps, takenBy } from '../../src/core/operations.js';
 import { AiaError, ok, placedText, short } from './common.js';
@@ -37,7 +37,7 @@ const SHAPE_PARTS =
 
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function shapesCommands(ctx) {
-  const { store, schema, ORIGIN, need, number, resolved, points, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, pair } = ctx;
+  const { store, schema, ORIGIN, need, number, resolved, points, inside, motion, transformTogether, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, pair } = ctx;
 
   /**
    * `aia copy` of a layer: a copy of it, whole, right above it.
@@ -75,7 +75,11 @@ export function shapesCommands(ctx) {
     const problem = redrawError(part);
     if (problem) throw new AiaError(problem);
     const names = namesFor(args, drawn.vertices.length);
-    const { vertices, kept, welds, lost, unwelded, unbound } = redrawn(doc, part, drawn, names);
+    drawn = { ...drawn, holes: [], ...transformPart({ ...part, originX: null, originY: null, vertices: drawn.vertices, holes: drawn.holes }, inside(doc, layer)) };
+    const { vertices, kept, welds, lost, unwelded, unbound } = redrawn(doc, part, drawn, names, (a, b) => {
+      const d = applyVector(worldOf(doc, layer), { x: a.x - b.x, y: a.y - b.y });
+      return Math.hypot(d.x, d.y);
+    });
     const props = { vertices, closed: drawn.closed, holes: drawn.holes, ...styleFlags(args) };
     const { document: after } = await store.apply(id, [{ op: 'set', target: partId, props }], { origin: ORIGIN, note: `Redraw ${partId}` });
     /** What goes along with a point, or is left without it. @param {string} point @param {boolean} gone */
@@ -118,7 +122,7 @@ export function shapesCommands(ctx) {
       summary: 'Draws any outline or line, with curves, through the points you give (or from SVG path data) into a vector layer; or draws a part again',
       details:
         'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). Places\n' +
-        'are in the layer’s coordinates (x right, y down).\n' +
+        'are on the artboard (x right, y down), as aia bounds and the grid of aia render say them.\n' +
         '--points is the easy way: only the points the outline goes through, in order, and the curves are worked out. It is\n' +
         'smooth at each one; x,y! makes a corner, and between two corners the line is straight. Put points where the\n' +
         'outline turns (4 make a circle), closer together where it bends more. Z at the end closes it.\n' +
@@ -151,7 +155,7 @@ export function shapesCommands(ctx) {
         if (args.flags.redraw) return redraw(args, id, drawn);
         const { vertices, closed, holes } = drawn;
         const props = { ...(closed ? {} : { closed: false, fill: null }), ...(holes.length ? { holes } : {}) };
-        return drawShape(args, id, vertices, 'path', { props, flag, taken: ', or draw that part again with --redraw' });
+        return drawShape(args, id, vertices, 'path', { props, taken: ', or draw that part again with --redraw' });
       },
     },
 
@@ -160,7 +164,7 @@ export function shapesCommands(ctx) {
       summary: 'Draws a rectangle (a path of 4 corners, or 8 points with rounded corners) into a vector layer',
       details:
         'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). The box is\n' +
-        'in the layer’s coordinates. --names names its\n' +
+        'on the artboard. --names names its\n' +
         'points in order, clockwise from the top-left one. Without --fill or --stroke it gets the schema’s defaults.\n' +
         'A free shape, with curves: aia path. Several parts at once: one line each in the same call (aia help run).',
       run: async (args) => {
@@ -177,7 +181,7 @@ export function shapesCommands(ctx) {
       summary: 'Draws an ellipse (a path of evenly round points, 4 by default) into a vector layer',
       details:
         'The layer is made if there is none with that id (on top of the root; --in: of a group, a switch or a mask). The box is\n' +
-        'in the layer’s coordinates. --points gives more\n' +
+        'on the artboard. --points gives more\n' +
         'points to weld or bind to (8, 12…); the first is at the top, then clockwise. --names names them in that order.\n' +
         'A free shape, with curves: aia path. Several parts at once: one line each in the same call (aia help run).',
       run: async (args) => {
@@ -198,8 +202,8 @@ export function shapesCommands(ctx) {
         'Each copy gets --id (one name per part, comma-separated), or a free name from its original (ear_l_2).\n' +
         'Point names the core gave after the original (ear_l_3) take the copy’s name (ear_r_3); names given by hand stay.\n' +
         'A copy does not share the original’s points: its shared vertices stay where they are, as its own.\n' +
-        '--mirror x flips the copy across the up-down line at x (the other side of a symmetrical drawing; x in the\n' +
-        'layer’s coordinates, as the vertices): aia copy face ear_l --id ear_r --mirror 400.\n' +
+        '--mirror x flips the copy across the up-down line at x of the artboard (the other side of a\n' +
+        'symmetrical drawing): aia copy face ear_l --id ear_r --mirror 400.\n' +
         'Copies go on top of their layer (aia order moves them). The answer says where each is on the artboard.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -217,7 +221,7 @@ export function shapesCommands(ctx) {
         const to = typeof args.flags.to === 'string' ? args.flags.to : undefined;
         if (to && findObject(doc, to)?.type !== 'vector') throw new AiaError(`there is no vector layer "${to}"`);
         const move = pair(args, 'move') ?? { x: 0, y: 0 };
-        let m = move.x || move.y ? translate(move.x, move.y) : IDENTITY;
+        let m = translate(move.x, move.y);
         if (args.flags.mirror !== undefined) {
           const x = Number(args.flags.mirror);
           if (typeof args.flags.mirror !== 'string' || !Number.isFinite(x)) throw new AiaError('--mirror is the x of the line to mirror across, for example --mirror 400');
@@ -235,7 +239,12 @@ export function shapesCommands(ctx) {
           }
           if (new Set(given).size !== given.length) throw new AiaError('--id has the same name twice');
         }
-        const { ops, ids } = copyOps(doc, parts, m, to, given);
+        // On the artboard, also into another layer.
+        const through = (/** @type {import('../../src/core/document.js').DocObject} */ part) => {
+          const matrix = multiply(inside(doc, to ?? part.parent), multiply(m, worldOf(doc, part.id)));
+          return matrix.every((v, i) => Math.abs(v - IDENTITY[i]) < 1e-9) ? IDENTITY : matrix;
+        };
+        const { ops, ids } = copyOps(doc, parts, through, to, given);
         const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Copy ${names.join(', ')}` });
         const layers = [...new Set(ids.map((n) => findObject(after, n)?.parent))].join(', ');
         return ok(`Made ${ids.join(', ')}, on top of ${layers} (aia order moves them).\n${placedText(after, ids)}`);
@@ -286,7 +295,8 @@ export function shapesCommands(ctx) {
         const which = args.flags.weld;
         if (which === undefined) {
           if (!list.length) return ok(`The lines of ${layer} cross nowhere without a point.`);
-          return ok(list.map((c, i) => `${i + 1}. ${c.a.part} × ${c.b.part} at ${round(c.x)}, ${round(c.y)}`).join('\n'));
+          const w = worldOf(doc, layer);
+          return ok(list.map((c) => ({ ...c, ...apply(w, c) })).map((c, i) => `${i + 1}. ${c.a.part} × ${c.b.part} at ${round(c.x)}, ${round(c.y)}`).join('\n'));
         }
         const count = which === 'all' ? list.length : 1;
         if (!list.length) throw new AiaError(`The lines of ${layer} cross nowhere without a point: there is nothing to weld`);
@@ -312,18 +322,18 @@ export function shapesCommands(ctx) {
       usage: 'aia fill <doc> <layer> --at x,y [--id name] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Creates a shape in the gap around x,y that the lines of a vector layer close (a click inside it in Create Shape)',
       details:
-        'x,y is in the layer’s coordinates (after moving a layer, they move with it). Shapes inside the gap that do not\n' +
+        'x,y is on the artboard. Shapes inside the gap that do not\n' +
         'touch its lines (the middle of a donut) become holes, each following its shape. Only welded points join lines:\n' +
         'two lines that cross without a point do not close a gap (aia crossings). ' + SHAPE_PARTS,
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const layer = need(args, 1, 'the vector layer');
         const at = pair(args, 'at');
-        if (!at) throw new AiaError('Say where: --at x,y (in the layer’s coordinates)');
+        if (!at) throw new AiaError('Say where: --at x,y');
         const doc = await resolved(id);
         let result;
         try {
-          result = fillOps(doc, layer, at, { stroke: null, ...styleFlags(args) }, shapeName(args));
+          result = fillOps(doc, layer, findObject(doc, layer) ? apply(inside(doc, layer), at) : at, { stroke: null, ...styleFlags(args) }, shapeName(args));
         } catch (e) {
           throw new AiaError(e.message);
         }
@@ -414,12 +424,13 @@ export function shapesCommands(ctx) {
 
     transform: {
       usage: 'aia transform <doc> <id>... [--move dx,dy] [--rotate deg] [--scale s | sx,sy] [--around x,y] | --apply',
-      summary: 'Moves, turns and scales a layer (its own transform) or a part (its vertices), around its origin',
+      summary: 'Moves, turns and scales a layer (its own transform) or a part (its vertices), around its origin; or several together',
       details:
         'A layer (vector, image, group, switch, mask or bone layer) keeps its drawing and changes its x, y, rotation, scaleX, scaleY; the first time,\n' +
         'its origin is fixed where its center is, so it stays put when its content changes. A part is only geometry:\n' +
-        'its vertices are rewritten. --move is in the coordinates the object lives in (a part: its layer’s).\n' +
-        'Several parts of one layer turn and scale together around the center of their box, or --around x,y.\n' +
+        'its vertices are rewritten. --move and --around are on the artboard.\n' +
+        'Several, layers and parts of any layer, go as one piece: they turn and scale together around the center of their\n' +
+        'box, or --around x,y. Example, a whole head: aia transform robot hair face eyes --move 0,-60\n' +
         '--apply puts a vector layer’s transform into its parts’ vertices and leaves it without one.\n' +
         '--rotate turns clockwise for a positive angle (y points down), counterclockwise for a negative one.\n' +
         '--scale -1,1 flips horizontally and --scale 1,-1 vertically (the editor’s Flip). Example: aia transform robot arm_l --rotate -20',
@@ -428,12 +439,9 @@ export function shapesCommands(ctx) {
         const target = need(args, 1, 'the layer or part');
         const doc = await resolved(id);
         const many = args.positional.slice(1);
-        const only = many.length === 1 ? findObject(doc, target) : undefined;
-        if (only && isLayerObject(only) && args.flags.around !== undefined) throw new AiaError(`--around is for parts: the layer ${target} turns around its own origin (leave --around out)`);
-        if (many.length > 1 || args.flags.around !== undefined) return transformParts(args, id, doc, many);
         const object = findObject(doc, target);
         if (!object) throw new AiaError(`${id} has no object "${target}"`);
-        const isLayer = isLayerObject(object);
+        if (args.flags.apply === true && many.length > 1) throw new AiaError('--apply takes one layer');
         if (args.flags.apply === true) {
           let ops;
           try {
@@ -445,34 +453,19 @@ export function shapesCommands(ctx) {
           await store.apply(id, ops, { origin: ORIGIN, note: `Apply the transform of ${target}` });
           return ok(`Applied the transform of ${target} to its parts' vertices.`);
         }
-        const move = pair(args, 'move') ?? { x: 0, y: 0 };
-        const degrees = args.flags.rotate === undefined ? 0 : Number(args.flags.rotate);
-        if (!Number.isFinite(degrees)) throw new AiaError('--rotate must be a number of degrees');
-        const scaleText = args.flags.scale;
-        const [sx, sy = sx] = typeof scaleText === 'string' ? scaleText.split(',').map(Number) : [1, 1];
-        if (!Number.isFinite(sx) || !Number.isFinite(sy) || !sx || !sy) throw new AiaError('--scale must be a number (or sx,sy), not 0');
-        if (!move.x && !move.y && !degrees && sx === 1 && sy === 1 && ['move', 'rotate', 'scale'].some((flag) => args.flags[flag] !== undefined)) throw new AiaError(`That leaves ${target} as it is: --move, --rotate and --scale change it from where it is now`);
-        if (!move.x && !move.y && !degrees && sx === 1 && sy === 1) throw new AiaError('Say what to do: --move dx,dy, --rotate deg, --scale s (or --apply)');
-        /** @type {import('../../src/core/operations.js').Operation[]} */
-        let ops;
-        if (isLayer) {
-          const t = transformOf(object);
-          const next = { x: t.x + move.x, y: t.y + move.y, rotation: t.rotation + degrees, scaleX: t.scaleX * sx, scaleY: t.scaleY * sy };
-          ops = [{ op: 'set', target, props: transformProps(doc, object, next) }];
-        } else if (object.type === 'path') {
-          const box = bounds([object]);
-          const pivot = originOf(object) ?? (box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: 0, y: 0 });
-          const m = multiply(translate(move.x, move.y), around(pivot, multiply(rotate(degrees), scale(sx, sy))));
-          // A fill moves the lines it follows.
-          ops = partsToMove(doc, [object]).map((part) => ({ op: 'set', target: part.id, props: transformPart(part, m) }));
-        } else throw new AiaError(`${target} is a ${object.type}: only layers and parts transform`);
-        const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Transform ${target}` });
-        const now = findObject(after, target);
-        if (isLayer && now) {
-          const t = transformOf(now);
-          return ok(`${target}: x ${t.x}, y ${t.y}, rotation ${t.rotation}, scale ${t.scaleX}, ${t.scaleY} (its vertices are unchanged).\n${placedText(after, [target])}`);
-        }
-        return ok(`Transformed ${target}'s vertices.\n${placedText(after, [target])}`);
+        // A layer alone turns and scales around its own origin and along its own axes; anything else, as one piece.
+        if (many.length > 1 || !isLayerObject(object) || args.flags.around !== undefined) return transformTogether(args, id, doc, many);
+        const { move, degrees, sx, sy, turns } = motion(args);
+        if (!turns && !move.x && !move.y) throw new AiaError('Say what to do: --move dx,dy, --rotate deg, --scale s (or --apply)');
+        const t = transformOf(object);
+        const back = inside(doc, object.parent);
+        const by = applyVector(back, move);
+        // Inside something flipped, clockwise on the artboard is the other way.
+        const way = back[0] * back[3] - back[1] * back[2] < 0 ? -1 : 1;
+        const next = { x: round2(t.x + by.x), y: round2(t.y + by.y), rotation: t.rotation + way * degrees, scaleX: t.scaleX * sx, scaleY: t.scaleY * sy };
+        const { document: after } = await store.apply(id, [{ op: 'set', target, props: transformProps(doc, object, next) }], { origin: ORIGIN, note: `Transform ${target}` });
+        const now = transformOf(/** @type {any} */ (findObject(after, target)));
+        return ok(`${target}: x ${now.x}, y ${now.y}, rotation ${now.rotation}, scale ${now.scaleX}, ${now.scaleY} (its vertices are unchanged).\n${placedText(after, [target])}`);
       },
     },
   };

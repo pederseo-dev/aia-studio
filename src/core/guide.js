@@ -62,9 +62,9 @@ Layers have a transform of their own (x, y, rotation, scaleX, scaleY around thei
 layer without changing its vertices: aia transform <doc> <layer> --rotate 20. Transforming a part rewrites its
 vertices: aia transform <doc> <part> --move 10,0. A transformed layer always keeps an origin (it is set where it
 turns the first time), and changing the origin moves its x, y too, so the layer stays where it is.
-Coordinates: every command that takes a place (move --to, add-point --at, --move) works in the coordinates of the
-layer the points belong to, like their vertices; in a turned layer they differ from the artboard's. render shows
-the artboard.
+Coordinates: every place a command takes (--points, --d, --box, --to, --at, --move, --around…) is on the artboard, as
+the ones bounds and render say, also in a layer that is moved, turned or in a group that is. Only what is stored is in
+the layer's own coordinates: the vertices of ops and show, a layer's x, y, and the values of aia key.
 
 Undo: aia undo takes back your own steps only. It is refused when it would take away or overwrite what the person
 did after that step (it says what); aia undo --skip then leaves that step as it is and goes on with older ones.
@@ -78,7 +78,9 @@ Drawing without writing vertices (the layer is made if it is not there):
   aia ellipse face ink head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
   aia copy face ear_l --move 300,0 · aia copy face ear_l --id ear_r --mirror 400 (the other side, across x = 400)
   aia rename face ear_l_2 ear_r (layers and parts share one set of ids; what names it follows)
-  aia transform face eye_l eye_r --scale 1.2 (together, around their center)
+  aia transform face eye_l eye_r --scale 1.2 (together, around their center); aia transform face hair eyes mouth_l --move
+  0,-60 (several layers at once, a whole head)
+  aia points face hair (the points of parts as --points takes them: change what is off, and send them with --redraw)
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
@@ -126,6 +128,7 @@ Smooth is the default: at a point the line goes the way from the one before to t
 valley, where hair meets the skin), and between two corners the line is straight. Few points, where the outline turns
 most and at its widest places; 4 around a center make a circle. Too round a bend: one more point near the turn. A
 straight stretch with round ends: a point at each end of the stretch.
+To correct one: aia points face hair gives its points, on the artboard, in this same form.
 For exact curves, SVG path data (M L H V C S Q T A Z, lowercase from the last point):
   aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --names root_l,tip,root_r
   aia path face lines smile --d "M150,200 Q200,240 250,200"        (no Z: an open line, with no fill)
@@ -237,7 +240,7 @@ Rig in this order:
        aia bone puppet body spine --from 400,420 --to 400,260
        aia bone puppet body shoulder_l --parent spine --from 370,270 --to 330,350
        aia bone puppet body elbow_l --parent shoulder_l --to 310,430
-     Places are in the bone layer's coordinates (the artboard's, unless it is moved). Check them by eye with
+     Places are on the artboard. Check them by eye with
      aia render puppet --bones, and in numbers with aia bounds (each bone's joint and tip). Fix one in place:
        aia bone puppet body elbow_l --from 312,352        (its joint; --to moves its tip)
        aia bone puppet body shoulder_l --to 312,352       (a child does not drag its parent: close the chain)

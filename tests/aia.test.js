@@ -203,7 +203,7 @@ test('the AI draws, reshapes, deletes and copies by name, as the editor does', a
   // As Del in the editor: a part left with fewer than 2 points goes with them.
   assert.match(await ok('delete-point face box_2.0 box_2.1 box_2.2'), /box_2 kept fewer than 2 points/);
   assert.equal((await store.get('face', 'ai')).document.objects.some((o) => o.id === 'box_2'), false);
-  assert.match((await aia.run('transform face box face')).text, /layers turn one at a time/);
+  assert.match((await aia.run('transform face box face')).text, /Say what to do/);
 });
 
 test('aia fill makes a shape in the gap the lines close, under them; shapes add up as in the editor', async () => {
@@ -322,11 +322,11 @@ test('aia bounds and the answers of drawing commands say where things are on the
   const all = await ok('bounds face');
   assert.match(all, /^Artboard 800 × 600/);
   assert.match(all, /\nink: box .* \(vector layer\)\n {2}head: box 250,100,300,380/);
-  // In a turned layer, a box drawn with --box lands elsewhere, and the answers say so.
+  // Also in a turned layer, a box drawn with --box lands where it says.
   const turned = await ok('transform face ink --rotate 90');
   assert.match(turned, /ink: box /);
-  assert.match(await ok('rect face ink mouth --box 340,375,120,30'), /ink is transformed: --box is in its own coordinates/);
-  assert.match(await ok('bounds face ink'), /transformed: its parts’ vertices are in its own coordinates/);
+  assert.match(await ok('rect face ink mouth --box 340,375,120,30'), /mouth: box 340,375,120,30/);
+  assert.match(await ok('bounds face ink'), /transformed, .*in its own coordinates/);
   assert.match((await aia.run('bounds face nope')).text, /no object "nope"/);
 });
 

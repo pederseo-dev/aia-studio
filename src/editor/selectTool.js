@@ -16,7 +16,7 @@ import { IDENTITY, apply, around, bounds, multiply, originOf, rotate, round2, sc
 import {
   conjugate,
   contentBounds,
-  decompose,
+  layerThrough,
   invert,
   isLayer,
   isTransformed,
@@ -128,8 +128,7 @@ function changesFor(s, m) {
   /** @type {Map<string, Record<string, unknown>>} */
   const changes = new Map();
   if (s.layer) {
-    const matrix = multiply(conjugate(m, parentWorldOf(doc, s.layer)), layerMatrix(doc, s.layer));
-    changes.set(s.layer.id, transformProps(doc, s.layer, decompose(doc, s.layer, matrix)));
+    changes.set(s.layer.id, transformProps(doc, s.layer, layerThrough(doc, s.layer, m).transform));
   }
   // A fill moves the lines it follows (see partsToMove).
   for (const part of partsToMove(doc, s.parts)) changes.set(part.id, transformPart(part, conjugate(m, worldOf(doc, part.id))));

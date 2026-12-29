@@ -370,6 +370,13 @@ hand the handles of each curve. It had got around both with scripts of its own; 
   first: `transform --move` of several layers at once; places on the artboard as input, or the layer's offset said by `bounds`;
   every wrong line of a call, not only the first that fails when run; the points of a part in the form `--points` takes; and
   commands for deleting a layer and sizing the artboard.
+- **Answered (2026-12-29)**, all but the last:
+  - **Every place a command takes is on the artboard**, as every place it says; the command turns it into the layer's
+    coordinates. No flag to remember. Stored values stay as they are: vertices in `ops` and `show`, and `aia key`.
+  - **`transform` takes several layers and parts, of any layers, as one piece.** A turned layer that would be skewed is refused.
+  - **A refused call says every wrong line**: after one fails the rest runs on the copy, and what fails on the same
+    things is said apart, as it may be only because of the first.
+  - **`aia points <doc> <part | layer>`** gives the points as `--points` takes them, and the exact `--d` when they are not enough.
 - Not done, noted: `render --silhouette`, a stroke of varying width, a guide of character design, making a mask or a group
   without `ops`.
 

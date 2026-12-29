@@ -2,6 +2,7 @@
 // document, all or nothing and one step to undo. They run on a copy of the document in memory (the store's batch), each
 // one seeing what the ones before did; it is saved once, when all have gone well.
 
+import { findObject } from '../../src/core/document.js';
 import { isLayer } from '../../src/core/transform.js';
 import { AiaError, changes, placedText, sameDocument, tokenize } from './common.js';
 
@@ -99,6 +100,35 @@ export function commandsIn(text) {
 
 /** @param {string[]} names */
 const listed = (names) => `${names.slice(0, NAMES_MAX).join(', ')}${names.length > NAMES_MAX ? ` and ${names.length - NAMES_MAX} more` : ''}`;
+/** What a refused call answers. @param {string[]} wrong @param {string[]} [after] the ones that may be wrong only because of the others */
+const refusal = (wrong, after = []) => {
+  const more = wrong.length + after.length - WRONG_MAX;
+  const shown = after.slice(0, Math.max(0, WRONG_MAX - wrong.length));
+  return (
+    `Nothing was changed${wrong.length > 1 ? `: ${wrong.length} lines are wrong` : ''}.\n${wrong.slice(0, WRONG_MAX).join('\n')}` +
+    (shown.length ? `\nThese failed too, maybe only because of the above:\n${shown.join('\n')}` : '') +
+    (more > 0 ? `\nand ${more} more` : '')
+  );
+};
+
+/**
+ * What a line works on: the ids it names or would make, and the layers those are in.
+ * @param {Line} line @param {Doc | null} doc as it was then
+ */
+function worksOn({ args }, doc) {
+  const words = args.positional.slice(1).flatMap((word) => {
+    if (!/^[[{]/.test(word)) return word.split(/[.=]/, 1);
+    try {
+      return [JSON.parse(word)].flat().flatMap((op) => [op?.id, op?.target, op?.parent]);
+    } catch {
+      return [];
+    }
+  });
+  const flags = ['id', 'in', 'to', 'on', 'bone', 'parent'].flatMap((name) => (typeof args.flags[name] === 'string' ? args.flags[name].split(',') : []));
+  const ids = [...words, ...flags].filter((word) => typeof word === 'string' && /^[a-z][a-z0-9_]*$/.test(word));
+  return new Set([...ids, ...ids.flatMap((o) => (doc && findObject(doc, o)?.parent) || [])]);
+}
+
 /** @param {string} text */
 const clipped = (text) => (text.length > 70 ? `${text.slice(0, 69)}…` : text).replace(/\s+/g, ' ');
 
@@ -132,7 +162,7 @@ export function createBatch({ store, origin, prepare, commandsOn }) {
         wrong.push(`Line ${line} (${clipped(text)}): ${e.message}`);
       }
     }
-    if (wrong.length) throw new AiaError(`Nothing was changed.\n${wrong.slice(0, WRONG_MAX).join('\n')}${wrong.length > WRONG_MAX ? `\nand ${wrong.length - WRONG_MAX} more lines are wrong` : ''}`);
+    if (wrong.length) throw new AiaError(refusal(wrong));
     return lines;
   }
 
@@ -180,12 +210,25 @@ export function createBatch({ store, origin, prepare, commandsOn }) {
     const answers = [];
     /** @type {Result | null} */
     let picture = null;
+    /** @type {string[]} */
+    const wrong = [];
+    /** @type {string[]} */
+    const after = [];
+    /** What the lines that failed work on. @type {Set<string>} */
+    const doubtful = new Set();
     for (const line of lines) {
+      // After a line fails the rest still runs on the copy, to say at once what else is wrong. One that fails on the same
+      // things (or on what is named after them) may do so only because of the first.
+      if (wrong.length && line.name === 'render') continue;
       let result;
       try {
         result = await commands[line.name].run(line.args);
       } catch (e) {
-        throw new AiaError(`Nothing was changed. Line ${line.line} (${clipped(line.text)}): ${e.message}`);
+        const on = [...worksOn(line, last)];
+        const follows = on.some((id) => doubtful.has(id) || [...doubtful].some((first) => id.startsWith(`${first}_`)));
+        (follows ? after : wrong).push(`Line ${line.line} (${clipped(line.text)}): ${e.message}`);
+        for (const id of on) doubtful.add(id);
+        continue;
       }
       const now = await document();
       if (now && last && !sameDocument(now, last)) {
@@ -195,6 +238,7 @@ export function createBatch({ store, origin, prepare, commandsOn }) {
       else answers.push({ line, text: result.text });
       last = now;
     }
+    if (wrong.length) throw new AiaError(refusal(wrong, after));
     /** @type {string[]} */
     const said = changing.length && id && before && last ? summary(id, before, last, changing, ops) : [];
     if (changing.length && before && last && sameDocument(before, last)) said.splice(0, said.length, 'The lines undo each other: nothing changed, and there is no step to undo.');

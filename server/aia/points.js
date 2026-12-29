@@ -1,11 +1,14 @@
 // The `aia` commands of one topic. Points: move, delete, curve or corner, weld and unweld, name, add on a line,
 // follow a curve, hide an edge, group.
 
-import { findObject } from '../../src/core/document.js';
-import { insertVertex, nearestOnOutline, verticesOf } from '../../src/core/geometry.js';
-import { followedLines, movePointsOps, pointsNamed } from '../../src/core/points.js';
+import { childrenOf, findObject } from '../../src/core/document.js';
+import { apply, applyVector, holeOutlinesOf, insertVertex, nearestOnOutline, outlineOf, transformPart, vertexBounds, verticesOf } from '../../src/core/geometry.js';
+import { worldOf } from '../../src/core/transform.js';
+import { followedLines, followsOthers, movePointsOps, pointsNamed } from '../../src/core/points.js';
 import { deletePointsOps, followOps, groupOps, namePoint, unweld, weld } from '../../src/core/weld.js';
 import { edgeOps, edgesOps, isHidden, stretchBetweenPoints } from '../../src/core/edges.js';
+import { partData } from '../../src/core/draw.js';
+import { pointsText } from '../../src/core/pathData.js';
 import { AiaError, ok, placedText } from './common.js';
 
 /**
@@ -14,10 +17,51 @@ import { AiaError, ok, placedText } from './common.js';
  * @typedef {import('../../src/core/operations.js').Operation} Operation
  */
 
+/** How far the points alone may draw from a part before its exact curves are given too: units, or a part of its size if it is small. */
+const [POINTS_OFF, POINTS_OFF_PART] = [0.5, 0.02];
+
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function pointsCommands(ctx) {
-  const { store, ORIGIN, need, resolved, points, onePoint, welding, shapeCommand, pair } = ctx;
+  const { store, ORIGIN, need, resolved, points, onePoint, welding, shapeCommand, pair, inside, round } = ctx;
   return {
+    points: {
+      usage: 'aia points <doc> <part | layer>...',
+      summary: 'The points of parts as aia path --points takes them, to correct an outline and draw it again',
+      details:
+        'A line for each part (of a vector layer: all of its parts), on the artboard: the points in order, ! at the corners, Z\n' +
+        'when it is closed (a hole comes after it), and --names when it has names. Copy it, change what is off and send\n' +
+        'aia path <doc> <layer> <part> --points "…" --redraw. A part whose curves were shaped another way (an ellipse, path\n' +
+        'data, by hand) says how far the points alone would draw from it, and gives its exact curves as --d.\n' +
+        'Example: aia points face mouth brow_l',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const doc = await resolved(id);
+        const names = args.positional.slice(1);
+        if (!names.length) throw new AiaError('Missing the parts, or the vector layer they are in');
+        const parts = [...new Set(names)].flatMap((name) => {
+          const object = findObject(doc, name);
+          if (!object) throw new AiaError(`${id} has no object "${name}"`);
+          if (object.type === 'vector') return childrenOf(doc, name);
+          if (object.type !== 'path') throw new AiaError(`${name} is a ${object.type}: name parts, or a vector layer`);
+          return [object];
+        });
+        if (!parts.length) return ok(`${names.join(', ')}: no parts yet.`);
+        const lines = [...new Set(parts)].map((part) => {
+          if (!verticesOf(part).length) return `${part.parent} ${part.id}: it has no points`;
+          const closed = part.closed !== false;
+          const placed = /** @type {any} */ ({ ...part, ...transformPart({ ...part, vertices: outlineOf(part), holes: closed ? holeOutlinesOf(part) : [] }, worldOf(doc, part.id)) });
+          const { text, off } = pointsText([{ vertices: placed.vertices, closed }, ...(placed.holes ?? []).map((/** @type {any} */ vertices) => ({ vertices, closed: true }))]);
+          const box = vertexBounds(placed.vertices);
+          const given = verticesOf(part).map((v) => v.name ?? '');
+          const own = followsOthers(part) ? '  (it goes along other lines: redraw those, not this)' : '';
+          const called = given.some(Boolean) && !own ? ` --names ${given.join(',').replace(/,+$/, '')}` : '';
+          const exact = off > Math.min(POINTS_OFF, POINTS_OFF_PART * Math.max(box?.width ?? 0, box?.height ?? 0)) && !own ? `\n    ${off === Infinity ? 'its points alone cannot draw it' : `drawn by these points it changes up to ${round(off)} units`}; exactly as it is: --d "${partData(placed)}"` : '';
+          return `${part.parent} ${part.id} --points "${text}"${called}${own}${exact}`;
+        });
+        return ok(lines.join('\n'));
+      },
+    },
+
     move: {
       usage: 'aia move <doc> <point>... --by dx,dy | --to x,y',
       summary: 'Moves points by name: named points, vertices by index, or point groups',
@@ -25,7 +69,7 @@ export function pointsCommands(ctx) {
         'A point is part.point (head.chin), part.index (head.3, from 0) or layer.group (face.upper_lid: all its\n' +
         'points). --by moves them all by an offset; --to places one point. Their curve handles go along, and the\n' +
         'vertices that share them follow (a shared vertex named here moves the point it shares). One step to undo.\n' +
-        'Places and offsets are in the coordinates of the layer the points belong to (as their vertices).\n' +
+        'Places and offsets are on the artboard, as aia bounds and the grid of aia render say them.\n' +
         'Example: aia move face head.ear_l_top head.ear_l_bot --by -10,0',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
@@ -37,7 +81,13 @@ export function pointsCommands(ctx) {
         const { document } = await store.get(id, ORIGIN);
         let ops;
         try {
-          ops = movePointsOps(document, pointsNamed(document, names), { by, to });
+          const moving = pointsNamed(document, names);
+          if (to && moving.length !== 1) movePointsOps(document, moving, { to });
+          // Each part in its layer's coordinates.
+          ops = [...new Set(moving.map((p) => p.part))].flatMap((part) => {
+            const back = inside(document, part);
+            return movePointsOps(document, moving.filter((p) => p.part === part), { by: by && applyVector(back, by), to: to && apply(back, to) });
+          });
         } catch (e) {
           throw new AiaError(e.message);
         }
@@ -142,7 +192,7 @@ export function pointsCommands(ctx) {
     'add-point': {
       usage: 'aia add-point <doc> <part> --at x,y [--name <name>]',
       summary: 'Adds a point on a part’s line where it is nearest to x,y, without changing its shape',
-      details: 'x,y is in the coordinates of the part’s layer (as its vertices).',
+      details: 'x,y is on the artboard.',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const doc = await resolved(id);
@@ -151,7 +201,7 @@ export function pointsCommands(ctx) {
         if (!part || part.type !== 'path') throw new AiaError(`there is no part "${partId}"`);
         const at = pair(args, 'at');
         if (!at) throw new AiaError('Say where: --at x,y (the point goes on the line, where it is nearest)');
-        const hit = nearestOnOutline(part, at);
+        const hit = (inside(doc, partId), nearestOnOutline({ ...part, ...transformPart(part, worldOf(doc, partId)) }, at));
         if (!hit) throw new AiaError(`${partId} has no line to add a point on (or it only follows other parts)`);
         const { vertices, index } = insertVertex(part, hit.segment, hit.t);
         const name = typeof args.flags.name === 'string' ? args.flags.name : undefined;
@@ -160,8 +210,8 @@ export function pointsCommands(ctx) {
           vertices[index] = { ...vertices[index], name };
         }
         await store.apply(id, [{ op: 'set', target: partId, props: { vertices } }], { origin: ORIGIN, note: `Add a point to ${partId}` });
-        const p = vertices[index];
-        return ok(`Added ${partId}.${name ?? index} at ${p.x}, ${p.y} (vertex ${index}; the ones after it moved up one).`);
+        const p = apply(worldOf(doc, partId), vertices[index]);
+        return ok(`Added ${partId}.${name ?? index} at ${round(p.x)}, ${round(p.y)} (vertex ${index}; the ones after it moved up one).`);
       },
     },
 

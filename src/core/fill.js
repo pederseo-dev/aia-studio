@@ -249,7 +249,7 @@ export function gapAt(doc, layer, at) {
     if (!insidePolygon(f.polygon, at)) continue;
     if (!best || f.area < best.area) best = f;
   }
-  if (!best) return { error: `no lines of ${layer} close a gap around ${round(at.x)}, ${round(at.y)} (lines that cross must be welded where they meet)` };
+  if (!best) return { error: `no lines of ${layer} close a gap there (lines that cross must be welded where they meet)` };
   return gapOf(best, outer, edges, `${layer} around ${round(at.x)}, ${round(at.y)}`);
 }
 
