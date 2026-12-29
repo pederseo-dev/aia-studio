@@ -19,10 +19,25 @@
     },
     "loop": {
       "type": "choice",
-      "values": ["once", "loop", "pingpong", "now-and-then"],
+      "values": ["once", "hold", "loop", "pingpong", "now-and-then"],
       "default": "once",
-      "description": "How it plays past its end: once (holds the end), loop (starts over), pingpong (goes back and forth) or, a puppet clip played live, now-and-then (plays again by itself every 2 to 6 s, at uneven times, until it is stopped: a blink).",
-      "help": "once holds the end; loop starts over; pingpong goes back and forth; now-and-then plays again at uneven times (a blink, live)."
+      "description": "How it plays past its end: once (stays at the end), loop (starts over), pingpong (goes back and forth) or, for puppet clips only, hold (it comes in, goes round between holdFrom and holdTo until it is let go, and goes out: thinking, listening) and now-and-then (plays again by itself every 2 to 6 s, at uneven times, until it is stopped: a blink). Live, a puppet clip that plays once or holds is a gesture: gestures go one at a time, in order, and always end. The others are the background: they go on together, under the gestures.",
+      "help": "once stays at the end; hold goes round between its two marks until it is let go; loop starts over; pingpong goes back and forth; now-and-then plays again at uneven times (a blink, live)."
+    },
+    "holdFrom": {
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "description": "A clip with loop hold: the time its round starts, in seconds. Before it, the clip comes in. Make the keys at holdFrom and holdTo equal, so the round does not jump.",
+      "help": "Hold: where the round starts, in seconds."
+    },
+    "holdTo": {
+      "type": "number",
+      "default": null,
+      "nullable": true,
+      "min": 0,
+      "description": "A clip with loop hold: the time its round ends, in seconds (null: the clip's end). After it, the clip goes out. The same as holdFrom: it stays still there.",
+      "help": "Hold: where the round ends, in seconds (empty: the clip's end)."
     },
     "fade": {
       "type": "number",
@@ -40,7 +55,7 @@
     "tracks": {
       "type": "tracks",
       "default": {},
-      "description": "The keys: { target: { property: [ { \"t\": 0.5, \"value\": 30, \"ease\": \"ease-out\" } ] } }, times in seconds from 0 to duration, in order, values absolute as in the setup. A target is an object's id (a bone: x, y, rotation; a layer: x, y, rotation, scaleX, scaleY, opacity, visible, and a switch's active; a part: fill, stroke, fillOpacity, strokeOpacity, strokeWidth, visible), a named point of its own (\"jaw.chin\": x, y, in its layer's coordinates; its handles move with it; a shared point is animated on its owner) or, in a puppet clip (not a pose), a param (value). ease is the curve of the stretch leaving the key: linear (default), step (holds until the next key), ease-in, ease-out, ease-in-out or [x1, y1, x2, y2] (a CSS cubic-bezier). Colors blend per channel; visible and active change at the next key.",
+      "description": "The keys: { target: { property: [ { \"t\": 0.5, \"value\": 30, \"ease\": \"ease-out\" } ] } }, times in seconds from 0 to duration, in order, values absolute as in the setup. A target is an object's id (a bone: x, y, rotation; a layer: x, y, rotation, scaleX, scaleY, opacity, visible, and a switch's active; a part: fill, stroke, fillOpacity, strokeOpacity, strokeWidth, visible), a named point of its own (\"jaw.chin\": x, y, in its layer's coordinates; its handles move with it; a shared point is animated on its owner) or, in a puppet clip (not a pose), a param (value). ease is the curve of the stretch leaving the key: linear (default), smooth (goes through the keys without slowing down, and stops only where the movement turns or ends; give it to every key of the movement), step (holds until the next key), ease-in, ease-out, ease-in-out or [x1, y1, x2, y2] (a CSS cubic-bezier). Colors blend per channel; visible and active change at the next key.",
       "help": "The keys, by target and property."
     }
   }

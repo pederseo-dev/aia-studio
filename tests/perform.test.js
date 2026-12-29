@@ -234,11 +234,13 @@ test('one long step plays a now-and-then clip as many times as the frames would'
   assert.deepEqual(shownOf(once, doc).map((s) => [s.waiting, near(s.t)]), shownOf(frames, doc).map((s) => [s.waiting, near(s.t)]));
 });
 
-test('a mark for a clip that repeats and is on lets it go on; one that plays once starts again', () => {
+test('a mark for a clip of the background that is on lets it go on; a gesture plays again after itself', () => {
   const live = createLive();
   act(script('{breathe} {wave} ma'), live, doc, 0.4);
   act(script('{breathe} {wave} ma'), live, doc, 0);
-  assert.deepEqual(shownOf(live, doc).map((s) => [s.clip, near(s.t)]), [['breathe', 0.4], ['wave', 0]]);
+  assert.deepEqual(shownOf(live, doc).map((s) => [s.clip, near(s.t)]), [['breathe', 0.4], ['wave', 0.4]]);
+  advance(live, doc, 0.7);
+  assert.deepEqual(shownOf(live, doc).map((s) => [s.clip, near(s.t)]), [['breathe', 1.1], ['wave', 0.1]]);
 });
 
 test('a clip made a pose, or deleted, while a script goes on is passed over', () => {

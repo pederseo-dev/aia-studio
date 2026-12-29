@@ -285,6 +285,36 @@ with the script).** With none, all is as before: the app gives the sound.
   own piece, so canvas stays possible.
 - The file is about 75 KB gzipped of runtime for each character, comments included (280 KB as it is): it is not minified.
 
+## Puppet's gestures (decision 22, 2026-12-29)
+
+The goal is a character that moves as in a TV series: the animations are made beforehand, and live the app's AI only picks
+them (no physics live). No loose rules nor checkboxes: how each thing behaves comes from its type.
+
+- **A param** is a state (mood, look, mouth). It stays until it is changed, and adds to everything. **A pose** is a still
+  shape a param uses. **A clip** behaves by how it repeats:
+  - **Gestures** play once or **hold**. They go one at a time, in order, and always end. The voice does not wait for them.
+  - **The background** loops, goes back and forth or plays now and then. It goes on with the gestures and waits for nobody.
+  - A gesture is always over the background, also one started later: what both move is the gesture's while it lasts.
+- **Hold** (`loop: hold`): two marks in the clip, `holdFrom` and `holdTo`, make three parts: it comes in, goes round
+  between the marks, and goes out. Turned off, or with another gesture waiting, it ends its round and goes out. Two marks at the
+  same time hold still there.
+- Nothing takes a gesture that waits out of the line but a new script. The one that plays ends: one that holds goes out too.
+- **`smooth`**, a new curve: it goes through the key without slowing down, and stops only where the movement turns or ends. A
+  loop, or a hold's round, that ends as it starts goes on through its ends too.
+- `instructions` and the contract say how long each gesture is, so the AI can count them.
+- To make characters (a guide, not enforced): a gesture leaves the rest and comes back to it; the mouth is the params' (the
+  lipsync and the mood), so a gesture does not move it.
+- Left out: physics live, base poses, a "the voice waits" checkbox, a new gesture taking the place of one that waits.
+
+**Built** (2026-12-29), everywhere: schema, core, runtime and component, timeline (the marks on the ruler, and Round) and Live (a
+gesture in line says "waits"), `aia clip --hold from,to`, `--ease smooth`, the guide, the contract (type `hold`) and
+`instructions`. `aia render --say` says which gestures came late. Tried with the same 22 s script on Penguinasio, before and
+after: gestures no longer blend into each other, and the holds come in and go out. A gesture turned off while it waits still
+plays, one round. Making a character's holds is by hand: they need their way in and out keyed.
+
+Next stages, in the order proposed, not debated in detail: drawing (`aia path`, SVG import, masks), rig (IK to make
+poses), a reference character of whole body, and pieces reused between documents.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.

@@ -210,7 +210,7 @@ function valueOf(id, entry, changed) {
     values[id] = value;
     changed();
   };
-  if (entry.type === 'switch') return [picker(`${id}: on or off`, [['on', 'on'], ['off', 'off']], values[id], set)];
+  if (entry.type === 'switch' || entry.type === 'hold') return [picker(`${id}: on or off`, [['on', 'on'], ['off', 'off']], values[id], set)];
   if (entry.type === 'option') return [picker(`${id}'s value`, entry.options.map((o) => [o, o]), values[id], set)];
   if (entry.type === 'number') {
     const slider = /** @type {HTMLInputElement} */ (el('input'));
@@ -269,7 +269,7 @@ function pointPicker(id, set) {
 
 /** The box of the clips or of the params: which one, its value and the +. Null when there is none. @param {'clip' | 'param'} what */
 function entryAdder(what) {
-  const isClip = (/** @type {ContractEntry} */ e) => e.type === 'action' || e.type === 'switch';
+  const isClip = (/** @type {ContractEntry} */ e) => e.type === 'action' || e.type === 'hold' || e.type === 'switch';
   const entries = Object.entries(contract).filter(([, e]) => e.type !== 'lipsync' && isClip(e) === (what === 'clip'));
   if (!entries.length) return null;
   if (!entries.some(([id]) => id === picked[what])) picked[what] = entries[0][0];
@@ -278,7 +278,7 @@ function entryAdder(what) {
   // A value kept from before may not fit any more: an option renamed, a clip that loops now.
   const fits = entry.type === 'option' ? entry.options.includes(values[id]) : entry.type === 'number' ? Number(values[id]) >= entry.min && Number(values[id]) <= entry.max : entry.type === 'point' ? /,/.test(values[id]) : ['on', 'off'].includes(values[id]);
   if (!fits) values[id] = firstValue(entry);
-  const mark = () => (isClip(entry) ? (entry.type === 'switch' && values[id] === 'off' ? `{${id}: false}` : `{${id}}`) : `{${id}: ${values[id]}}`);
+  const mark = () => (isClip(entry) ? (entry.type !== 'action' && values[id] === 'off' ? `{${id}: false}` : `{${id}}`) : `{${id}: ${values[id]}}`);
   const which = picker(what === 'clip' ? 'Clip' : 'Parameter', entries.map(([name, e]) => [name, name, e.about]), id, (next) => {
     picked[what] = next;
     buildAdders();

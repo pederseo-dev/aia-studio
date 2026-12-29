@@ -8,6 +8,7 @@
 
 import { aiaFileOf } from './aiaFile.js';
 import { contractOf } from './contract.js';
+import { LETTERS_PER_SECOND } from './perform.js';
 import { WAIT_MAX } from './script.js';
 import { voiceOf } from './voice.js';
 
@@ -27,6 +28,9 @@ export const characterName = (id, doc) => String(doc.meta.name ?? '').replace(/\
 /** An option worth showing: the first that is not the resting one. @param {{ options: string[], rest: string | null }} entry */
 const shownOption = ({ options, rest }) => options.find((o) => o !== rest) ?? options[0];
 
+/** @param {{ seconds: number }} entry */
+const seconds = (entry) => Math.round(entry.seconds * 10) / 10;
+
 /** How a thing of the contract is written in a script, and what it takes. @param {string} id @param {ContractEntry} entry */
 function markLine(id, entry) {
   switch (entry.type) {
@@ -34,7 +38,8 @@ function markLine(id, entry) {
     case 'option': return `{${id}: ${shownOption(entry)}}: one of ${entry.options.join(', ')}${entry.rest === null ? '' : ` (${entry.rest} at the start)`}.`;
     case 'point': return `{${id}: 1, 0}: a point x, y, each from -1 to 1 (x 1 is right, y 1 is up; 0, 0 at the start).`;
     case 'switch': return `{${id}}: turns it on; {${id}: false} turns it off (off at the start).`;
-    case 'action': return `{${id}}: plays once, ${Math.round(entry.seconds * 10) / 10} s.`;
+    case 'action': return `{${id}}: a gesture, ${seconds(entry)} s.`;
+    case 'hold': return `{${id}}: a gesture that stays until {${id}: false}, the next gesture or your next answer (at least ${seconds(entry)} s).`;
     default: return '';
   }
 }
@@ -57,15 +62,17 @@ export function instructionsOf(name, contract, voice = null) {
   // The lipsync is not the AI's: the text moves it.
   const marks = Object.entries(contract).filter(([, e]) => e.type !== 'lipsync');
   const background = marks.flatMap(([id, e]) => (e.type === 'switch' ? [`{${id}}`] : []));
+  const gestures = marks.some(([, e]) => e.type === 'action' || e.type === 'hold');
   return [
     `You give voice and body to ${name}, a character on the screen. Write only what ${name} says, as plain text to be spoken (no Markdown, lists or emoji), with marks between braces for what ${name} does.${voice?.kind === 'normal' ? ' Write in Spanish: the voice speaks only Spanish.' : ''}`,
     '',
-    'A mark happens when the voice reaches it: put it right before the words it goes with. Marks are never shown nor spoken. What a mark sets or turns on stays, in your next answers too, until another mark changes it. Use only these marks, written exactly like this:',
+    'A mark happens when the voice reaches it: put it right before the words it goes with. Marks are never shown nor spoken. What a mark sets or turns on (not a gesture) stays, in your next answers too, until another mark changes it. Use only these marks, written exactly like this:',
     '',
     `- {wait: 0.5}: a pause, in seconds (up to ${WAIT_MAX}).`,
     ...marks.map(([id, e]) => `- ${markLine(id, e)} ${e.about.replace(/\s+/g, ' ')}`),
     '',
-    `A few marks are enough: two actions together overlap, so leave words or a wait between them, and change a feeling back when it no longer fits.${background.length ? ` What goes on in the background, as breathing or blinking, starts only when a mark turns it on: do it once, in your first answer, with the ones of ${background.join(' ')} that are for that.` : ''}`,
+    ...(gestures ? [`Gestures go one at a time, in order, and each plays to its end; the voice does not wait for them. One that comes too soon waits for the one before, and arrives late for its words: count the seconds of each (about ${LETTERS_PER_SECOND} letters are said in a second), and leave enough words or a wait before the next.`, ''] : []),
+    `A few marks are enough: change a feeling back when it no longer fits.${background.length ? ` What goes on in the background, as breathing or blinking, starts only when a mark turns it on: do it once, in your first answer, with the ones of ${background.join(' ')} that are for that.` : ''}`,
     '',
     `Example: ${exampleScript(contract, voice)}`,
   ].join('\n');
@@ -116,9 +123,9 @@ export function componentModule(id, doc, assets, runtime, sound = null, file = `
 ${voice ? spokenHelp(create, voice, 'file' in sound ? sound.file : null) : `//   With a voice, which the page plays: perform(script, { delay, duration }), in seconds, fits the voice's length;
 //   or character.sync(letter) as the voice says at which letter of talk.text it is.
 `}//   character.set({ … })      params at once, for what moves all the time (a number, an option, or { x, y })
-//   character.stop()          it stops talking; what is on stays on
+//   character.stop()          it stops talking and its gestures end; the background stays on
 //
-//   A new script replaces the one that plays. Nothing starts by itself: a mark turns on what goes on in the background${background ? `,
+//   A new script replaces the one that plays; the gesture it was in ends, and the ones that waited are dropped. Nothing starts by itself: a mark turns on what goes on in the background${background ? `,
 //   once: character.perform('${background}')` : ''}.
 //   contract                  what it takes, as data
 //   instructions              the same as text, for the prompt of the AI that writes the scripts

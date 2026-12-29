@@ -6,8 +6,8 @@
 //   import { createPlayer } from './player.js';
 //   const player = createPlayer(document.querySelector('svg'), doc);  // doc: the document's JSON
 //   player.play('idle');                       // puppet clips stack (decision 16): idle, then talk on top
-//   player.play('talk');                       // a loop goes on until stopped; a once clip leaves at its end
-//   player.stop('talk');                       // goes out with its fade; stop() stops them all
+//   player.play('talk');                       // a loop goes on until stopped; gestures (once, hold) go one at a time
+//   player.stop('talk');                       // goes out with its fade (a hold ends its round); stop() stops them all
 //   player.set({ head_turn: 0.5 });            // params: the poses they blend show, playing or not
 //   player.play('intro');                      // a scene (Animate) plays alone, from its start
 //   player.show({ clip: 'wave', t: 0.3 });     // one moment, still
@@ -30,7 +30,7 @@
 
 import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { FRAME_MAX, advance, clear, createLive, isBusy, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
+import { FRAME_MAX, advance, clear, createLive, endGestures, isBusy, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
 import { act, createActing, finish, hush, isOver, letterAt, say, syncTo } from '../core/perform.js';
 import { contractOf } from '../core/contract.js';
 import { readAiaFile } from '../core/aiaFile.js';
@@ -207,8 +207,8 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
       draw();
     },
     /**
-     * Plays a clip from its start. A puppet clip goes on top of the others that play (a loop until stopped, a once
-     * clip to its end); a scene plays alone.
+     * Plays a clip from its start. A puppet clip goes with the others that play: the background until it is stopped, and
+     * a gesture (once or hold) over it, when the ones before end; a scene plays alone.
      * @param {string} id
      */
     play(id) {
@@ -232,13 +232,14 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
     },
     /**
      * Acts a script: text with marks of what it does at that word ({mood: happy}, {wave}, {wait: 0.5}). It replaces the
-     * one that plays; what is on stays on. With no text, the script comes in pieces: `add` each one, then `end`.
+     * one that plays; the background stays on, the gesture that plays ends and the ones that wait are dropped. With no text, the script comes in pieces: `add` each one, then `end`.
      * @param {string} [text] @param {PerformOptions} [options] @returns {Performance}
      */
     perform(text, { delay, duration, voice: heard = true } = {}) {
       if (text !== undefined && typeof text !== 'string') throw new Error('perform takes a text; for one that comes in pieces: const talk = perform(), then talk.add(piece) and talk.end()');
       leaveMoment();
       endScript();
+      endGestures(live, current);
       // Asked for, even if the length of the page's audio is not known yet (NaN).
       const theirs = (delay ?? null) !== null || (duration ?? null) !== null;
       const voice = heard && speaker && !theirs ? voiceOf(current) : null;
@@ -288,13 +289,15 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
       syncTo(script.acting, letter);
       runLive();
     },
-    /** Ends the script: it stops talking and its mouth closes. What is on, as the breathing, goes on. */
+    /** Ends the script: it stops talking, its mouth closes and its gestures end. The background, as the breathing, goes on. */
     hush() {
       endScript();
+      endGestures(live, current);
       if (!clip) runLive();
     },
     /**
-     * Stops a puppet clip (it goes out with its fade), or everything with no id, the script too (a scene stops where it is).
+     * Stops a puppet clip (the background goes out with its fade; a gesture always ends, so a hold ends its round and goes
+     * out), or everything at once with no id, the script too (a scene stops where it is).
      * @param {string} [id]
      */
     stop(id) {

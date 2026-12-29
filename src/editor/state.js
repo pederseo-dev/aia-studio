@@ -9,7 +9,7 @@ import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnVa
 import { scenesOf } from '../core/film.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
-import { advance as advanceLive, createLive, isBusy, momentOf as liveMoment, play as playLive, set as setLiveParams, shownOf, stop as stopLive } from '../core/live.js';
+import { advance as advanceLive, createLive, isBusy, momentOf as liveMoment, play as playLive, set as setLiveParams, shownOf, stop as stopLive, waitingOf } from '../core/live.js';
 import { act, createActing, finish, hush, isOver, say } from '../core/perform.js';
 import { voiceOf } from '../core/voice.js';
 import { speaker, stopTrying } from './voice.js';
@@ -616,18 +616,22 @@ export function setLive(on) {
   changed();
 }
 
+/** The gestures that wait their turn in Live, in order. */
+export const liveWaiting = () => (state.live ? waitingOf(liveLayer) : []);
+
 /** What plays in Live, bottom first: each clip's weight and progress (for its bar). */
 export const livePlaying = () => (state.live && state.saved ? shownOf(liveLayer, state.saved) : []);
 
 /**
- * A click on a clip in Live: a loop that plays stops (with its fade); anything else starts (again) on top.
+ * A click on a clip in Live: one that goes on until it is stopped, stops (a hold ends its round first); anything else
+ * plays, a gesture after the ones before it.
  * @param {string} id
  */
 export function liveClick(id) {
   const doc = state.saved;
   const clip = doc ? findObject(doc, id) : undefined;
   if (!doc || !clip || !state.live) return;
-  const on = livePlaying().find((s) => s.clip === id && !s.stopping);
+  const on = livePlaying().some((s) => s.clip === id && !s.stopping) || liveWaiting().includes(id);
   cutScript();
   if (on && (clip.loop ?? 'once') !== 'once') stopLive(liveLayer, doc, id);
   else playLive(liveLayer, doc, id);

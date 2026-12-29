@@ -8,12 +8,13 @@
 // playhead. Keying, as v1's: a click on a key picks it (its curve and Delete key show on the bar's right, Del deletes it)
 // and a drag moves it; a ◆ of All keys or of an object's row drags that whole moment. ◆ Key keys the selection at the
 // playhead, ◆ Setup the setup's values of all the clip animates, ◆ Pose… what a pose sets; a channel's ◇ keys it and
-// × deletes its track. Scale keys makes a new Length stretch the keys.
+// × deletes its track. Scale keys makes a new Length stretch the keys. A clip that holds shows its round as a band, with a
+// mark at each end on the ruler to drag.
 
 import { findObject } from '../core/document.js';
-import { ANIMATABLE, EASES, NOW_AND_THEN, easeError, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
+import { ANIMATABLE, EASES, HOLD, NOW_AND_THEN, easeError, holdOf, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
 import { scenesOf } from '../core/film.js';
-import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
+import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledHold, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { FADE } from '../core/live.js';
 import { icon } from './icons.js';
 import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, shownParam, state } from './state.js';
@@ -82,7 +83,7 @@ function channelKeys(tracks, channel) {
 }
 
 /** The class a key's ◆ gets from its curves: one color per kind (several different: mixed). @param {string[]} eases */
-const easeClass = (eases) => (new Set(eases).size > 1 ? 'mixed' : eases[0] === 'all' ? 'all' : eases[0] === 'linear' ? 'linear' : eases[0] === 'step' ? 'step' : eases[0] === 'bezier' ? 'bezier' : 'ease');
+const easeClass = (eases) => (new Set(eases).size > 1 ? 'mixed' : eases[0] === 'all' ? 'all' : eases[0] === 'linear' ? 'linear' : eases[0] === 'step' ? 'step' : eases[0] === 'smooth' ? 'smooth' : eases[0] === 'bezier' ? 'bezier' : 'ease');
 
 /** A value as a row says it. @param {unknown} v @param {string} prop */
 function valueText(v, prop) {
@@ -256,6 +257,48 @@ function dragKey(event, clip, channel, which, t0, key, pxPerSecond) {
   window.addEventListener('pointercancel', up);
 }
 
+/** A hold clip's marks where they are now, kept in order inside it. @param {DocObject} clip @param {number} from @param {number} to */
+function setHold(clip, from, to) {
+  const duration = Number(clip.duration ?? 1);
+  const [a, b] = [from, to].map((t) => roundTime(Math.min(duration, Math.max(0, t))));
+  void run([{ op: 'set', target: clip.id, props: { holdFrom: Math.min(a, b), holdTo: Math.max(a, b) } }], { note: `${clip.id} holds from ${short(Math.min(a, b))} to ${short(Math.max(a, b))} s` });
+}
+
+/**
+ * Drags a mark of a hold clip along the ruler; it stops at the other one.
+ * @param {PointerEvent} event @param {DocObject} clip @param {0 | 1} which @param {HTMLElement} mark @param {HTMLElement} band
+ * @param {number} pxPerSecond
+ */
+function dragMark(event, clip, which, mark, band, pxPerSecond) {
+  if (event.button !== 0) return;
+  event.stopPropagation();
+  event.preventDefault();
+  if (state.playing) stop();
+  const marks = holdOf(clip);
+  const start = marks[which];
+  const x0 = event.clientX;
+  const [left0, band0, width0] = [mark, band, band].map((e, i) => parseFloat(i === 2 ? e.style.width : e.style.left));
+  const [min, max] = which === 0 ? [0, marks[1]] : [marks[0], Number(clip.duration ?? 1)];
+  /** @param {PointerEvent} e */
+  const move = (e) => {
+    marks[which] = Math.min(max, Math.max(min, Math.round((start + (e.clientX - x0) / pxPerSecond) * 100) / 100));
+    const by = (marks[which] - start) * pxPerSecond;
+    mark.style.left = `${left0 + by}px`;
+    band.style.left = `${band0 + (which === 0 ? by : 0)}px`;
+    band.style.width = `${width0 + (which === 0 ? -by : by)}px`;
+    mark.title = `${short(marks[which])} s`;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (marks[which] !== start) setHold(clip, marks[0], marks[1]);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
 /** The px per second of the lanes for the clip's length. @param {number} duration */
 function scaleOf(duration) {
   const lanes = Math.max(120, panel.clientWidth - LABEL - 2 * PAD - 12);
@@ -287,7 +330,7 @@ export function togglePlay() {
   if (state.playing) return stop();
   state.playing = true;
   const duration = Number(clip.duration ?? 1);
-  const once = ['once', NOW_AND_THEN].includes(String(clip.loop ?? 'once'));
+  const once = ['once', HOLD, NOW_AND_THEN].includes(String(clip.loop ?? 'once'));
   // A once clip at its end plays again from the start.
   const from = once && state.time >= duration - 1e-6 ? 0 : state.time;
   /** @type {number | null} */
@@ -437,13 +480,13 @@ export function renderTimeline() {
   length.addEventListener('change', () => {
     const d = Number(length.value);
     if (!Number.isFinite(d) || d < 0.01 || d === duration) return renderTimeline();
-    const last = keyTimes(clip).at(-1) ?? 0;
+    const last = Math.max(keyTimes(clip).at(-1) ?? 0, clip.loop === HOLD ? Number(clip.holdTo ?? 0) : 0);
     if (scaleKeys && last > 0) {
-      void setTracks(clip, scaledTracks(tracks, d / duration), `${clip.id}: scale keys ${short(duration)} → ${short(d)} s`, { duration: d });
+      void setTracks(clip, scaledTracks(tracks, d / duration), `${clip.id}: scale keys ${short(duration)} → ${short(d)} s`, { duration: d, ...scaledHold(clip, d / duration) });
       return setTime(roundTime(Math.min(d, (state.time * d) / duration)));
     }
     if (d < last - 1e-9) {
-      notify(`${clip.id} has keys up to ${short(last)} s: tick Scale keys to squeeze them into ${short(d)} s, or move or delete them first`);
+      notify(`${clip.id} has keys or marks up to ${short(last)} s: tick Scale keys to squeeze them into ${short(d)} s, or move or delete them first`);
       return renderTimeline();
     }
     void run([{ op: 'set', target: clip.id, props: { duration: d } }], { note: `${clip.id} ${short(d)} s long` });
@@ -457,15 +500,41 @@ export function renderTimeline() {
   scaleLabel.title = 'When on, a new Length stretches or squeezes every key in proportion (one undo step)';
   scaleLabel.append(scale, ' Scale keys');
   const loop = /** @type {HTMLSelectElement} */ (el('select'));
-  for (const mode of ['once', 'loop', 'pingpong', ...(isPuppet(clip) ? [NOW_AND_THEN] : [])]) loop.add(new Option(mode.replaceAll('-', ' '), mode));
+  for (const mode of ['once', ...(isPuppet(clip) ? [HOLD] : []), 'loop', 'pingpong', ...(isPuppet(clip) ? [NOW_AND_THEN] : [])]) loop.add(new Option(mode.replaceAll('-', ' '), mode));
   loop.value = String(clip.loop ?? 'once');
-  loop.title = 'once holds the end; loop starts over; pingpong goes back and forth; now and then (in Live) plays again by itself every 2 to 6 s, at uneven times: a blink';
-  loop.addEventListener('change', () => void run([{ op: 'set', target: clip.id, props: { loop: loop.value } }], { note: `${clip.id} plays ${loop.value.replaceAll('-', ' ')}` }));
+  loop.title = 'once stays at the end; hold (in Live) comes in, goes round between its two marks until it is let go, and goes out: thinking; loop starts over; pingpong goes back and forth; now and then (in Live) plays again by itself every 2 to 6 s, at uneven times: a blink';
+  // A clip's first hold gets its marks, its middle third; so does one whose old marks are past its length now.
+  const fit = typeof clip.holdTo === 'number' && clip.holdTo <= duration;
+  const marks = () => (loop.value === HOLD && !fit ? { holdFrom: roundTime(duration / 3), holdTo: roundTime((duration * 2) / 3) } : {});
+  loop.addEventListener('change', () => void run([{ op: 'set', target: clip.id, props: { loop: loop.value, ...marks() } }], { note: `${clip.id} plays ${loop.value.replaceAll('-', ' ')}` }));
   const lengthLabel = el('label', 'tl-field', 'Length ');
   lengthLabel.append(length, ' s');
   const loopLabel = el('label', 'tl-field', 'Loop ');
   loopLabel.append(loop);
   left.append(time, lengthLabel, scaleLabel, loopLabel);
+  if (clip.loop === HOLD) {
+    const held = holdOf(clip);
+    const inputs = held.map((t, i) => {
+      const input = /** @type {HTMLInputElement} */ (el('input'));
+      Object.assign(input, { type: 'number', min: '0', step: '0.05', value: short(t) });
+      input.setAttribute('aria-label', i ? 'The hold ends at, in seconds' : 'The hold starts at, in seconds');
+      input.addEventListener('change', () => {
+        const next = [...held];
+        next[i] = Number(input.value);
+        if (!input.value.trim() || !Number.isFinite(next[i]) || next[i] < 0 || next[i] === held[i]) return renderTimeline();
+        if (next[i] > duration || next[0] > next[1]) {
+          notify(next[i] > duration ? `${clip.id} is ${short(duration)} s long: its hold ends inside it` : 'A hold starts before it ends');
+          return renderTimeline();
+        }
+        setHold(clip, next[0], next[1]);
+      });
+      return input;
+    });
+    const holdLabel = el('label', 'tl-field', 'Round ');
+    holdLabel.title = 'What the clip repeats while it holds, in seconds (or drag its marks on the ruler). Key the same values at both ends, so it does not jump; the same time twice stays still there';
+    holdLabel.append(inputs[0], ' to ', inputs[1], ' s');
+    left.append(holdLabel);
+  }
   if (state.mode === 'puppet' && isPuppet(clip)) {
     const fade = /** @type {HTMLInputElement} */ (el('input'));
     fade.type = 'number';
@@ -648,6 +717,21 @@ export function renderTimeline() {
           onName: object && object.type !== 'param' ? () => select(objectId) : undefined,
         }),
       );
+    }
+  }
+
+  if (clip.loop === HOLD) {
+    const held = holdOf(clip);
+    const band = el('div', 'tl-hold');
+    band.style.left = `${LABEL + x(held[0])}px`;
+    band.style.width = `${(held[1] - held[0]) * pps}px`;
+    rows.append(band);
+    for (const i of /** @type {const} */ ([0, 1])) {
+      const mark = el('div', `tl-mark ${i ? 'to' : 'from'}`);
+      mark.style.left = `${x(held[i])}px`;
+      mark.title = `The round ${i ? 'ends' : 'starts'} at ${short(held[i])} s: drag to move it`;
+      mark.addEventListener('pointerdown', (event) => dragMark(event, clip, i, mark, band, pps));
+      rulerLane.append(mark);
     }
   }
 

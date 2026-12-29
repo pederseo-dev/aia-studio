@@ -255,13 +255,15 @@ Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip wi
 - What can be animated: a bone's x, y, rotation; a layer's x, y, rotation, scaleX, scaleY, opacity, visible; a
   switch's active (its variant, changing at the key); a part's fill, stroke, fillOpacity, strokeOpacity,
   strokeWidth, visible; a named point's x, y. Colors blend per channel.
-- --ease is the curve of the stretch leaving a key: linear, step (holds), ease-in, ease-out, ease-in-out, or
+- --ease is the curve of the stretch leaving a key: linear, smooth, step (holds), ease-in, ease-out, ease-in-out, or
   x1,y1,x2,y2 (CSS's cubic-bezier). Ease out of a pose to make it settle; step for a cut.
+- smooth is for a movement of several keys: it goes through each one without slowing down and stops only where the
+  movement turns or ends (ease-in-out stops at every key, and looks like a robot). Give it to every key of the movement.
 - aia keys <doc> <clip> lists the keys; aia key … --at t --delete [targets] takes some away; aia key … --at t --to t2
   [targets] moves them in time; aia key … --at t --ease ease-out [targets] (no values) changes their curve; aia key …
   --at t --setup keys the setup's values of all the clip animates (back to rest); aia key … --pose <clip>
   copies what a pose sets as keys at t; aia clip <doc> <clip> --duration 2 --stretch changes the length, keys with it;
-  --loop loop (a cycle: make its last key equal its first) or pingpong (and now-and-then, for a puppet clip). aia clip <doc> lists scenes, puppet clips,
+  --loop loop (a cycle: make its last key equal its first) or pingpong (and now-and-then or hold, for a puppet clip). aia clip <doc> lists scenes, puppet clips,
   poses and params.
 - In a scene, a pose is copied as keys: aia key puppet intro --at 2 --pose happy.
 
@@ -297,12 +299,24 @@ pose changes from the setup adds on top of whatever else plays. A pose sits once
   expressions instead of repeating keys. A pose keys no params.
 
 Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ Live does the same).
-- Each clip changes only what it keys, so idle (the body), talk (viseme) and blink (the lids) add up; where two key
-  the same thing, the one started last wins. A clip that loops plays until it is stopped; a once clip leaves at
-  its end. Playing a clip that plays starts it again from its start. Keep each clip to what it is about: an idle
-  that keys the eyes would fight a look the app sets.
-- Each clip comes in and goes out with its fade: aia clip puppet blink --fade 0.05 (0.2 s by default; 0 cuts; a once
-  clip's is at most half its length). Numbers and colors blend over the fade; what is not a number (a switch's
+- How a clip repeats says what it is:
+  - The background (--loop loop, pingpong or now-and-then) plays until it is stopped, all of it together: idle (the
+    body), talk (viseme) and blink (the lids) add up. Where two key the same thing, the one started last wins.
+  - A gesture (once, or hold) goes over the background, also over one started later: what both key is the gesture's
+    while it lasts. Gestures go one at a time, in order: one asked for while another plays waits for it to end.
+    A gesture always ends, so stopping a once clip does nothing.
+- A gesture that stays (thinking, listening, leaning) is a hold: it comes in, goes round between two marks, and goes out
+  when it is stopped or another gesture waits, once its round ends (so make rounds short, about 1 s).
+    aia key puppet think --at 0.4 --pose thinking --puppet        (in: from the rest to the pose)
+    aia key puppet think --at 0.9 neck.rotation+=4                (the round: something small that moves)
+    aia key puppet think --at 1.4 --pose thinking                 (the round ends as it starts)
+    aia key puppet think --at 1.8 --setup                         (out: back to the rest)
+    aia clip puppet think --hold 0.4,1.4                          (its marks; it answers what jumps, if anything)
+- Make every gesture leave the rest and come back to it (--setup at its end). Leave the mouth to the lipsync and the mood:
+  a gesture that wants a face keys the mood, not the points of the mouth.
+- Keep each clip to what it is about: an idle that keys the eyes would fight a look the app sets.
+- Each clip comes in and goes out with its fade: aia clip puppet blink --fade 0.05 (0.2 s by default; 0 cuts; one that
+  ends has at most half its length). Numbers and colors blend over the fade; what is not a number (a switch's
   variant, visible, an enum param like a mood) changes at half of it.
 - The app sets the params; a clip that keys one wins by its weight while it plays.
 - See what an app would show with a script of steps (<time> play <clip>, <time> stop [<clip>], <time> set p=v,…):
@@ -317,15 +331,16 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   {param: value} sets a param, over a moment (a number, an option, or a point's x, y); {clip} plays a clip and {clip:
   false} stops it; {wait: 0.5} is a pause. The names are the document's ids. A mark that does not fit the contract does
   nothing and is not said; the answer names it. The text moves the lipsync param (aia param … --lipsync), and the
-  mouth closes at its pauses. What a mark sets or starts stays until another mark: begin with {breathe} {blink}.
+  mouth closes at its pauses. A param or a background clip stays until another mark: begin with {breathe} {blink}.
+  The voice does not wait for the gestures: the answer says which ones came late, waiting for the one before. A new
+  script drops the gestures that wait, and the one that plays ends.
   Where the mouth and another param change the same switch, the mouth shows while it talks. Points and bones add up.
 - Its own voice: aia voice puppet normal --speaker pablo --pitch 0.9 (it speaks, only Spanish), or babble (made-up
   syllables, for any language). Then perform is heard, in the editor's Live and in the component: the mouth and the marks
   go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any.
 - The app's AI drives the character from its contract (aia contract puppet; contract in its component): every
   param and puppet clip by its name, with the values it takes and its description. Describe each one the AI
-  chooses: "0 serious, 100 laughing out loud" says more than its name. Two clips that animate the same thing do not
-  add up, so say in the description what a clip moves when it matters.
+  chooses: "0 serious, 100 laughing out loud" says more than its name. The contract says how long each gesture is.
 - To put the character in an app: aia export puppet --format component (puppet.js, one ES module with everything inside):
     import { createPuppet, contract, instructions } from './puppet.js';
     const puppet = createPuppet(document.querySelector('#character'));

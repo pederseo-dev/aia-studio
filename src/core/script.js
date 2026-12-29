@@ -112,7 +112,7 @@ export function actionOf(contract, mark) {
   const entry = Object.hasOwn(contract, id) ? contract[id] : undefined;
   if (!entry) return { problem: `there is no "${id}"` };
   if (entry.type === 'lipsync') return { problem: `${id} is the mouth: the text moves it` };
-  if (entry.type === 'action' || entry.type === 'switch') {
+  if (entry.type === 'action' || entry.type === 'hold' || entry.type === 'switch') {
     if (word === undefined || TRUE.includes(word)) return { do: 'play', id };
     if (FALSE.includes(word)) return { do: 'stop', id };
     return { problem: `${id} takes true or false, or nothing: {${id}}` };

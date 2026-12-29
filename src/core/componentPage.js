@@ -83,7 +83,7 @@ function marksOf(id, e) {
   if (e.type === 'option') return e.options.map((o) => '{' + id + ': ' + o + '}');
   if (e.type === 'number') return [...new Set([e.min, e.rest, e.max])].sort((a, b) => a - b).map((n) => '{' + id + ': ' + n + '}');
   if (e.type === 'point') return ['1, 0', '-1, 0', '0, 1', '0, -1', '0, 0'].map((p) => '{' + id + ': ' + p + '}');
-  if (e.type === 'switch') return ['{' + id + '}', '{' + id + ': false}'];
+  if (e.type === 'switch' || e.type === 'hold') return ['{' + id + '}', '{' + id + ': false}'];
   return e.type === 'action' ? ['{' + id + '}'] : [];
 }
 for (const [id, e] of [...Object.entries(contract), ['wait', { about: 'A pause, in seconds' }]]) {

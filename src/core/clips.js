@@ -5,10 +5,10 @@
 // - renaming an object, a point, a param or a pose follows into the tracks and stops;
 // - deleting what a track animates (or a switch's variant a key shows) drops it, and a stop whose pose or option is
 //   gone (or that no longer fits the param) goes; undo brings them back;
-// - only a puppet clip plays now and then; a character has one lipsync (src/core/lipsync.js).
+// - only a puppet clip plays now and then or holds, with its marks in order inside it; a character has one lipsync (src/core/lipsync.js).
 
 import { childrenOf, findObject } from './document.js';
-import { ANIMATABLE, NOW_AND_THEN, PAD_CELLS, channelOf, evaluate, hasOptions, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
+import { ANIMATABLE, HOLD, NOW_AND_THEN, PAD_CELLS, channelOf, evaluate, hasOptions, holdOf, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, roundOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 import { scriptNamesError } from './lipsync.js';
 import { VOICE_PROPS } from './voice.js';
@@ -85,7 +85,13 @@ export function clipsError(doc) {
   for (const clip of doc.objects) {
     if (clip.type !== 'clip') continue;
     if (clip.loop === NOW_AND_THEN && !isPuppet(clip)) return `clip ${clip.id}: only a puppet clip plays ${NOW_AND_THEN}`;
+    if (clip.loop === HOLD && !isPuppet(clip)) return `clip ${clip.id}: only a puppet clip holds`;
     const duration = Number(clip.duration ?? 1);
+    if (clip.loop === HOLD) {
+      const [from, to] = holdOf(clip);
+      if (from > to + 1e-9) return `clip ${clip.id}: its hold ends (${to} s) before it starts (${from} s)`;
+      if (to > duration + 1e-9) return `clip ${clip.id}: its hold ends at ${to} s, past the clip's end (duration ${duration})`;
+    }
     for (const [target, properties] of Object.entries(tracksOf(clip))) {
       for (const [property, keys] of Object.entries(properties)) {
         const where = `clip ${clip.id}, ${target}.${property}`;
@@ -235,8 +241,8 @@ export function mendClips(before, after, ops) {
     if (clip.type !== 'clip') continue;
     /** @type {Record<string, unknown>} */
     const props = {};
-    // Made a scene or a pose, it cannot play now and then.
-    if (clip.loop === NOW_AND_THEN && !isPuppet(clip) && !setLoop.has(clip.id)) props.loop = 'once';
+    // Made a scene or a pose, it cannot play now and then, nor hold.
+    if ((clip.loop === NOW_AND_THEN || clip.loop === HOLD) && !isPuppet(clip) && !setLoop.has(clip.id)) props.loop = 'once';
     if (!setTracks.has(clip.id)) {
       /** @type {Tracks} */
       const kept = {};
@@ -401,7 +407,7 @@ export function ownValue(doc, clip, target, property, t) {
   const setup = setupValue(doc, target, property);
   const keys = tracksOf(clip)[target]?.[property];
   const channel = channelOf(doc, target, property);
-  return keys && channel ? trackValue(keys, t, channel.kind, setup) : setup;
+  return keys && channel ? trackValue(keys, t, channel.kind, setup, roundOf(clip)) : setup;
 }
 
 /**
@@ -526,6 +532,23 @@ export function withoutDrivers(doc) {
     param.stops = sortedStops(stops);
   }
   return { ...doc, objects };
+}
+
+/** A hold clip's marks as its times are scaled (to stretch it), or none. @param {DocObject} clip @param {number} factor @returns {Record<string, number>} */
+export function scaledHold(clip, factor) {
+  return Object.fromEntries(['holdFrom', 'holdTo'].flatMap((p) => (typeof clip[p] === 'number' ? [[p, roundTime(Number(clip[p]) * factor)]] : [])));
+}
+
+/** What a hold clip jumps at the end of each round: its values at both marks differ. @param {Doc} doc @param {DocObject} clip @returns {string[]} */
+export function holdJumps(doc, clip) {
+  if (clip.loop !== HOLD) return [];
+  const [from, to] = holdOf(clip);
+  return Object.entries(tracksOf(clip)).flatMap(([target, properties]) =>
+    Object.keys(properties).flatMap((property) => {
+      const [a, b] = [ownValue(doc, clip, target, property, from), ownValue(doc, clip, target, property, to)];
+      return (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) > 0.01 : a !== b) ? [`${target}.${property}`] : [];
+    }),
+  );
 }
 
 /** Every time a clip has a key at, in order. @param {DocObject} clip @returns {number[]} */

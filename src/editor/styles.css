@@ -494,6 +494,11 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .tl-tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 10px; color: var(--soft); pointer-events: none; }
 .tl-tick::after { content: ''; position: absolute; left: 50%; top: 13px; height: 4px; border-left: 1px solid var(--faint); }
 .tl-end { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--faint); pointer-events: none; }
+/* A hold's round: a band over the lanes, and a mark at each end on the ruler. */
+.tl-hold { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-width: 0 1px; pointer-events: none; }
+.tl-mark { position: absolute; top: 0; bottom: 0; width: 9px; background: var(--accent); cursor: ew-resize; touch-action: none; }
+.tl-mark.from { transform: translateX(-100%); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.tl-mark.to { clip-path: polygon(0 0, 100% 0, 0 100%); }
 .tl-row.tl-group .tl-name { font-weight: 600; }
 .tl-row.tl-channel .tl-name { padding-left: 22px; }
 .tl-row.unkeyed .tl-label { opacity: 0.5; }
@@ -504,6 +509,7 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 .tl-key.current { box-shadow: 0 0 0 2px var(--accent); }
 .tl-key.step { background: #f0c03a; }
 .tl-key.ease { background: #b197fc; }
+.tl-key.smooth { background: #ff9ec4; }
 .tl-key.bezier { background: #74c0fc; }
 .tl-key.mixed { background: #f4f0ea; }
 .tl-key.all { background: #9a9187; width: 8px; height: 8px; }
@@ -616,6 +622,7 @@ body[data-view="live"] #right-panel > #params-section:not(.folded) { flex: 1 1 0
 #clip-list .live-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; opacity: 0; background: var(--accent);
   border-radius: 0 2px 2px 0; pointer-events: none; }
 #clip-list .list-row.live-playing .name { color: var(--accent); }
+#clip-list .list-row.live-waiting .meta::after { content: ' · waits'; color: var(--accent); }
 select.param-connect { width: auto; padding: 1px 2px; font-size: 11px; }
 select.param-connect option { background: var(--panel); color: var(--text); }
 /* A pad (decision 15): a square joystick over its 3 × 3 grid of poses. */

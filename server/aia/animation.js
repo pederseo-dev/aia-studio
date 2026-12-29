@@ -7,8 +7,8 @@ import { findObject, newDocument } from '../../src/core/document.js';
 import { verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
-import { channelError, easedKeys, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
-import { ANIMATABLE, NOW_AND_THEN, channelOf, easeError, evaluate, hasOptions, isPose, isScene, isPuppet, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
+import { channelError, easedKeys, holdJumps, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledHold, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
+import { ANIMATABLE, HOLD, NOW_AND_THEN, channelOf, easeError, evaluate, hasOptions, holdOf, isPose, isScene, isPuppet, paramsAt, poseWeights, rangeOf, restOf, setupValue, stopsOf, targetOf, tracksOf, turnValues } from '../../src/core/pose.js';
 import { vertexOps } from '../../src/core/weld.js';
 import { contractOf, undescribed, undescribedIn } from '../../src/core/contract.js';
 import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
@@ -32,7 +32,7 @@ import { AiaError, compactJson, ok, said, short, timeFlag } from './common.js';
 /** --ease: a curve's name or x1,y1,x2,y2. @param {string | true | undefined} value @returns {Ease | undefined} */
 function easeFlag(value) {
   if (value === undefined) return undefined;
-  if (value === true) throw new AiaError('--ease needs a curve: linear, step, ease-in, ease-out, ease-in-out or x1,y1,x2,y2');
+  if (value === true) throw new AiaError('--ease needs a curve: linear, step, smooth, ease-in, ease-out, ease-in-out or x1,y1,x2,y2');
   const parts = value.split(',');
   /** @type {unknown} */
   const ease = parts.length === 4 ? parts.map(Number) : value;
@@ -48,7 +48,13 @@ function clipLine(clip) {
   const what = animates.length ? `; keys at ${times.map(short).join(', ')}; animates ${animates.join(', ')}` : '; no keys yet';
   const about = typeof clip.description === 'string' && clip.description ? ` "${clip.description}"` : '';
   const fade = isScene(clip) || isPose(clip) ? '' : `, fade ${short(Number(clip.fade ?? FADE))} s`;
-  return `${clip.id} (${isScene(clip) ? 'scene' : isPose(clip) ? 'pose' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${fade}${what}${about}`;
+  return `${clip.id} (${isScene(clip) ? 'scene' : isPose(clip) ? 'pose' : 'puppet clip'}): ${short(Number(clip.duration ?? 1))} s, ${clip.loop ?? 'once'}${clip.loop === HOLD ? ` from ${holdOf(clip).map(short).join(' to ')} s` : ''}${fade}${what}${about}`;
+}
+
+/** What a hold jumps at each round, as a note, or ''. @param {Doc} doc @param {DocObject} clip */
+function holdNote(doc, clip) {
+  const jumps = holdJumps(doc, clip);
+  return jumps.length ? `\nIts round jumps: ${jumps.slice(0, 6).join(', ')}${jumps.length > 6 ? ` and ${jumps.length - 6} more` : ''} ${jumps.length === 1 ? 'is' : 'are'} not the same at both marks (${holdOf(clip).map(short).join(' and ')} s). Key the same value at both.` : '';
 }
 
 /** A lipsync's letters, as a note, or ''. @param {DocObject} made */
@@ -237,6 +243,7 @@ export function animationCommands(ctx) {
         '  number  a number param (min, max, rest)       option  an enum param (options, rest)\n' +
         '  point   a pad (x, y from -1 to 1)             action  a clip that plays once (its seconds)\n' +
         '  switch  a clip that goes on until it is turned off (a loop, or one that plays now and then)\n' +
+        '  hold    a clip that stays until it is turned off or another gesture comes (seconds: the least it lasts)\n' +
         '  lipsync the mouth (its shapes, rest): the text moves it\n' +
         'Scenes and poses are left out: an app plays\n' +
         'neither. An exported component has the same as contract, and as text for a prompt as instructions (aia export\n' +
@@ -254,7 +261,7 @@ export function animationCommands(ctx) {
     },
 
     clip: {
-      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|loop|pingpong|now-and-then] [--fade s] [--description "…"] | <clip> --delete]',
+      usage: 'aia clip <doc> [<clip> [--scene | --puppet | --pose] [--duration s [--stretch]] [--loop once|hold|loop|pingpong|now-and-then] [--hold from,to] [--fade s] [--description "…"] | <clip> --delete]',
       summary: 'Lists the scenes, puppet clips, poses and params; makes a clip or changes its length and loop',
       details:
         'A clip holds keys over time (aia key). Time 0 is the setup: a track with no key at 0 starts from the setup.\n' +
@@ -266,8 +273,12 @@ export function animationCommands(ctx) {
         '  its end, t = 1), that params blend: aia param <doc> <param> --stop 1=<pose> puts it at a value. It keys no\n' +
         '  params.\n' +
         '--duration is its length in seconds; with --stretch the keys stretch with it (otherwise a key past the new end\n' +
-        'is refused). --loop: once holds the end, loop starts over, pingpong goes back and forth, and now-and-then (a\n' +
-        'puppet clip, live) plays again by itself every 2 to 6 s, at uneven times, until it is stopped: a blink. --fade: a puppet\n' +
+        'is refused; a hold’s marks stretch too). --loop: once stays at the end, loop starts over, pingpong goes back and\n' +
+        'forth, and two for puppet clips, live: now-and-then plays again by itself every 2 to 6 s, at uneven times, until it\n' +
+        'is stopped (a blink); hold comes in, goes round between two marks until it is let go, and goes out (thinking).\n' +
+        '--hold 0.4,1.6 says its marks and makes it hold; key the same values at both, so the round does not jump (the same\n' +
+        'time twice: it stays still there). Live, a clip that plays once or holds is a gesture: they go one at a time, in\n' +
+        'order, over the others. --fade: a puppet\n' +
         'clip comes in and goes out over that many seconds when it plays live (0.2 by default; 0 cuts). --description\n' +
         'says what it does in a few words (the app’s AI reads it).\n' +
         'Without a clip it lists every clip and param.\n' +
@@ -312,15 +323,22 @@ export function animationCommands(ctx) {
           const d = timeFlag(args.flags.duration, '--duration');
           if (d < 0.01) throw new AiaError('--duration must be at least 0.01 s');
           props.duration = d;
-          if (args.flags.stretch !== undefined && clip) props.tracks = scaledTracks(tracksOf(clip), d / Number(clip.duration ?? 1));
+          if (args.flags.stretch !== undefined && clip) Object.assign(props, { tracks: scaledTracks(tracksOf(clip), d / Number(clip.duration ?? 1)) }, scaledHold(clip, d / Number(clip.duration ?? 1)));
           const last = clip ? (keyTimes(clip).at(-1) ?? 0) : 0;
           if (args.flags.stretch === undefined && last > d + 1e-9) throw new AiaError(`${clipId} has keys up to ${short(last)} s: add --stretch to squeeze them into ${short(d)} s, or move or delete them first (aia key ${id} ${clipId} --at ${short(last)} --to … | --delete)`);
         } else if (args.flags.stretch !== undefined) throw new AiaError('--stretch goes with --duration: the keys stretch to the new length');
         if (args.flags.loop !== undefined) {
-          if (!['once', 'loop', 'pingpong', NOW_AND_THEN].includes(String(args.flags.loop))) throw new AiaError(`--loop is once, loop, pingpong or ${NOW_AND_THEN}`);
+          if (!['once', HOLD, 'loop', 'pingpong', NOW_AND_THEN].includes(String(args.flags.loop))) throw new AiaError(`--loop is once, ${HOLD}, loop, pingpong or ${NOW_AND_THEN}`);
           props.loop = args.flags.loop;
-          if (props.loop === NOW_AND_THEN && !clip && !kinds.length) props.usage = 'puppet';
+          if (props.loop === HOLD && args.flags.hold === undefined && clip?.holdTo === undefined) throw new AiaError('A clip that holds needs its two marks: --hold 0.4,1.6 (where its round starts and ends)');
         }
+        if (args.flags.hold !== undefined) {
+          const marks = String(args.flags.hold).split(',').map((s) => (s.trim() === '' ? NaN : Number(s)));
+          if (marks.length !== 2 || marks.some((n) => !Number.isFinite(n) || n < 0)) throw new AiaError('--hold takes where the round starts and ends, in seconds: --hold 0.4,1.6');
+          if ((props.loop ?? HOLD) !== HOLD) throw new AiaError(`--hold makes the clip hold: it does not go with --loop ${props.loop}`);
+          Object.assign(props, { loop: HOLD, holdFrom: marks[0], holdTo: marks[1] });
+        }
+        if ((props.loop === NOW_AND_THEN || props.loop === HOLD) && !clip && !kinds.length) props.usage = 'puppet';
         if (args.flags.fade !== undefined) {
           /** @type {DocObject} */
           const after = { id: clipId, type: 'clip', parent: null, ...clip, ...props };
@@ -328,14 +346,14 @@ export function animationCommands(ctx) {
           props.fade = timeFlag(args.flags.fade, '--fade');
         }
         if (args.flags.description !== undefined) props.description = args.flags.description === true ? '' : args.flags.description;
-        if (clip && !Object.keys(props).length) return ok(`${clipLine(clip)}\nIts keys: aia keys ${id} ${clipId}.`);
+        if (clip && !Object.keys(props).length) return ok(`${clipLine(clip)}${holdNote(doc, clip)}\nIts keys: aia keys ${id} ${clipId}.`);
         const op = clip ? { op: 'set', target: clipId, props } : { op: 'create', type: 'clip', id: clipId, props };
         const { document: after } = await store.apply(id, [op], { origin: ORIGIN, note: `${clip ? 'Change' : 'Make'} clip ${clipId}` });
         const made = /** @type {DocObject} */ (findObject(after, clipId));
         const gone = clip && isPose(clip) && !isPose(made) ? unstopped(doc, clipId) : '';
         const fade = isPuppet(made) ? fadeOf(made) : 0;
-        const cut = isPuppet(made) && fade < Number(made.fade ?? FADE) ? `\nA once clip comes in and goes out within its length: it plays with a fade of ${short(fade)} s, half of it.` : '';
-        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${cut}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
+        const cut = isPuppet(made) && fade < Number(made.fade ?? FADE) ? `\nIt comes in and goes out within its length: it plays with a fade of ${short(fade)} s, half of it.` : '';
+        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${cut}${holdNote(after, made)}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
       },
     },
 
@@ -352,6 +370,7 @@ export function animationCommands(ctx) {
         '  lip.fill=#c04040          a part’s fill or stroke (none), fillOpacity, strokeOpacity, strokeWidth, visible\n' +
         '  turn=0.5                  a param (only in a puppet clip that plays, not in a pose or a scene)\n' +
         '--ease sets the curve of the stretch leaving these keys: linear (default), step (holds until the next key),\n' +
+        'smooth (through the keys without slowing down, stopping only where the movement turns or ends: give it to every key of it),\n' +
         'ease-in, ease-out, ease-in-out, or x1,y1,x2,y2 (a CSS cubic-bezier). A key at a time that has one replaces it.\n' +
         'A track with no key at 0 starts from the setup. A key past the clip’s end makes it longer (said in the answer).\n' +
         '--delete takes away the keys at t (of the targets or target.property named; all of them when none is named);\n' +

@@ -60,7 +60,7 @@ function names(contract, word) {
     if (entry.type === 'lipsync') continue;
     const { about } = entry;
     if (entry.type === 'action') offer(id, { write: `{${id}}`, about });
-    else if (entry.type === 'switch') {
+    else if (entry.type === 'switch' || entry.type === 'hold') {
       offer(id, { write: `{${id}}`, about });
       offer(id, { write: `{${id}: false}`, about: `Turns ${id} off` });
     } else {
@@ -85,7 +85,7 @@ function values(contract, id, word) {
   }
   if (!entry || entry.type === 'lipsync') return [];
   if (entry.type === 'option') return starting(entry.options, entry.about);
-  if (entry.type === 'action' || entry.type === 'switch') return starting(['true', FALSE[0]], entry.about);
+  if (entry.type === 'action' || entry.type === 'hold' || entry.type === 'switch') return starting(['true', FALSE[0]], entry.about);
   if (entry.type === 'point') {
     const own = /^-?[\d.]+\s*,\s*-?[\d.]+$/.test(word) ? [{ write: full(word), about: entry.about }] : [];
     return [...own, ...Object.entries(PLACES).filter(([name, at]) => name.startsWith(word) || at.startsWith(word)).map(([name, at]) => ({ write: full(at), about: name })).filter((s) => s.write !== own[0]?.write)];

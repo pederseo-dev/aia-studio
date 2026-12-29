@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { renderVoicePanel, setupVoicePanel } from './voicePanel.js';
 import { renderScriptView, setupScriptView } from './scriptView.js';
 import { FRAME_MAX } from '../core/live.js';
-import { cancelScrub, liveClick, livePlaying, liveStopAll, liveTick, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
+import { cancelScrub, liveClick, livePlaying, liveStopAll, liveTick, liveWaiting, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
 /**
@@ -176,7 +176,7 @@ function buildClips(list, clips, poses, params) {
         play.type = 'button';
         play.className = 'icon small';
         const playing = open && state.playing;
-        play.title = state.live ? 'Play it on top of what plays (a loop that plays: stop it)' : playing ? 'Stop' : 'Play the clip';
+        play.title = state.live ? 'Play it: a gesture (once, hold) after the ones before; one that goes on until it is stopped: stop it' : playing ? 'Stop' : 'Play the clip';
         play.setAttribute('aria-label', play.title);
         play.innerHTML = icon(playing ? 'pause' : 'play');
         play.addEventListener('click', (event) => {
@@ -191,7 +191,7 @@ function buildClips(list, clips, poses, params) {
         li.append(meta, play, bar);
       }
       li.addEventListener('click', (event) => {
-        // Live: a click plays a clip on top of the others (again: a loop stops); a pose is not played.
+        // Live: a click plays a clip (again: one that goes on stops); a pose is not played.
         if (state.live) {
           if (poses) return notify('Live plays clips: the params blend the poses.');
           return playLive(clip.id);
@@ -243,9 +243,11 @@ function runLive() {
 /** Live's bars and «Stop all»: each clip that plays shows where it is, fading with its weight. */
 function showLive() {
   const playing = new Map(livePlaying().map((s) => [s.clip, s]));
+  const waiting = new Set(liveWaiting());
   for (const row of clipList.querySelectorAll('[data-clip]')) {
     const shown = playing.get(/** @type {HTMLElement} */ (row).dataset.clip ?? '');
     row.classList.toggle('live-playing', !!shown && !shown.stopping);
+    row.classList.toggle('live-waiting', waiting.has(/** @type {HTMLElement} */ (row).dataset.clip ?? ''));
     const bar = /** @type {HTMLElement | null} */ (row.querySelector('.live-bar'));
     if (!bar) continue;
     bar.style.width = shown ? `${shown.progress * 100}%` : '0';

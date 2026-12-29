@@ -4,9 +4,9 @@
 // (decision 21).
 
 import { findObject } from '../../src/core/document.js';
-import { advance, createLive, momentOf, play, playError, set as setLive, shownOf, steadyRandom, stop } from '../../src/core/live.js';
-import { MARK_GLIDE, act, createActing, finish, letterAt, say } from '../../src/core/perform.js';
-import { evaluate, hasOptions, isScene, paramsAt, poseWeights, restOf, turnValues } from '../../src/core/pose.js';
+import { advance, createLive, isSettled, momentOf, play, playError, set as setLive, shownOf, steadyRandom, stop, waitingOf } from '../../src/core/live.js';
+import { act, createActing, finish, isOver, letterAt, say } from '../../src/core/perform.js';
+import { evaluate, hasOptions, isGesture, isScene, paramsAt, poseWeights, restOf, turnValues } from '../../src/core/pose.js';
 import { AiaError, said, short, timeFlag } from './common.js';
 
 /**
@@ -83,18 +83,36 @@ function sayFlags(doc, flags) {
   const { say: text, live, clip, ...rest } = flags;
   if (typeof text !== 'string' || !text.trim()) throw new AiaError('--say takes what the character says, with its marks: --say "Hello {mood: happy} there {wave}"');
   if (live !== undefined || clip !== undefined) throw new AiaError('--say acts a script by itself: leave --live and --clip out ({name} plays a clip)');
-  // A clip that plays once, or a value on its way, may end after the text.
-  const { length: said, marks } = actingOf(doc, text);
-  const length = Math.max(said, ...marks.map(({ t, action }) => {
-    if (!action || action.do === 'wait' || action.do === 'stop') return t;
-    const clip = findObject(doc, action.id);
-    return t + (action.do === 'set' ? MARK_GLIDE : clip && (clip.loop ?? 'once') === 'once' ? Number(clip.duration ?? 1) : 0);
-  }));
+  // Its gestures, or a value on its way, may end after the text.
+  const length = runOf(doc, text).seconds;
   const strip = Array.from({ length: 8 }, (_, i) => Math.round((length * i * 100) / 7) / 100).join(',');
   const times = rest.at === undefined && rest.times === undefined ? { times: strip } : {};
   // The times and the params are read as a --live script's.
   const { times: moments, params } = /** @type {MomentFlags} */ (momentFlags(doc, { ...rest, ...times, live: '0 stop' }));
   return { clip: null, times: moments, params, say: text };
+}
+
+/** The most a script's gestures are waited for, after its text, in seconds. */
+const AFTER_MAX = 60;
+
+/**
+ * How a script goes: the seconds until it said and did it all, its gestures too, and the gestures that came later than
+ * their marks, waiting for the ones before.
+ * @param {Doc} doc @param {string} text
+ */
+function runOf(doc, text) {
+  const acting = actingOf(doc, text);
+  const live = createLive(steadyRandom());
+  /** @type {Set<import('../../src/core/live.js').Playing>} */
+  const late = new Set();
+  let t = 0;
+  act(acting, live, doc, 0);
+  while (!(isOver(acting) && isSettled(live, doc)) && t < acting.length + AFTER_MAX) {
+    act(acting, live, doc, 1 / SAY_FPS);
+    t += 1 / SAY_FPS;
+    for (const p of live.playing) if (p.waited > 0.05) late.add(p);
+  }
+  return { seconds: Math.max(acting.length, t), late: [...late].map((p) => `${p.clip} ${short(p.waited)} s`) };
 }
 
 /**
@@ -105,7 +123,9 @@ export function sayText(doc, text) {
   const { length, marks, text: clean } = actingOf(doc, text);
   const done = marks.filter((m) => !m.problem).map((m) => `${short(m.t)} s ${m.mark}`);
   const ignored = marks.flatMap((m) => (m.problem ? [`\n  Ignored ${m.mark}: ${m.problem} (aia contract <doc> says what it takes)`] : m.action?.taken ? [`\n  Out of range ${m.mark}: acted as ${m.action.taken}`] : []));
-  return `The script lasts ${short(length)} s${clean ? '' : ' (it says nothing)'}${done.length ? `; marks at ${done.join(', ')}` : ''}.${ignored.join('')}`;
+  const { late } = runOf(doc, text);
+  const after = late.length ? `\n  Gestures that waited for the one before: ${late.join(', ')} after their marks.` : '';
+  return `The script lasts ${short(length)} s${clean ? '' : ' (it says nothing)'}${done.length ? `; marks at ${done.join(', ')}` : ''}.${after}${ignored.join('')}`;
 }
 
 /** What a --say script says around a moment: "…good to [s]ee you…". @param {import('../../src/core/perform.js').Acting} acting */
@@ -246,11 +266,14 @@ export function momentText(doc, moment, t) {
     const live = acted ? acted.live : liveAt(doc, moment, t ?? 0);
     const plays = shownOf(live, doc).map((s) => {
       const clip = /** @type {DocObject} */ (findObject(doc, s.clip));
-      const going = s.stopping || (s.weight < 1 && (clip.loop ?? 'once') === 'once' && s.progress > 0.5) ? ' going out' : s.weight < 1 ? ' coming in' : '';
+      const going = s.stopping || (s.weight < 1 && isGesture(clip) && s.progress > 0.5) ? ' going out' : s.weight < 1 ? ' coming in' : '';
       if (s.waiting) return `${s.clip} on, waiting to play again`;
       const d = Number(clip.duration ?? 1);
+      if (s.rounding) return `${s.clip} ${Math.round(s.weight * 100)} % ending its round (${short(s.t)}/${short(d)} s)`;
       return `${s.clip} ${Math.round(s.weight * 100)} %${going} (${short(s.progress * d)}/${short(d)} s)`;
     });
+    const waits = waitingOf(live);
+    if (waits.length) plays.push(`${waits.join(', ')} waiting ${waits.length === 1 ? 'its turn' : 'their turns'}`);
     const params = paramsShown(doc, paramsAt(doc, momentOf(live, doc)), live.params);
     return [`${acted ? `at ${short(t ?? 0)} s, ${sayingText(acted.acting)}` : `live at ${short(t ?? 0)} s`}: ${plays.join(', ') || 'nothing plays'}`, params.length ? `params ${params.map(([n, v]) => `${n} ${said(v)}`).join(', ')}` : ''].filter(Boolean).join('; ');
   }

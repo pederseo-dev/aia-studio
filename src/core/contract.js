@@ -8,10 +8,12 @@
 //   option  an enum param        { options, rest }
 //   lipsync the mouth            { options, rest }: the text moves it
 //   point   a pad                { rest: [x, y] }, each from -1 to 1 (up is y 1)
-//   switch  a clip that goes on until it is turned off (a loop, or one that plays now and then)
-//   action  a clip that plays once { seconds }
+//   switch  a clip of the background, that goes on until it is turned off (a loop, or one that plays now and then)
+//   action  a gesture that plays once { seconds }
+//   hold    a gesture that stays until it is turned off or another comes { seconds }: the least it lasts, with one round
 
-import { NOW_AND_THEN, hasOptions, isPuppet, optionsOf, rangeOf, restOf, stopsOf } from './pose.js';
+import { secondsOf } from './live.js';
+import { HOLD, NOW_AND_THEN, hasOptions, isGesture, isPuppet, optionsOf, rangeOf, restOf, stopsOf } from './pose.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -19,7 +21,8 @@ import { NOW_AND_THEN, hasOptions, isPuppet, optionsOf, rangeOf, restOf, stopsOf
  * @typedef {{ about: string }} Common its description, or a generic one
  * @typedef {({ type: 'number', min: number, max: number, rest: number } | { type: 'option', options: string[], rest: string | null }
  *   | { type: 'lipsync', options: string[], rest: string | null }
- *   | { type: 'point', rest: [number, number] } | { type: 'switch' } | { type: 'action', seconds: number }) & Common} ContractEntry
+ *   | { type: 'point', rest: [number, number] } | { type: 'switch' } | { type: 'action', seconds: number }
+ *   | { type: 'hold', seconds: number }) & Common} ContractEntry
  * @typedef {Record<string, ContractEntry>} Contract
  */
 
@@ -33,6 +36,7 @@ const described = (o) => (typeof o.description === 'string' ? o.description.trim
 function generic(o, type) {
   if (type === 'lipsync') return 'The mouth: what the character says moves it';
   if (type === 'action') return `Plays ${o.id} once`;
+  if (type === 'hold') return `Plays ${o.id} and stays in it, until it is turned off or another gesture comes`;
   if (type === 'switch' && o.loop === NOW_AND_THEN) return `Plays ${o.id} now and then, until it is turned off`;
   if (type === 'switch') return `Plays ${o.id} over and over, until it is turned off`;
   const poses = stopsOf(o).flatMap((s) => (s.pose ? [`${typeof s.at === 'number' ? short(s.at) : s.at} ${s.pose}`] : []));
@@ -45,7 +49,7 @@ function entryOf(o) {
   /** @type {any} */
   let value;
   if (o.type === 'clip') {
-    value = (o.loop ?? 'once') !== 'once' ? { type: 'switch' } : { type: 'action', seconds: Number(o.duration ?? 1) };
+    value = !isGesture(o) ? { type: 'switch' } : { type: o.loop === HOLD ? 'hold' : 'action', seconds: secondsOf(o) };
   } else if (hasOptions(o)) value = { type: o.kind === 'lipsync' ? 'lipsync' : 'option', options: optionsOf(o), rest: restOf(o) };
   else if (o.kind === 'pad') value = { type: 'point', rest: [0, 0] };
   else {

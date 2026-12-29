@@ -6,7 +6,8 @@
 //         → each param's stops: the poses around its value add their difference from the setup, by their weight
 //
 // Live (decision 16, src/core/live.js) plays several puppet clips at once: they are layers, each over what is below
-// by its weight (a fade), in the order they were started, so where two key the same, the later one wins. A param a
+// by its weight (a fade), the background in the order it was started and then the gesture, so where two key the same, the
+// later one wins. A param a
 // layer keys goes from the outside value toward the layer's by its weight, and the poses blend once, after.
 //
 // A scene (usage "scene", Animate mode) stops after the first line: it plays the setup and its own keys, nothing
@@ -26,9 +27,10 @@ import { pointOf, POINT_REF } from './points.js';
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
- * @typedef {'linear' | 'step' | 'ease-in' | 'ease-out' | 'ease-in-out' | [number, number, number, number]} Ease
+ * @typedef {'linear' | 'smooth' | 'step' | 'ease-in' | 'ease-out' | 'ease-in-out' | [number, number, number, number]} Ease
  * @typedef {{ t: number, value: unknown, ease?: Ease }} Key
  * @typedef {Record<string, Record<string, Key[]>>} Tracks
+ * @typedef {{ from: number, to: number, leaves: boolean }} Round what a clip goes round; leaves: it goes on after `to` once let go
  * @typedef {'number' | 'color' | 'discrete'} Kind
  * @typedef {{ kind: Kind, default: unknown, min?: number, max?: number }} Channel
  * @typedef {Record<string, Record<string, unknown>>} Values what is animated: { target: { property: value } }
@@ -115,7 +117,7 @@ export const paramProps = (param) => (param?.kind === 'pad' ? ['x', 'y'] : ['val
 const NAMED = { 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
 
 /** The names a key's ease takes. */
-export const EASES = ['linear', 'step', ...Object.keys(NAMED)];
+export const EASES = ['linear', 'smooth', 'step', ...Object.keys(NAMED)];
 
 /** Why a key's ease is not one, or null. @param {unknown} ease */
 export function easeError(ease) {
@@ -133,6 +135,8 @@ export function easeError(ease) {
 export function eased(ease, x) {
   if (!ease || ease === 'linear') return x;
   if (ease === 'step') return 0;
+  // Alone; between other keys, smoothValue.
+  if (ease === 'smooth') return x * x * (3 - 2 * x);
   const [x1, y1, x2, y2] = typeof ease === 'string' ? NAMED[ease] : ease;
   /** The bezier's x and y at its own parameter s. @param {number} a @param {number} b @param {number} s */
   const at = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
@@ -214,6 +218,28 @@ export function restOf(param) {
 /** The loop of a clip that plays again by itself at uneven times (a blink), while it is on. */
 export const NOW_AND_THEN = 'now-and-then';
 
+/** The loop of a gesture that goes round between two marks of its own until it is let go (thinking, listening). */
+export const HOLD = 'hold';
+
+/** A hold clip's marks: where its round starts and ends, in seconds. @param {DocObject} clip @returns {[number, number]} */
+export const holdOf = (clip) => [Number(clip.holdFrom ?? 0), Number(clip.holdTo ?? clip.duration ?? 1)];
+
+/**
+ * Whether a clip is a gesture: a puppet clip that plays once or holds. Live they go one at a time and always end; the
+ * other puppet clips are the background (decision 22 in docs/roadmap.md).
+ * @param {DocObject} clip
+ */
+export const isGesture = (clip) => isPuppet(clip) && ['once', HOLD].includes(String(clip.loop ?? 'once'));
+
+/** The stretch a clip goes round, from its start to its end (null: none). @param {DocObject} clip @returns {Round | null} */
+export function roundOf(clip) {
+  const d = Number(clip.duration ?? 1);
+  if (clip.loop === 'loop') return { from: 0, to: d, leaves: false };
+  if (clip.loop !== HOLD) return null;
+  const [from, to] = holdOf(clip);
+  return { from, to, leaves: to < d };
+}
+
 /** Whether a param is one of its options: an enum, or the lipsync (whose options are mouths). @param {DocObject} param */
 export const hasOptions = (param) => param.kind === 'enum' || param.kind === 'lipsync';
 
@@ -292,13 +318,72 @@ function between(kind, a, b, w) {
   return w >= 1 ? b : a;
 }
 
+/** @typedef {{ up: number, long: number }} Stretch what a smooth stretch goes up, and its seconds */
+
+/** The speed through a key between two stretches: none where it turns or stops; never so much that it goes past a key. @param {Stretch | null} a @param {Stretch | null} b */
+function speedBetween(a, b) {
+  if (!a || !b || a.up * b.up <= 0) return 0;
+  // Fritsch and Butland's mean of both slopes, as in a monotone cubic.
+  const [wa, wb] = [a.long + 2 * b.long, 2 * a.long + b.long];
+  return (wa + wb) / ((wa * a.long) / a.up + (wb * b.long) / b.up);
+}
+
+/**
+ * The value at t between key i and the next, on a `smooth` stretch: through the keys without slowing down, stopping
+ * only where the movement turns or ends (a stretch with another curve ends it).
+ * @param {Key[]} keys @param {number} i @param {number} t @param {(value: unknown) => number | null} read a key's number
+ * @param {Round | null} round
+ */
+function smoothNumber(keys, i, t, read, round) {
+  /** @param {number} k @returns {Stretch | null} */
+  const stretch = (k) => {
+    if (k < 0 || k + 1 >= keys.length || keys[k].ease !== 'smooth') return null;
+    const [a, b] = [read(keys[k].value), read(keys[k + 1].value)];
+    return a === null || b === null ? null : { up: b - a, long: keys[k + 1].t - keys[k].t };
+  };
+  const at = (/** @type {number} */ time) => keys.findIndex((k) => Math.abs(k.t - time) < 1e-3);
+  const [from, to] = round ? [at(round.from), at(round.to)] : [-1, -1];
+  // A round that ends as it starts: one speed at both ends, whether it comes in, goes round or goes out.
+  const closes = from >= 0 && to >= from && read(keys[from].value) === read(keys[to].value);
+  /** @param {number} k */
+  const speed = (k) => {
+    if (!closes || (k !== from && k !== to)) return speedBetween(stretch(k - 1), stretch(k));
+    if (from === to) return 0; // it stays still there
+    let v = speedBetween(stretch(to - 1), stretch(from));
+    for (const [there, side] of /** @type {[boolean, Stretch | null][]} */ ([[from > 0, stretch(from - 1)], [!!round?.leaves, stretch(to)]])) {
+      if (!there) continue;
+      const slope = side ? side.up / side.long : 0;
+      v = slope * v <= 0 ? 0 : Math.sign(v) * Math.min(Math.abs(v), 3 * Math.abs(slope));
+    }
+    return v;
+  };
+  const [a, b] = [/** @type {number} */ (read(keys[i].value)), /** @type {number} */ (read(keys[i + 1].value))];
+  const h = keys[i + 1].t - keys[i].t;
+  const x = (t - keys[i].t) / h;
+  const y = 1 - x;
+  return a * y * y * (1 + 2 * x) + b * x * x * (1 + 2 * y) + h * x * y * (speed(i) * y - speed(i + 1) * x);
+}
+
+/** A smooth stretch's value: a number, or a color by its channels. @param {Key[]} keys @param {number} i @param {number} t @param {Kind} kind @param {Round | null} round */
+function smoothValue(keys, i, t, kind, round) {
+  const [a, b] = [keys[i].value, keys[i + 1].value];
+  if (kind === 'number' && typeof a === 'number' && typeof b === 'number') return smoothNumber(keys, i, t, (v) => (typeof v === 'number' ? v : null), round);
+  if (kind === 'color' && typeof a === 'string' && typeof b === 'string') {
+    return hex([0, 1, 2].map((c) => smoothNumber(keys, i, t, (v) => (typeof v === 'string' ? channels(v)[c] : null), round)));
+  }
+  return a;
+}
+
 /**
  * A track's value at time t (inside the clip), from the setup's value at 0 when it has no key there.
  * @param {Key[]} keys in order @param {number} t @param {Kind} kind @param {unknown} setup
+ * @param {Round | null} [round] what its clip goes round, for the smooth keys at its ends
  */
-export function trackValue(keys, t, kind, setup) {
+export function trackValue(keys, t, kind, setup, round = null) {
   const first = keys[0];
   if (!first) return setup;
+  // The setup at 0 is one more key of a movement that begins smooth.
+  if (first.ease === 'smooth' && first.t > 0) return trackValue([{ t: 0, value: setup, ease: 'smooth' }, ...keys], Math.max(0, t), kind, setup, round);
   if (t >= /** @type {Key} */ (keys.at(-1)).t) return /** @type {Key} */ (keys.at(-1)).value;
   if (t < first.t) {
     // Before its first key: from the setup at 0, in a straight line.
@@ -311,6 +396,7 @@ export function trackValue(keys, t, kind, setup) {
     else hi = m;
   }
   const [a, b] = [keys[lo], keys[hi]];
+  if (a.ease === 'smooth') return smoothValue(keys, lo, t, kind, round);
   return between(kind, a.value, b.value, eased(a.ease, (t - a.t) / (b.t - a.t)));
 }
 
@@ -396,7 +482,7 @@ export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses =
   for (const { clip: c, local, weight } of played) {
     for (const track of c.tracks) {
       if (track.isParam) continue;
-      const v = trackValue(track.keys, local, track.kind, track.setup);
+      const v = trackValue(track.keys, local, track.kind, track.setup, c.round);
       const own = (values[track.target] ??= {});
       own[track.property] = over(track.kind, track.property in own ? own[track.property] : track.setup, v, weight);
       // A clip under half weight leaves what is not a number or color to what is below, a pose's value too.
@@ -464,7 +550,7 @@ function paramsOf(rig, played, params) {
     for (const { clip, local, weight } of played) {
       /** @type {Record<string, unknown>} */
       const keyed = {};
-      for (const track of clip.tracks) if (track.isParam && track.target === id) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup));
+      for (const track of clip.tracks) if (track.isParam && track.target === id) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup, clip.round));
       if (!(id in keyed)) continue;
       const k = withKeyed(param, v, keyed[id]);
       if (param.kind === 'pad') {
@@ -527,7 +613,7 @@ export function paramsAt(doc, { clip = null, t = 0, layers, params = {} } = {}) 
 
 /**
  * @typedef {{ target: string, property: string, kind: Kind, setup: unknown, keys: Key[], isParam: boolean }} RigTrack
- * @typedef {{ clip: DocObject, tracks: RigTrack[] }} RigClip
+ * @typedef {{ clip: DocObject, tracks: RigTrack[], round: Round | null }} RigClip
  * @typedef {{ clips: Map<string, RigClip>, params: Map<string, DocObject> }} Rig
  */
 
@@ -559,7 +645,7 @@ export function rigOf(doc) {
         tracks.push({ target, property, kind: channel.kind, setup: setupValue(doc, target, property), keys, isParam: rig.params.has(target) });
       }
     }
-    rig.clips.set(clip.id, { clip, tracks });
+    rig.clips.set(clip.id, { clip, tracks, round: roundOf(clip) });
   }
   RIGS.set(doc, rig);
   return rig;

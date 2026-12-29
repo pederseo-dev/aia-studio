@@ -15,6 +15,7 @@ import { findObject } from './document.js';
 import { advance, glide, play, playError, stop } from './live.js';
 import { actionOf, createReader, read } from './script.js';
 import { lipsyncOf, mouthShapes } from './lipsync.js';
+import { isGesture } from './pose.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -177,8 +178,8 @@ function doAction(live, doc, action) {
   if (action.do === 'wait' || !found) return;
   if (action.do === 'set') glide(live, doc, { [action.id]: action.value }, MARK_GLIDE);
   else if (action.do === 'play') {
-    // One made a pose or a scene meanwhile plays no more. One that repeats and is on goes on: each script may ask for it.
-    const on = (found.loop ?? 'once') !== 'once' && live.playing.some((p) => p.clip === action.id && p.stopAt === null);
+    // One made a pose or a scene meanwhile plays no more. The background that is on goes on: each script may ask for it.
+    const on = !isGesture(found) && live.playing.some((p) => p.clip === action.id && p.stopAt === null);
     if (!on && !playError(doc, action.id)) play(live, doc, action.id);
   } else stop(live, doc, action.id);
 }

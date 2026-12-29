@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import { loadSchema } from '../server/schema.js';
 import { newDocument } from '../src/core/document.js';
 import { applyOps } from '../src/core/operations.js';
-import { createDocument, liveClick, livePlaying, liveSay, liveScript, liveTick, open, setLive, setMode, setParam, state } from '../src/editor/state.js';
+import { createDocument, liveClick, livePlaying, liveSay, liveScript, liveTick, liveWaiting, open, setLive, setMode, setParam, state } from '../src/editor/state.js';
 
 const doc = applyOps(loadSchema(), newDocument(), [
   { op: 'create', type: 'param', id: 'mouth', props: { kind: 'lipsync', options: ['rest', 'a'] } },
   { op: 'create', type: 'param', id: 'mood', props: { kind: 'enum', options: ['neutral', 'happy'] } },
   { op: 'create', type: 'clip', id: 'breathe', props: { usage: 'puppet', loop: 'loop' } },
+  { op: 'create', type: 'clip', id: 'wave', props: { usage: 'puppet', fade: 0 } },
+  { op: 'create', type: 'clip', id: 'think', props: { usage: 'puppet', fade: 0, duration: 2, loop: 'hold', holdFrom: 0.5, holdTo: 1.5 } },
 ]).document;
 
 /** @param {number} seconds */
@@ -37,6 +39,16 @@ test('Live: a script always starts from zero, and leaving puts the params back',
   // By hand and by script never mix.
   liveClick('breathe');
   assert.equal(liveScript(), null);
+  assert.deepEqual(livePlaying().map((s) => s.clip), ['breathe']);
+
+  // Gestures wait their turn; a click on a hold that is on lets it go.
+  liveClick('wave');
+  liveClick('think');
+  assert.deepEqual([livePlaying().map((s) => s.clip), liveWaiting()], [['breathe', 'wave'], ['think']]);
+  run(6);
+  assert.deepEqual([livePlaying().map((s) => s.clip), liveWaiting()], [['breathe', 'think'], []]);
+  liveClick('think');
+  run(2);
   assert.deepEqual(livePlaying().map((s) => s.clip), ['breathe']);
 
   setLive(false);

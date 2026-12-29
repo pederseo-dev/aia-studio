@@ -1,7 +1,10 @@
-// The live layer (decision 16 in docs/rebuild.md): puppet clips played as an app plays them, several at once. Each
-// clip started is a layer on top of the others; it comes in and goes out with a fade (its `fade`, seconds); where two
-// key the same thing, the one started later wins. A looping clip plays until it is stopped; a `once` clip plays to
-// its end and leaves by itself; a `now-and-then` one (a blink) plays again at uneven times until it is stopped. The app's params are set from outside; a clip that keys one wins by its weight.
+// The live layer (decision 16 in docs/rebuild.md, decision 22 in docs/roadmap.md): puppet clips played as an app plays
+// them, several at once. Each comes in and goes out with a fade (its `fade`, seconds), and its type says how it plays:
+// - The background (loop, pingpong, now-and-then: a blink) goes on, all together, until it is stopped; where two key the
+//   same thing, the one started later wins.
+// - Gestures (once, hold) go one at a time, in order, over the background, and always end. One that holds goes round
+//   between its marks until it is let go (stopped, or another gesture waits): it ends its round and goes out.
+// The app's params are set from outside; a clip that keys one wins by its weight.
 //
 // No DOM and no clock of its own: `advance(live, doc, dt)` moves it on, so the editor's ▶ Live, the runtime and
 // `aia render --live` play it alike, and tests use fixed times. `momentOf` gives what the one evaluator draws.
@@ -11,20 +14,23 @@
 //   advance(live, doc, 0.016); evaluate(doc, momentOf(live));
 
 import { findObject } from './document.js';
-import { NOW_AND_THEN, eased, hasOptions, isMix, isPose, isPuppet, isScene, localTime, optionsOf, rangeOf, restOf } from './pose.js';
+import { HOLD, NOW_AND_THEN, eased, hasOptions, holdOf, isGesture, isMix, isPose, isPuppet, isScene, localTime, optionsOf, rangeOf, restOf } from './pose.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./pose.js').Params} Params
- * @typedef {{ clip: string, start: number, from: number, stopAt: number | null, stopFrom: number, next: number | null }} Playing
+ * @typedef {{ clip: string, start: number, from: number, stopAt: number | null, stopFrom: number, next: number | null, release: number | null, waited: number }} Playing
  *   started at `start` from weight `from` (a clip started again keeps its weight); stopped at `stopAt` from `stopFrom`;
- *   next: when a now-and-then clip that ended plays again
+ *   next: when a now-and-then clip that ended plays again; release: the seconds after its start a hold goes out, once let go;
+ *   waited: the seconds a gesture waited for the ones before
+ * @typedef {{ clip: string, asked: number, letGo: boolean }} Waiting a gesture that waits its turn; letGo: stopped before it came, so it plays with one round
  * @typedef {Params[string] | import('./pose.js').Mix} Mixed a param's value, or a mix of an enum's options
  * @typedef {{ from: Mixed, start: number, seconds: number }} Glide a param on its way to its value
- * @typedef {{ now: number, playing: Playing[], params: Params, glides: Record<string, Glide>, random: () => number }} Live
- * @typedef {{ clip: string, t: number, weight: number, progress: number, stopping: boolean, waiting: boolean }} Shown what the editor shows
- *   of a clip that plays: its time inside it from 0 to 1 (progress) and its weight;
+ * @typedef {{ now: number, playing: Playing[], queue: Waiting[], params: Params, glides: Record<string, Glide>, random: () => number }} Live
+ * @typedef {{ clip: string, t: number, weight: number, progress: number, stopping: boolean, rounding: boolean, waiting: boolean }} Shown what the editor shows
+ *   of a clip that plays: its time inside it from 0 to 1 (progress) and its weight; stopping: on its way out, a hold let go too;
+ *   rounding: a hold let go that still ends its round;
  *   waiting: a now-and-then clip between two times, showing nothing
  */
 
@@ -38,13 +44,50 @@ export const FADE = 0.2;
 export const FRAME_MAX = 0.1;
 
 /** @param {() => number} [random] from 0 to 1, for the clips that play now and then @returns {Live} */
-export const createLive = (random = Math.random) => ({ now: 0, playing: [], params: {}, glides: {}, random });
+export const createLive = (random = Math.random) => ({ now: 0, playing: [], queue: [], params: {}, glides: {}, random });
 
 /** The seconds a now-and-then clip waits to play again, at least and at most: a person's blinks. */
 const WAIT = [2, 6];
 
-/** Whether each time a clip plays it ends by itself. @param {DocObject} clip */
-const ends = (clip) => ['once', NOW_AND_THEN].includes(String(clip.loop ?? 'once'));
+/** Whether each time a clip plays it ends (a hold, once let go). @param {DocObject} clip */
+const ends = (clip) => ['once', HOLD, NOW_AND_THEN].includes(String(clip.loop ?? 'once'));
+
+/** The seconds after its start a clip ends by itself: never for a loop, nor for a hold not let go. @param {Playing} p @param {DocObject} clip */
+function lengthOf(p, clip) {
+  if (!ends(clip)) return Infinity;
+  const duration = Number(clip.duration ?? 1);
+  if (clip.loop !== HOLD) return duration;
+  return p.release === null ? Infinity : p.release + exitOf(clip);
+}
+
+/** The seconds a hold takes to go out: what it keys after its round, and at least its fade (its end stays meanwhile). @param {DocObject} clip */
+const exitOf = (clip) => Math.max(Number(clip.duration ?? 1) - holdOf(clip)[1], fadeOf(clip));
+
+/** The seconds a gesture lasts; a hold, at least: let go in its first round. @param {DocObject} clip */
+export const secondsOf = (clip) => (clip.loop === HOLD ? Math.round((holdOf(clip)[1] + exitOf(clip)) * 1000) / 1000 : Number(clip.duration ?? 1));
+
+/** The time inside a clip some seconds after its start: a hold's goes round between its marks. @param {Playing} p @param {DocObject} clip @param {number} t */
+function insideOf(p, clip, t) {
+  if (clip.loop !== HOLD) return t;
+  const [from, to] = holdOf(clip);
+  if (p.release !== null && t >= p.release) return Math.min(Number(clip.duration ?? 1), to + t - p.release);
+  return t <= to ? t : from === to ? from : from + ((t - from) % (to - from));
+}
+
+/** The gesture that plays, if any. @param {Live} live @param {Doc} doc */
+const gestureOf = (live, doc) => live.playing.find((p) => {
+  const clip = findObject(doc, p.clip);
+  return !!clip && isGesture(clip);
+});
+
+/** A hold ends its round (at least one) and goes out; what is not a hold ends by itself. @param {Live} live @param {Doc} doc @param {Playing} p */
+function letGo(live, doc, p) {
+  const clip = findObject(doc, p.clip);
+  if (clip?.loop !== HOLD || p.release !== null) return;
+  const [from, to] = holdOf(clip);
+  const t = live.now - p.start;
+  p.release = to > from ? from + Math.max(1, Math.ceil((t - from) / (to - from) - 1e-9)) * (to - from) : Math.max(from, t);
+}
 
 /** Numbers from 0 to 1 that are the same each time, for tests and strips of frames. @returns {() => number} */
 export function steadyRandom() {
@@ -65,14 +108,14 @@ export function fadeOf(clip) {
 const faded = (done, fade) => (fade > 0 ? eased('ease-in-out', Math.min(1, Math.max(0, done / fade))) : done >= 0 ? 1 : 0);
 
 /**
- * A playing clip's weight now: coming in, at 1, going out at its end (`once`) or after a stop.
+ * A playing clip's weight now: coming in, at 1, going out at its end or after a stop.
  * @param {Live} live @param {Playing} p @param {DocObject} clip
  */
 function weightOf(live, p, clip) {
   const fade = fadeOf(clip);
   const t = live.now - p.start;
   let w = p.from + (1 - p.from) * faded(t, fade);
-  if (ends(clip)) w = Math.min(w, faded(Number(clip.duration ?? 1) - t, fade));
+  if (ends(clip)) w = Math.min(w, faded(lengthOf(p, clip) - t, fade));
   if (p.stopAt !== null) w = Math.min(w, p.stopFrom * (1 - faded(live.now - p.stopAt, fade)));
   return Math.max(0, Math.min(1, w));
 }
@@ -87,25 +130,57 @@ export function playError(doc, id) {
   return null;
 }
 
+/** @param {string} clip @param {number} start @param {number} [from] @returns {Playing} */
+const starting = (clip, start, from = 0) => ({ clip, start, from, stopAt: null, stopFrom: 0, next: null, release: null, waited: 0 });
+
 /**
- * Starts a puppet clip on top of what plays. One that already plays starts again from its start, on top, from the
- * weight it has.
+ * Starts a puppet clip. One of the background goes on top of the rest of it; one that already plays starts again from its
+ * start, from the weight it has. A gesture waits for the ones before it, and a hold before it is let go; asked for again
+ * while it holds (or waits, the last), a hold goes on.
  * @param {Live} live @param {Doc} doc @param {string} id
  */
 export function play(live, doc, id) {
   const error = playError(doc, id);
   if (error) throw new Error(error);
   const clip = /** @type {DocObject} */ (findObject(doc, id));
+  if (isGesture(clip)) {
+    const now = gestureOf(live, doc);
+    const last = live.queue.at(-1);
+    const holds = last ? last.clip === id && !last.letGo : now?.clip === id && now.release === null && now.stopAt === null;
+    if (clip.loop === HOLD && holds) return;
+    if (now) {
+      live.queue.push({ clip: id, asked: live.now, letGo: false });
+      letGo(live, doc, now);
+    } else live.playing.push(starting(id, live.now));
+    return;
+  }
   const was = live.playing.find((p) => p.clip === id);
   const from = was ? weightOf(live, was, clip) : 0;
-  live.playing = [...live.playing.filter((p) => p !== was), { clip: id, start: live.now, from, stopAt: null, stopFrom: 0, next: null }];
+  live.playing = [...live.playing.filter((p) => p !== was), starting(id, live.now, from)];
+}
+
+/** What plays goes on into another script: the gestures that wait are dropped, and the one that plays ends. @param {Live} live @param {Doc} doc */
+export function endGestures(live, doc) {
+  live.queue = [];
+  const now = gestureOf(live, doc);
+  if (now) letGo(live, doc, now);
 }
 
 /**
- * Stops a clip (it goes out with its fade), or every clip with no id.
+ * Stops a clip: one of the background goes out with its fade; a gesture always ends, so a hold is let go (one that waits
+ * plays with one round) and a once clip goes on to its end. With no id, everything goes out at once with its fade.
  * @param {Live} live @param {Doc} doc @param {string} [id]
  */
 export function stop(live, doc, id) {
+  if (id === undefined) live.queue = [];
+  else {
+    const gesture = findObject(doc, id);
+    if (gesture && isGesture(gesture)) {
+      for (const w of live.queue) if (w.clip === id) w.letGo = true;
+      for (const p of live.playing) if (p.clip === id) letGo(live, doc, p);
+      return;
+    }
+  }
   for (const p of live.playing) {
     if ((id !== undefined && p.clip !== id) || p.stopAt !== null) continue;
     const clip = findObject(doc, p.clip);
@@ -200,6 +275,41 @@ function again(live, doc, p) {
   }
 }
 
+/** The gestures that wait come in as the one before each ends (as many as a long step holds). @param {Live} live @param {Doc} doc */
+function nextGestures(live, doc) {
+  let at = live.now;
+  while (live.queue.length) {
+    const p = gestureOf(live, doc);
+    if (p) {
+      const clip = /** @type {DocObject} */ (findObject(doc, p.clip));
+      // One made a hold while others wait was not let go yet.
+      if (p.stopAt === null) letGo(live, doc, p);
+      at = Math.min(p.start + lengthOf(p, clip), p.stopAt === null ? Infinity : p.stopAt + fadeOf(clip));
+      if (live.now < at) return;
+      live.playing = live.playing.filter((other) => other !== p);
+    }
+    const { clip: id, asked, letGo: brief } = /** @type {Waiting} */ (live.queue.shift());
+    // One made a pose or a scene, or deleted, meanwhile plays no more.
+    if (playError(doc, id)) continue;
+    const next = { ...starting(id, at), waited: at - asked };
+    const clip = findObject(doc, id);
+    if (clip?.loop === HOLD && (brief || live.queue.length)) next.release = holdOf(clip)[1];
+    live.playing.push(next);
+  }
+}
+
+/**
+ * Whether nothing goes on but what goes on until it is stopped: no gesture that ends or waits (one that holds, once in
+ * its round), no param on its way.
+ * @param {Live} live @param {Doc} doc
+ */
+export function isSettled(live, doc) {
+  if (live.queue.length || Object.keys(live.glides).length) return false;
+  const p = gestureOf(live, doc);
+  const clip = p && findObject(doc, p.clip);
+  return !clip || (clip.loop === HOLD && p.release === null && live.now - p.start >= holdOf(clip)[1]);
+}
+
 /**
  * Moves the live layer on by dt seconds: what ended or went out (or was deleted from the document) leaves.
  * @param {Live} live @param {Doc} doc @param {number} dt
@@ -208,6 +318,7 @@ export function advance(live, doc, dt) {
   live.now += Math.max(0, dt);
   for (const [id, g] of Object.entries(live.glides)) if (live.now - g.start >= g.seconds) delete live.glides[id];
   for (const p of live.playing) again(live, doc, p);
+  nextGestures(live, doc);
   live.playing = live.playing.filter((p) => {
     const clip = findObject(doc, p.clip);
     if (clip?.loop === NOW_AND_THEN && p.stopAt === null && !playError(doc, p.clip)) return true;
@@ -215,25 +326,31 @@ export function advance(live, doc, dt) {
   });
 }
 
+/** The gestures that wait their turn, in order. @param {Live} live @returns {string[]} */
+export const waitingOf = (live) => live.queue.map((w) => w.clip);
+
 /**
- * What plays now, bottom first, for the editor and `aia render --live`.
+ * What plays now, bottom first (the background, then the gesture), for the editor and `aia render --live`.
  * @param {Live} live @param {Doc} doc @returns {Shown[]}
  */
 export function shownOf(live, doc) {
-  return live.playing.flatMap((p) => {
+  const over = gestureOf(live, doc);
+  const inOrder = over ? [...live.playing.filter((p) => p !== over), over] : live.playing;
+  return inOrder.flatMap((p) => {
     const clip = findObject(doc, p.clip);
     if (!clip) return [];
     // Rounded, so a step at 0.5 seen at 0.7 is 0.2 s in (and its key at 0.2 shows), not 0.1999….
-    const t = Math.round((live.now - p.start) * 1e9) / 1e9;
+    const t = Math.round(insideOf(p, clip, live.now - p.start) * 1e9) / 1e9;
     // Between two times it is on, and shows nothing.
     const progress = p.next !== null ? 0 : Math.min(1, localTime(clip, t) / Number(clip.duration ?? 1));
-    return [{ clip: p.clip, t, weight: weightOf(live, p, clip), progress, stopping: p.stopAt !== null, waiting: p.next !== null }];
+    return [{ clip: p.clip, t, weight: weightOf(live, p, clip), progress, stopping: p.stopAt !== null || p.release !== null, rounding: p.stopAt === null && p.release !== null && live.now - p.start < p.release, waiting: p.next !== null }];
   });
 }
 
 /** Takes every clip off at once, with no fade (a scene or a still moment shows instead). @param {Live} live */
 export function clear(live) {
   live.playing = [];
+  live.queue = [];
 }
 
 /** The app's params, the ones on their way where they are now. @param {Live} live @param {Doc} doc @returns {Params} */
