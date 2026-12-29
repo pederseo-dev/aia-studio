@@ -312,12 +312,24 @@ function buildAdders() {
 
 // ---------- The view ----------
 
+/** Acts the script (none written: nothing), or stops the one that goes on: ▶ Act / ■ Stop, as the Space key does. @returns {boolean} whether it did something */
+export function toggleScript() {
+  const now = liveScript();
+  if (now && !now.over) liveHush();
+  else if (area.value.trim()) start();
+  else return false;
+  return true;
+}
+
+/** Acts the script from how it starts. */
+let start = () => {};
+
 /** @param {() => void} run the frames of Live */
 export function setupScriptView(run) {
   document.body.append(offers);
-  const start = () => {
+  start = () => {
     closeOffers();
-    if (!area.value.trim()) return area.focus();
+    if (!area.value.trim()) return;
     liveSay(area.value);
     run();
   };
@@ -338,9 +350,7 @@ export function setupScriptView(run) {
   area.addEventListener('blur', closeOffers);
   area.addEventListener('scroll', closeOffers);
   play.addEventListener('click', () => {
-    const now = liveScript();
-    if (now && !now.over) liveHush();
-    else start();
+    if (!toggleScript()) area.focus();
   });
 }
 
@@ -376,7 +386,7 @@ export function renderScriptView() {
   const does = speaking ? '■ Stop' : '▶ Act';
   if (play.textContent !== does) {
     play.textContent = does;
-    play.title = speaking ? 'Stop the script and its clips' : 'Act the script from how it starts (Ctrl+Enter)';
+    play.title = speaking ? 'Stop the script and its clips (Space)' : 'Act the script from how it starts (Space, or Ctrl+Enter while writing)';
   }
   const { state: saying, problem } = now?.line ?? {};
   const note = problem ? `No voice: ${problem}` : speaking && saying === 'preparing' ? 'Getting the voice ready…' : '';

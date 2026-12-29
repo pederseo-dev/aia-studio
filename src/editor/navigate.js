@@ -1,6 +1,7 @@
 // Moving around the canvas, as in Moho and every drawing app:
 //   The wheel zooms around the pointer (Ctrl+wheel and a trackpad pinch too); Shift+wheel, or a sideways scroll,
-//   moves the view sideways. Space+drag or a middle-button drag moves the view, whatever the tool.
+//   moves the view sideways. Space+drag or a middle-button drag moves the view, whatever the tool; a tap of Space
+//   plays or stops (spaceTap.js, main.js).
 //   Ctrl + / Ctrl − step the zoom around the middle, Ctrl+0 fits the artboard, Ctrl+1 is 100 %, Shift+2 zooms to
 //   the selection (the picked points while editing them). The zoom shows in a corner of the canvas, with a menu.
 // The view is not part of the document: each document's is kept in this browser, and a document seen for the first
@@ -9,6 +10,7 @@
 import { subtree } from '../core/document.js';
 import { drawnBox } from '../core/measure.js';
 import { shownDoc, state } from './state.js';
+import { createSpaceTap } from './spaceTap.js';
 import { area, svg, view } from './view.js';
 import { fitView, keepView, placeKept, stepScale, zoomAt } from './viewMath.js';
 
@@ -147,8 +149,11 @@ export function zoomSelection() {
   setView(fitView(screenSize(), { x: cx - width / 2, y: cy - height / 2, width, height }, SELECTION_MARGIN));
 }
 
-/** @type {boolean} Space is held: a drag moves the view */
-let space = false;
+/** Space: held, a drag moves the view; a tap plays. */
+const space = createSpaceTap();
+
+/** Space did something else when it was pressed (Bind Points binds): letting it go plays nothing. */
+export const useSpace = () => space.use();
 
 /** Moves the view with the pointer until it is released. @param {PointerEvent} down */
 function panDrag(down) {
@@ -171,8 +176,8 @@ function panDrag(down) {
   svg.addEventListener('pointercancel', up);
 }
 
-/** Whether a key goes to a field (typing a space there must not move the view). @param {EventTarget | null} target */
-const typing = (target) => !!(/** @type {HTMLElement} */ (target)?.closest?.('input, textarea, select, [contenteditable], dialog'));
+/** Whether a key goes to a field or a dialog (a space there is not the view's; a slider has no use for it). @param {EventTarget | null} target */
+const typing = (target) => !!(/** @type {HTMLElement} */ (target)?.closest?.('input:not([type="range"]), textarea, select, [contenteditable], dialog')) || !!document.querySelector('dialog[open]');
 
 const label = document.createElement('button');
 const control = document.createElement('div');
@@ -182,8 +187,8 @@ export const showZoom = (on) => {
   control.hidden = !on;
 };
 
-/** @param {() => void} redraw the canvas's render */
-export function setupNavigation(redraw) {
+/** @param {() => void} redraw the canvas's render @param {() => void} tap what a tap of Space does */
+export function setupNavigation(redraw, tap) {
   render = redraw;
   // The zoom in a corner of the canvas, with a menu.
   control.className = 'dropdown zoom-control';
@@ -238,7 +243,7 @@ export function setupNavigation(redraw) {
   svg.addEventListener(
     'pointerdown',
     (event) => {
-      if (!state.document || !(event.button === 1 || (event.button === 0 && space))) return;
+      if (!state.document || !(event.button === 1 || (event.button === 0 && space.held))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       panDrag(event);
@@ -249,16 +254,24 @@ export function setupNavigation(redraw) {
   area.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
 
   document.addEventListener('keydown', (event) => {
-    if (event.code !== 'Space' || typing(event.target)) return;
+    if (event.code !== 'Space') return space.use();
+    if (typing(event.target)) return;
+    // Nor does it press the button that kept the focus after a click.
     event.preventDefault();
-    if (space) return;
-    space = true;
+    if (event.repeat) return;
+    space.press(event.timeStamp, !(event.ctrlKey || event.altKey || event.metaKey || event.shiftKey));
     svg.classList.add('pan-ready');
   });
-  const release = () => {
-    space = false;
+  document.addEventListener('pointerdown', () => space.use(), { capture: true });
+  document.addEventListener('keyup', (event) => {
+    if (event.code !== 'Space' || !space.held) return;
+    event.preventDefault();
     svg.classList.remove('pan-ready');
-  };
-  document.addEventListener('keyup', (event) => event.code === 'Space' && release());
-  window.addEventListener('blur', release);
+    if (space.release(event.timeStamp)) tap();
+  });
+  window.addEventListener('blur', () => {
+    space.use();
+    space.release(0);
+    svg.classList.remove('pan-ready');
+  });
 }

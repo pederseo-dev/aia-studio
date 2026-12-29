@@ -3,7 +3,7 @@
 
 import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
-import { drawingsOf } from '../core/drawings.js';
+import { drawingsOf, unseenText } from '../core/drawings.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
 import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
@@ -322,7 +322,9 @@ export function run(ops, { note, select } = {}) {
   return guarded(async () => {
     sending++;
     const result = await api.ops(id, ops, note).finally(() => sending--);
-    if (notice) state.notice = notice;
+    // Fewer drawings a second may leave keys that none shows.
+    const lost = state.saved && result.document && drawingsOf(result.document) !== drawingsOf(state.saved) ? unseenText(result.document) : '';
+    if (notice || lost) state.notice = [notice, lost].filter(Boolean).join(' ');
     take(result);
     if (select !== undefined) setSelection(Array.isArray(select) ? select : select ? [select] : []);
   });

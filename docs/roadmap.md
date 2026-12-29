@@ -493,6 +493,10 @@ the same in the timeline, Live, `aia render`, videos, sprites and the component.
 - Checked with a copy of Rita and her script with voice, at 15 and at 12: the 6 blinks shut whole and the 4 closings of the
   lips are seen, as on every frame.
 - Not in it: drawings per key or per layer, squash and stretch.
+- Also in **Project Settings** (the user asked, 2026-12-29), in Animate and Puppet too: only what changed there is saved, in one step.
+- **Space plays and stops** (same day): a tap does what Enter does with the open clip, and in Live the script's ▶ Act / ■ Stop; held,
+  or with a drag, it moves the view as before, so it is decided on letting it go (`spaceTap.js`). In fields and dialogs it is theirs,
+  and Bind Points keeps it with a bone and points picked.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 

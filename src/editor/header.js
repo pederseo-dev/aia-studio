@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { icon } from './icons.js';
 import { close, createDocument, deleteDocument, notify, open, openProject, run, state } from './state.js';
 import { PROJECT_EXTENSION } from '../core/project.js';
+import { schema, valueText } from './schema.js';
 import { forgetView, zoomFit } from './navigate.js';
 import { openExportDialog } from './exportSection.js';
 
@@ -50,6 +51,21 @@ const exportDialog = /** @type {HTMLDialogElement} */ ($('#export-dialog'));
 
 /** @param {HTMLDialogElement} dialog */
 const form = (dialog) => /** @type {HTMLFormElement} */ (dialog.querySelector('form'));
+
+/** What Project Settings says. @returns {Record<string, unknown>} */
+function settings() {
+  const data = new FormData(form(settingsDialog));
+  return {
+    name: String(data.get('name')).trim(),
+    width: Number(data.get('width')),
+    height: Number(data.get('height')),
+    background: data.get('transparent') ? null : String(data.get('background')),
+    drawingsPerSecond: String(data.get('drawingsPerSecond')),
+  };
+}
+
+/** @type {Record<string, unknown>} what it said when it opened: only what changes is saved */
+let shownSettings = {};
 
 export const actions = {
   new() {
@@ -98,6 +114,12 @@ export const actions = {
     const background = meta.background === undefined ? '#ffffff' : meta.background;
     field('background').value = typeof background === 'string' ? background : '#ffffff';
     field('transparent').checked = background === null;
+    const spec = schema.get('meta')?.properties.drawingsPerSecond;
+    const drawings = /** @type {HTMLSelectElement} */ (f.elements.namedItem('drawingsPerSecond'));
+    drawings.replaceChildren(...(spec?.values ?? []).map((v) => new Option(valueText(v), v)));
+    drawings.value = String(meta.drawingsPerSecond ?? spec?.default);
+    /** @type {HTMLElement} */ (drawings.closest('label')).title = spec?.help ?? '';
+    shownSettings = settings();
     settingsDialog.showModal();
   },
   export() {
@@ -132,14 +154,10 @@ export function setupHeader() {
   });
 
   form(settingsDialog).addEventListener('submit', () => {
-    const data = new FormData(form(settingsDialog));
-    const props = {
-      name: String(data.get('name')).trim(),
-      width: Number(data.get('width')),
-      height: Number(data.get('height')),
-      background: data.get('transparent') ? null : String(data.get('background')),
-    };
-    run([{ op: 'set', target: 'meta', props }], { note: 'Project Settings' });
+    // How it plays goes apart, in the same step: Animate and Puppet take it, and refuse the rest, which is Design's.
+    const { drawingsPerSecond, ...drawing } = Object.fromEntries(Object.entries(settings()).filter(([name, value]) => value !== shownSettings[name]));
+    const parts = [...(drawingsPerSecond === undefined ? [] : [{ drawingsPerSecond }]), ...(Object.keys(drawing).length ? [drawing] : [])];
+    if (parts.length) run(parts.map((props) => ({ op: 'set', target: 'meta', props })), { note: 'Project Settings' });
   });
 }
 

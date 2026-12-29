@@ -145,7 +145,7 @@
           <h2>Script</h2>
           <span class="hint">Pick what it does and add it, or type { in the text</span>
           <span class="spacer"></span>
-          <button id="script-play" type="button" class="main" title="Act the script from how it starts (Ctrl+Enter)">▶ Act</button>
+          <button id="script-play" type="button" class="main" title="Act the script from how it starts (Space, or Ctrl+Enter while writing)">▶ Act</button>
         </div>
         <div id="script-add"></div>
         <textarea id="script-text" spellcheck="false" aria-label="Script" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="script-offers" placeholder="What it says, with what it does at each word: Hello {wave} how are you?"></textarea>
@@ -182,6 +182,7 @@
         <label>Width <input name="width" type="number" min="1" step="1" required /></label>
         <label>Height <input name="height" type="number" min="1" step="1" required /></label>
         <label>Background <span class="row"><input name="background" type="color" /><label class="checkbox"><input name="transparent" type="checkbox" /> Transparent</label></span></label>
+        <label>Drawings per second <select name="drawingsPerSecond"></select></label>
         <div class="buttons">
           <button type="button" data-close>Cancel</button>
           <button type="submit" value="ok" class="main">OK</button>
@@ -257,6 +258,9 @@
         <tr><td><kbd>H</kbd></td><td>Hide Edge: click a stretch of a stroke to hide it (the fill stays), or drag from anywhere across several; click a hidden one, shown dashed, to show it again (a drag that first crosses a hidden one shows them); Alt: the stroke under the topmost one</td></tr>
         <tr><td colspan="2" class="faint">After drawing, a small box asks for the part's name: type it and Enter, or Esc to name it later.</td></tr>
         <tr><td colspan="2" class="faint">New parts go into the selected vector layer (or the layer of the selected part); with none, a new layer is made.</td></tr>
+        <tr><th colspan="2">Play: in Animate and Puppet</th></tr>
+        <tr><td><kbd>Space</kbd> (a tap) · <kbd>Enter</kbd></td><td>Play the open clip from the playhead, or stop it. In Live, <kbd>Space</kbd> acts the script or stops it</td></tr>
+        <tr><td><kbd>,</kbd> · <kbd>.</kbd></td><td>Previous key, or the start · next key, or the end</td></tr>
         <tr><th colspan="2">View</th></tr>
         <tr><td>Wheel · <kbd>Shift</kbd>+wheel</td><td>Zoom around the pointer (also Ctrl+wheel and a pinch) · move sideways</td></tr>
         <tr><td><kbd>Space</kbd>+drag · middle button drag</td><td>Move the view, with any tool</td></tr>

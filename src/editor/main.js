@@ -25,8 +25,9 @@ import { api } from './api.js';
 import { setupAbout } from './about.js';
 import { movePuppetPanels, renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
 import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
+import { toggleScript } from './scriptView.js';
 import { setupImageDrop } from './images.js';
-import { setupNavigation, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
+import { setupNavigation, useSpace, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
 import { followChanges, onChange, onFrame, redo, restore, setTool, state, undo, walkParts } from './state.js';
 
 // The web version (decision 19) has no AI: the Desktop app button stands where Connect AI is.
@@ -49,7 +50,11 @@ setupImageDrop();
 if (api.web) setupDesktopApp();
 else setupConnectAi();
 setupAbout();
-setupNavigation(renderCanvas);
+// A tap of Space: in Live, the script's ▶ Act / ■ Stop; else the open clip, as Enter.
+setupNavigation(renderCanvas, () => {
+  if (state.live) toggleScript();
+  else if (state.mode !== 'design') togglePlay();
+});
 setupPuppetPanels();
 setupTimeline(renderCanvas);
 
@@ -110,7 +115,8 @@ document.addEventListener('keydown', (event) => {
     // the picked points were cleared
   } else if (event.key === 'Enter' && state.tool === 'shape' && createPicked()) {
     // the shape of the picked points was made
-  } else if (event.key === ' ' && state.tool === 'bindPoints' && state.document && state.selected && findObject(state.document, state.selected)?.type === 'bone') {
+  } else if (event.key === ' ' && !event.repeat && state.tool === 'bindPoints' && (state.mode === 'design' || state.bindPicked.length) && state.document && state.selected && findObject(state.document, state.selected)?.type === 'bone') {
+    useSpace();
     bindPicked({ bone: state.selected });
   } else if (event.key === 'Enter' && state.tool === 'bindLayer' && bindPickedLayers()) {
     // the picked layers were bound to the picked bone

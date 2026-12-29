@@ -595,7 +595,7 @@ export function renderTimeline() {
   }
   center.append(
     button('prevKey', 'Previous key, or the start (,)', () => stepKey(-1)),
-    button(state.playing ? 'pause' : 'play', state.playing ? 'Stop (Enter)' : 'Play (Enter)', () => togglePlay()),
+    button(state.playing ? 'pause' : 'play', state.playing ? 'Stop (Space or Enter)' : 'Play (Space or Enter)', () => togglePlay()),
     button('nextKey', 'Next key, or the end (.)', () => stepKey(1)),
   );
 
