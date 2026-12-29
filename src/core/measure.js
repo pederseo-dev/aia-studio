@@ -243,6 +243,21 @@ function wholeBox(doc, o) {
   return { x: box.x - x, y: box.y - y, width: box.width + 2 * x, height: box.height + 2 * y };
 }
 
+/**
+ * The parts and pictures that paint nothing in a region of the artboard, the ones with no paint too. A picture made with resvg must leave them out
+ * (`out` of drawDocument): a cut or see-through layer far out of it ends the whole process, not only the picture.
+ * @param {Doc} doc posed as it is drawn @param {Box} region @returns {Set<string>}
+ */
+export function outOf(doc, region) {
+  const at = resolveDoc(doc);
+  const out = at.objects.filter((o) => {
+    if (o.type !== 'path' && o.type !== 'image') return false;
+    const box = wholeBox(at, o);
+    return !box || (box.x > region.x + region.width || box.y > region.y + region.height || box.x + box.width < region.x || box.y + box.height < region.y);
+  });
+  return new Set(out.map((o) => o.id));
+}
+
 /** The parts and image layers drawn at a moment. @param {Doc} doc resolved @param {string[] | undefined} only */
 export function painted(doc, only) {
   const showing = only ? variantsHolding(doc, only) : undefined;

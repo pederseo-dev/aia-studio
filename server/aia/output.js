@@ -7,7 +7,7 @@ import { createName } from '../../src/core/component.js';
 import { undescribedIn } from '../../src/core/contract.js';
 import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, verticesOf } from '../../src/core/geometry.js';
-import { measure, unionBox } from '../../src/core/measure.js';
+import { measure, outOf, unionBox } from '../../src/core/measure.js';
 import { contractOf } from '../../src/core/contract.js';
 import { voiceOf } from '../../src/core/voice.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
@@ -226,7 +226,8 @@ export function outputCommands(ctx) {
       summary: 'A PNG of the document, to check your work by eye; with a grid, a closer look, or only some parts',
       details:
         'The image is the artboard as the editor and the export draw it, --width px wide (the artboard’s width by\n' +
-        'default; 800 for a closer look). The answer says which region of the artboard it shows and its scale.\n' +
+        `default; 800 for a closer look; neither side goes over ${RENDER_MAX} px: for more, aia export --scale). The\n` +
+        'answer says which region of the artboard it shows and its scale.\n' +
         '--grid draws lines every step units (a round step by itself, or --grid 50) and numbers them in a margin on the\n' +
         'top and left, in artboard units: read places off it as you would off a ruler.\n' +
         '--crop x,y,w,h shows only that region of the artboard, bigger; --crop eye_l (or eye_l,eye_r) shows the\n' +
@@ -275,13 +276,14 @@ export function outputCommands(ctx) {
         else if (only) region = framedAll(frames, only);
         const whole = region === artboard;
         if (frames.length > 1) return strip(id, frames, times, region, whole, { only, bones: args.flags.bones === true, width: number(args, 'width'), assets: await store.assetUrls(id, document), moment: /** @type {any} */ (moment), stored });
-        let width = Math.min(RENDER_MAX, number(args, 'width') ?? (whole ? artboard.width : 800));
+        const asked = number(args, 'width');
+        let width = Math.min(RENDER_MAX, asked ?? (whole ? artboard.width : 800));
         // The height stays within the limit too.
         width = Math.max(1, Math.min(width, Math.floor((RENDER_MAX * region.width) / region.height)));
         const unit = region.width / width; // artboard units per image px
         const step = gridStep(args.flags.grid, region);
         const assets = await store.assetUrls(id, document);
-        const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null, only, region });
+        const drawn = toSvg(document, { assetUrl: (src) => assets[src] ?? null, only, region, out: outOf(document, region) });
         const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
         const labels = args.flags.labels === true ? labelMarks(document, unit, only) : '';
         const bones = args.flags.bones === true ? boneMarks(document, unit) : '';
@@ -302,7 +304,7 @@ export function outputCommands(ctx) {
         const turned = turns ? Object.entries(turns).map(([b, d]) => `${b} ${d > 0 ? '+' : ''}${d}°`).join(', ') : '';
         const posedAt = moment ? momentText(stored, moment, moment.clip || isLive(moment) ? times[0] : undefined) : '';
         const notes = [step ? `grid every ${step} units, numbered on the top and left` : '', only ? `only ${only.join(', ')}` : '', posedAt, turned ? `bones turned: ${turned} (not saved)` : ''].filter(Boolean);
-        return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${notes.length ? `; ${notes.join('; ')}` : ''}.${moment?.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
+        return { ok: true, text: `${id}: ${outWidth} × ${outHeight} px showing ${shows}; ${scaleText}${asked && width < Math.floor(asked) ? `; --width ${asked} would go over the limit, ${RENDER_MAX} px a side (aia export --scale makes bigger ones, --crop looks closer)` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}.${moment?.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
       },
     },
 
@@ -439,6 +441,7 @@ const STRIP_LABEL = 22;
 function strip(id, frames, times, region, whole, { only, bones, width: asked, assets, moment, stored }) {
   const gap = 8;
   let width = asked ?? Math.min(300, region.width);
+  const wanted = width;
   // The whole strip within the limit, in both directions.
   width = Math.max(40, Math.min(width, Math.floor((RENDER_MAX - gap * (frames.length - 1)) / frames.length), Math.floor((RENDER_MAX * region.width) / region.height)));
   const unit = region.width / width;
@@ -446,7 +449,7 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const outWidth = frames.length * width + gap * (frames.length - 1);
   const outHeight = height + STRIP_LABEL;
   const cells = frames.map((doc, i) => {
-    const drawn = toSvg(doc, { assetUrl: (src) => assets[src] ?? null, only, region });
+    const drawn = toSvg(doc, { assetUrl: (src) => assets[src] ?? null, only, region, out: outOf(doc, region) });
     const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>'));
     const marks = bones ? boneMarks(doc, unit) : '';
     const x = i * (width + gap);
@@ -458,7 +461,7 @@ function strip(id, frames, times, region, whole, { only, bones, width: asked, as
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${outWidth} ${outHeight}"><rect width="${outWidth}" height="${outHeight}" fill="#ececf0"/>${cells.join('')}</svg>`;
   const image = svgToPng(svg, outWidth, { text: true });
   const shows = whole ? 'the whole artboard' : `the region ${round(region.x)},${round(region.y)},${round(region.width)},${round(region.height)}`;
-  const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}`;
+  const head = `${id}: a strip of ${frames.length} frames (${times.map(round).join(', ')} s), each ${width} × ${height} px showing ${shows}${asked && width < Math.floor(wanted) ? ` (--width ${asked} each is over the limit, ${RENDER_MAX} px for the whole strip)` : ''}`;
   if (isLive(moment)) return { ok: true, text: `${head}${only ? `; only ${only.join(', ')}` : ''}:\n${times.map((t) => `  ${momentText(stored, moment, t)}`).join('\n')}${moment.say === undefined ? '' : `\n${sayText(stored, moment.say)}`}`, image, name: `${id}.png` };
   const posed = momentText(stored, moment);
   return { ok: true, text: `${head}; ${posed}${only ? `; only ${only.join(', ')}` : ''}.`, image, name: `${id}.png` };

@@ -326,7 +326,8 @@ The first step of the drawing stage: free shapes with curves, without writing ve
 - **`--redraw`** corrects a part that is there. Its names, welds and bones go on: with as many points, in order; else to the
   nearest new point (up to a quarter of its size). The answer says where each went and what was lost. A weld stays where its
   point is. A shape that follows lines is not redrawn: its line is.
-- Several parts in one step is `aia ops`, which takes vertices, not `--d`.
+- `--points "200,120! 215,60 290,40! Z"` draws by the points alone (decision 24).
+- Several parts in one step: several commands in one call (decision 24).
 
 ## Drawing: the Mask layer (decision 23, 2026-12-29)
 
@@ -344,6 +345,28 @@ A layer of its own, a sibling of Switch: a folder that changes how what is insid
   not pick what is not seen. A layer asked for alone, without its shape, is drawn and measured whole.
 - Found on the way: a layer with a shape made by Create Shape did not turn when it was animated with no origin set (its middle came
   out as no number), in any kind of layer. Fixed in `contentBounds`.
+
+## Several commands in one call, and drawing by points (decision 24, 2026-12-29)
+
+What slowed the AI down when it drew three whole characters: one call and one undo step for each part, and working out by
+hand the handles of each curve. It had got around both with scripts of its own; now any AI has them.
+
+- **The same commands as always, one on each line**: over MCP in the `command`, from a terminal with `aia run <file>` or
+  `aia run -`. No variables, repeats nor conditions.
+- **All or nothing, one step to undo.** Every line is read first, so what is badly written is said at once; then they run on
+  a copy in memory (`batch` in `src/core/store.js`), each seeing what the ones before did, and it is saved once at the end. If
+  the person changes the document meanwhile, it runs again on the new one.
+- **One document per call.** `new`, `delete`, `import`, `image`, `export`, `undo` and `redo` are refused inside, with the reason:
+  they cannot be undone, touch another document or give files. `render` only goes last, and its image comes back.
+- **A short answer**: what is new, changed and gone, where the layers are, and what needs a look (something lost, not shown). A
+  command says that apart in its result (`notes`). Questions (`bounds`, `at`) answer in their line.
+- **`aia path --points`**: smooth at each point, `!` a corner, `Z` closes. The direction at a point is the one from its
+  neighbor before to its neighbor after (as in the AI's own script, which drew better than weighing by the distances); the
+  handles are as long as an arc's, so 4 points make a circle. Works with `--redraw`; saves ordinary vertices.
+- **`render` crashed with a crop**: resvg ends the process on a cut or see-through layer far out of the picture. What paints
+  nothing in the region is left out (`outOf` in `src/core/measure.js`), also in PNG, sprite and video exports.
+- Not done, noted: `render --silhouette`, a stroke of varying width, a guide of character design, making a mask or a group
+  without `ops`.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -464,6 +487,9 @@ Each links to its full text in rebuild.md.
     Aseprite's JSON, for 2D games.
 21. [The puppet as a component](#the-puppet-as-a-component-decision-21-2026-12-27): one `.js` with its contract, driven by
     a script of text with marks. Built, with a voice of the character's own.
+22. [Puppet's gestures](#puppets-gestures-decision-22-2026-12-29): clips that hold, one gesture at a time.
+23. [The Mask layer](#drawing-the-mask-layer-decision-23-2026-12-29): the layer at the back cuts the ones over it.
+24. [Several commands in one call, and drawing by points](#several-commands-in-one-call-and-drawing-by-points-decision-24-2026-12-29).
 
 ## How we work
 

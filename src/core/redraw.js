@@ -147,6 +147,6 @@ export function alsoLost(before, after, id) {
   }
   /** @param {Doc} doc */
   const holes = (doc) => holesOf(/** @type {DocObject} */ (doc.objects.find((o) => o.id === id))).length;
-  if (holes(before) && !holes(after)) lost.push(`its hole${holes(before) > 1 ? 's' : ''} (draw them in the same --d)`);
+  if (holes(before) && !holes(after)) lost.push(`its hole${holes(before) > 1 ? 's' : ''} (draw them in the same --d or --points)`);
   return lost;
 }

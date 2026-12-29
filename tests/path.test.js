@@ -11,7 +11,7 @@ import { createStore } from '../server/store.js';
 import { createAia } from '../server/aia.js';
 import { toSvg } from '../src/core/draw.js';
 import { pointOnStretch } from '../src/core/geometry.js';
-import { outlinesOf, partFromPath } from '../src/core/pathData.js';
+import { outlinesOf, outlinesThrough, partFromPath, partFromPoints } from '../src/core/pathData.js';
 
 const schema = loadSchema();
 /** @type {string} */
@@ -146,7 +146,7 @@ test('aia path draws a shape and a line, in a new layer or one that is there', a
   await ok('path face hair band --d "M0 0L5 5" --fill #ff0000');
   assert.equal((await find('band')).fill, '#ff0000');
   assert.match(await no('path face hair tuft --d "M0 0L5 5"'), /already a part in hair.*--redraw/);
-  assert.match(await no('path face hair x'), /Missing --d/);
+  assert.match(await no('path face hair x'), /Missing --points: .*or --d/);
   assert.match(await no('path face hair x --d "M0 0 L5"'), /^--d: L/);
   assert.match(await no('path face hair x --d M0,0 L5,5'), /a word too many/);
   assert.match(await no('path face hair x --d "M0 0L5 5" --names a,b,c'), /3 names for 2 points/);
@@ -213,4 +213,34 @@ test('--redraw keeps bones, closes and opens, drops holes out loud, and leaves s
   assert.match(await ok('bounds face ring_fill'), /box 0,0,1[12]/);
   await ok('path face ink ring --d "M0 0 H90 V90 H0" --redraw');
   assert.equal((await find('ring')).closed, false);
+});
+
+test('by points: smooth at each one, corners with !, closed with Z, and 4 around a center make a circle', () => {
+  const [circle] = outlinesThrough('100,0 200,100 100,200 0,100 Z');
+  assert.equal(circle.closed, true);
+  for (let i = 0; i < 4; i++) {
+    const p = pointOnStretch(circle.vertices[i], circle.vertices[(i + 1) % 4], 0.5);
+    assert.ok(Math.abs(Math.hypot(p.x - 100, p.y - 100) - 100) < 0.5);
+  }
+  const [square] = outlinesThrough('0,0! 10,0! 10,10! 0,10!Z');
+  assert.deepEqual(square, { vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }], closed: true });
+  // A corner beside a smooth point keeps its handle, on that side only; the ends of a line have only the inner one.
+  const [line] = outlinesThrough('0,0 50,40 100,0');
+  assert.equal(line.closed, false);
+  assert.ok(line.vertices[0].out && !line.vertices[0].in && line.vertices[2].in && !line.vertices[2].out);
+  assert.equal(line.vertices[1].in?.y, 0);
+  // Back at the start by hand is closing it once.
+  assert.equal(outlinesThrough('0,0 50,40 100,0 0,0 Z')[0].vertices.length, 3);
+  assert.equal(partFromPoints('0,0! 90,0! 90,90! 0,90! Z 45,25 65,45 45,65 25,45 Z').holes.length, 1);
+});
+
+test('by points: what is not one is refused with the reason, and a part is drawn again', async () => {
+  for (const [text, why] of /** @type {[string, RegExp][]} */ ([
+    ['', /empty/], ['10,10', /one point/], ['10,10 20,20 Z', /3 or more/], ['10 10 20 20', /"10" is not a point/], ['10,10 10,10 30,30', /same place/], ['1,1 2,2! 3,x', /"3,x"/], ['Z', /0 points/],
+  ])) assert.throws(() => partFromPoints(text), why, text);
+  await ok('new face');
+  await ok('path face hair tuft --points "200,120! 215,60 290,40! 258,75 260,120! Z" --names a,b,tip,c,d --fill #3a2a20');
+  assert.match(await ok('path face hair tuft --points "200,120! 210,50 300,20! 258,75 260,120! Z" --redraw'), /tuft\.tip is point 2/);
+  assert.equal((await find('tuft')).fill, '#3a2a20');
+  assert.match(await no('path face hair x --points "1,1 2,2" --d "M0 0 L1 1"'), /give one/);
 });

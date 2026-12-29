@@ -100,7 +100,7 @@ export function bonesCommands(ctx) {
     }
     const what = [hangTo !== undefined ? (parent ? `hangs from ${parent}` : 'is a root bone') : '', from || to ? 'moved' : ''].filter(Boolean).join(' and ');
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `${bone.id} ${what}` });
-    return ok(`${bone.id} ${what}: ${boneText(after, /** @type {DocObject} */ (findObject(after, bone.id))).slice(bone.id.length + 2)} on the artboard. It changes the setup: what is bound to it does not move.${notes.map((n) => `\n${n}`).join('')}`);
+    return ok(`${bone.id} ${what}: ${boneText(after, /** @type {DocObject} */ (findObject(after, bone.id))).slice(bone.id.length + 2)} on the artboard. It changes the setup: what is bound to it does not move.${notes.map((n) => `\n${n}`).join('')}`, notes);
   };
 
   return {

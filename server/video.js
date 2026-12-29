@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Resvg } from '@resvg/resvg-js';
 import { toSvg } from '../src/core/draw.js';
+import { outOf } from '../src/core/measure.js';
 import { artboardOf } from '../src/core/film.js';
 import { evaluate } from '../src/core/pose.js';
 import { posedDoc } from '../src/core/skeleton.js';
@@ -50,7 +51,8 @@ export async function filmScene(doc, assets, plan) {
   const region = { x: 0, y: 0, ...artboardOf(doc) };
   /** @param {number} t */
   const frameAt = (t) => {
-    const svg = toSvg(posedDoc(drawn, evaluate(drawn, { clip: plan.scene, t })), { assetUrl: (src) => assets[src] ?? null, region });
+    const posed = posedDoc(drawn, evaluate(drawn, { clip: plan.scene, t }));
+    const svg = toSvg(posed, { assetUrl: (src) => assets[src] ?? null, region, out: outOf(posed, region) });
     return new Resvg(svg, { fitTo: { mode: 'width', value: plan.width }, font: { loadSystemFonts: false } }).render();
   };
   const first = frameAt(plan.times[0]);

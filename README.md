@@ -43,6 +43,7 @@ npm run aia -- help                 # the commands (or `node bin/aia.js help`; `
 npm run aia -- guide start          # how documents work
 npm run aia -- ops face '[{"op":"create","type":"vector","id":"head"}]'
 npm run aia -- render face --out face.png
+npm run aia -- run head.txt         # many commands, one on each line, as one step (`run -` reads stdin)
 npm run aia -- export face --format html --out face.html   # a page that plays it, with the runtime inside
 npm run aia -- export pip --format component --out pip.js  # the character for an app (--format test-page tries it)
 ```

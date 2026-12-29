@@ -312,7 +312,7 @@ export function animationCommands(ctx) {
         if (args.flags.delete) {
           if (!clip) throw new AiaError(`${id} has no clip "${clipId}"`);
           await store.apply(id, [{ op: 'delete', target: clipId }], { origin: ORIGIN, note: `Delete clip ${clipId}` });
-          return ok(`Deleted the clip ${clipId}.${unstopped(doc, clipId)}`);
+          return ok(`Deleted the clip ${clipId}.${unstopped(doc, clipId)}`, [unstopped(doc, clipId)]);
         }
         /** @type {Record<string, unknown>} */
         const props = {};
@@ -353,7 +353,7 @@ export function animationCommands(ctx) {
         const gone = clip && isPose(clip) && !isPose(made) ? unstopped(doc, clipId) : '';
         const fade = isPuppet(made) ? fadeOf(made) : 0;
         const cut = isPuppet(made) && fade < Number(made.fade ?? FADE) ? `\nIt comes in and goes out within its length: it plays with a fade of ${short(fade)} s, half of it.` : '';
-        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${cut}${holdNote(after, made)}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`);
+        return ok(`${clip ? 'Changed' : 'Made'} the clip ${clipLine(made)}.${gone}${cut}${holdNote(after, made)}${clip ? '' : `\nKey it: aia key ${id} ${clipId} --at 0.5 <bone>.rotation=30 …`}`, [gone, cut, holdNote(after, made)]);
       },
     },
 
@@ -463,7 +463,7 @@ export function animationCommands(ctx) {
         ].filter(Boolean);
         const clip = /** @type {DocObject} */ (findObject(after, clipId));
         const times = [0, 0.25, 0.5, 0.75, 1].map((f) => short(f * Number(clip.duration ?? 1)));
-        return ok(`Keyed at ${short(t)} s: ${keyed}.${notes.map((n) => `\n${n}`).join('')}\n${clipLine(clip)}\nSee it: aia render ${id} --clip ${clipId} --times ${[...new Set(times)].join(',')}`);
+        return ok(`Keyed at ${short(t)} s: ${keyed}.${notes.map((n) => `\n${n}`).join('')}\n${clipLine(clip)}\nSee it: aia render ${id} --clip ${clipId} --times ${[...new Set(times)].join(',')}`, notes.slice(existing ? 0 : 1));
       },
     },
 
@@ -525,7 +525,7 @@ export function animationCommands(ctx) {
         if (!voice) return ok(`${id} has no voice: its scripts are silent (aia voice ${id} normal, or babble, gives it one).`);
         const how = `pitch ${voice.pitch}, speed ${voice.speed}`;
         const still = lipsyncOf(doc) ? '' : `\nIts mouth does not move with it: no param is the lipsync (aia param ${id} viseme --lipsync).`;
-        return ok(`${voice.kind === 'normal' ? `${id} speaks with the normal voice (${voice.speaker}, ${how}): write its scripts in Spanish.` : `${id} babbles (${how}).`}${still}`);
+        return ok(`${voice.kind === 'normal' ? `${id} speaks with the normal voice (${voice.speaker}, ${how}): write its scripts in Spanish.` : `${id} babbles (${how}).`}${still}`, [still]);
       },
     },
 
@@ -640,7 +640,7 @@ export function animationCommands(ctx) {
           const example = hasOptions(made) ? `${/** @type {string[]} */ (made.options ?? ['o'])[1] ?? 'o'}=<pose>` : made.kind === 'pad' ? 'up=<pose>,left=<pose>,…' : '1=<pose>';
           notes.push(`Put poses at its ${made.kind === 'pad' ? 'places' : 'values'}: aia param ${id} ${paramId} --stop ${example}.`);
         }
-        return ok(`${param ? 'Changed' : 'Made'} the param ${paramLine(made)}.${restNote(made)}${mouthNote(made)}${notes.map((n) => `\n${n}`).join('')}`);
+        return ok(`${param ? 'Changed' : 'Made'} the param ${paramLine(made)}.${restNote(made)}${mouthNote(made)}${notes.map((n) => `\n${n}`).join('')}`, [restNote(made), mouthNote(made), ...notes]);
       },
     },
   };

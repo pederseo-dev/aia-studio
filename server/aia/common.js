@@ -13,7 +13,8 @@ import { takenBy } from '../../src/core/operations.js';
 
 /**
  * @typedef {import('../../src/core/operations.js').Operation} Operation
- * @typedef {{ ok: boolean, text: string, image?: Buffer, name?: string, file?: { name: string, data: string | Buffer }, files?: { name: string, data: string | Uint8Array }[] }} Result
+ * @typedef {{ ok: boolean, text: string, notes?: string[], image?: Buffer, name?: string, file?: { name: string, data: string | Buffer }, files?: { name: string, data: string | Uint8Array }[] }} Result
+ *   notes: what in the answer needs a look (something lost, not shown…): with many commands in one call, only this is said
  *   files: several files that go together, under these names (one names another)
  *   image: a PNG to look at; file: something to save (the CLI writes it, the MCP returns it)
  * @typedef {{ positional: string[], flags: Record<string, string | true> }} Args
@@ -96,8 +97,17 @@ export function parseArgs(words) {
   return args;
 }
 
-/** @param {string} text @returns {Result} */
-export const ok = (text) => ({ ok: true, text });
+/** Whose the changes of every command are. */
+export const ORIGIN = 'ai';
+
+/** @param {string} text @param {(string | false | '')[]} [notes] @returns {Result} */
+export const ok = (text, notes = []) => {
+  const kept = /** @type {string[]} */ (notes.filter(Boolean)).map((note) => note.trim());
+  return { ok: true, text, ...(kept.length ? { notes: kept } : {}) };
+};
+
+/** Whether two versions of a document say the same. @param {import('../../src/core/document.js').Doc} a @param {import('../../src/core/document.js').Doc} b */
+export const sameDocument = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** A number as the answers say it, to a thousandth. @param {number} n */
 export const short = (n) => String(Math.round(n * 1000) / 1000 || 0);
@@ -192,8 +202,9 @@ function places(doc) {
  * the shapes renamed with it) is said as renamed, not as gone and created.
  * @param {import('../../src/core/document.js').Doc} before @param {import('../../src/core/document.js').Doc} after
  * @param {Operation[]} [ops] the batch, for its renames
+ * @param {(names: string[]) => string} [listed] how the ids are said
  */
-export function changes(before, after, ops = []) {
+export function changes(before, after, ops = [], listed = (names) => names.join(', ')) {
   const was = new Map(before.objects.map((o) => [o.id, JSON.stringify(o)]));
   const now = new Set(after.objects.map((o) => o.id));
   let created = after.objects.filter((o) => !was.has(o.id)).map((o) => o.id);
@@ -223,11 +234,11 @@ export function changes(before, after, ops = []) {
     .map((o) => o.id);
   const metaChanged = JSON.stringify(before.meta) !== JSON.stringify(after.meta) ? ['meta'] : [];
   const parts = [
-    created.length ? `created: ${created.join(', ')}` : '',
-    renamed.length ? `renamed: ${renamed.join(', ')}` : '',
-    [...metaChanged, ...changed].length ? `changed: ${[...metaChanged, ...changed].join(', ')}` : '',
-    moved.length ? `moved in the order: ${moved.join(', ')}` : '',
-    deleted.length ? `gone: ${deleted.join(', ')}` : '',
+    created.length ? `created: ${listed(created)}` : '',
+    renamed.length ? `renamed: ${listed(renamed)}` : '',
+    [...metaChanged, ...changed].length ? `changed: ${listed([...metaChanged, ...changed])}` : '',
+    moved.length ? `moved in the order: ${listed(moved)}` : '',
+    deleted.length ? `gone: ${listed(deleted)}` : '',
   ].filter(Boolean);
   return parts.length ? `${parts.join('; ')}.` : 'Nothing changed.';
 }
@@ -237,7 +248,6 @@ export function changes(before, after, ops = []) {
  * @param {{ store: ReturnType<typeof import('../store.js').createStore>, schema: import('../../src/core/schema.js').Schema }} options
  */
 export function createContext({ store, schema }) {
-  const ORIGIN = 'ai';
 
   /** @param {Args} args @param {number} index @param {string} what */
   const need = (args, index, what) => {
@@ -416,7 +426,8 @@ export function createContext({ store, schema }) {
     const sw = typeof into === 'string' && !holder ? findObject(after, into) : undefined;
     const shows = sw?.type === 'switch' ? variantOf(after, sw) : null;
     const variant = sw?.type === 'switch' && shows !== layer ? `\n${into} shows ${shows}, not ${layer}: aia switch ${id} ${into} ${layer} to show it.` : '';
-    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}${holder ? '' : maskText(after, typeof into === 'string' ? into : null, layer)}`);
+    const masked = holder ? '' : maskText(after, typeof into === 'string' ? into : null, layer);
+    return ok(`Drew the ${kind} ${partId} in ${layer}${holder ? '' : ` (a new layer${typeof into === 'string' ? ` in ${into}` : ''})`}: ${shaped.length} points${named}.\n${placedText(after, [partId])}${note}${variant}${masked}`, [note, variant, masked]);
   };
 
   /** curve / corner: reshapes points as point editing does. @param {Args} args @param {boolean} corner */

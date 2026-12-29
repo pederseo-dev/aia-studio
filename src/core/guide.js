@@ -37,8 +37,18 @@ Animation (at the root, never drawn; aia guide animation):
 Work like this:
   1. aia show <doc>                 read the document as it is saved
   2. aia history <doc>              steps with origin "user" are the person's own touch-ups: keep them
-  3. aia ops <doc> '<batch>'        change it (see: aia guide ops)
-  4. aia render <doc>               look at the result, then fix what is wrong (aia undo <doc> takes back your step)
+  3. several commands in one call   one on each line: draw a zone (the head) and end with render <doc>, to see it in
+                                    the same answer; then the next zone (the torso). Fix what is wrong (aia undo <doc>
+                                    takes back the whole call)
+
+One call, many commands (over MCP, write the lines in the command; from a terminal, aia run <file> or aia run -):
+  path face hair tuft --points "200,120! 215,60 290,40! 258,75 260,120! Z" --fill #3a2a20
+  ellipse face eyes eye_l --box 210,180,60,50 --fill #ffffff
+  order face hair --top
+  render face --crop hair,eyes
+All or nothing: if a line fails nothing changes, and the answer says which and why. Each line sees what the ones before
+did, and all of them are one step to undo. new goes alone, before (aia help run says what else). Rough in the whole
+figure first and look at it; then go zone by zone.
 
 Measure, do not guess. Every place you read is on the artboard (x right, y down, from its top left corner):
   aia bounds <doc> [id…]            the box (x,y,width,height, as --box takes it) and center of each part and layer
@@ -60,9 +70,10 @@ Undo: aia undo takes back your own steps only. It is refused when it would take 
 did after that step (it says what); aia undo --skip then leaves that step as it is and goes on with older ones.
 
 Drawing without writing vertices (the layer is made if it is not there):
-  aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --fill #3a2a20
-    any shape with curves (hair, a hand, a nose), from SVG path data; without Z, an open line. --redraw draws a part
-    that is there again, to correct it, keeping what hangs from its points
+  aia path face hair tuft --points "200,120! 215,60 290,40! 258,75 260,120! Z" --fill #3a2a20
+    any shape with curves (hair, a hand, a nose), by the points it goes through: smooth at each one, a corner with !,
+    closed with Z, an open line without. --redraw draws a part that is there again, to correct it, keeping what hangs
+    from its points. --d takes SVG path data instead, for exact curves (aia guide paths)
   aia rect face ink mouth --box 100,80,200,60 --radius 8 --fill #e05555
   aia ellipse face ink head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
   aia copy face ear_l --move 300,0 · aia copy face ear_l --id ear_r --mirror 400 (the other side, across x = 400)
@@ -71,7 +82,6 @@ Drawing without writing vertices (the layer is made if it is not there):
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
-  Several parts at once: one aia ops batch draws them all in one step, with their vertices (aia guide ops, paths)
   aia style face mouth --fill #c04040 --stroke-cap butt (restyle parts already drawn; the same flags as aia rect)
 
 Topics: aia guide ops · aia guide paths · aia guide points · aia guide bones · aia guide animation · aia guide types ·
@@ -79,7 +89,10 @@ aia guide <type>`,
   },
   ops: {
     title: 'Operations: the only way to change a document',
-    text: `A batch is a JSON list of operations. It is atomic: if one fails, nothing changes, and the error says which
+    text: `The commands make these operations for you; to draw many parts at once, send many commands in one call (aia help
+run). Write them yourself for what no command does: making a group, a mask or a switch, moving a layer into another.
+
+A batch is a JSON list of operations. It is atomic: if one fails, nothing changes, and the error says which
 one and why. Each batch is one step in the history: aia undo takes back the whole batch, so keep one concern per
 batch (fix the ears in one, recolor in another).
 
@@ -104,15 +117,22 @@ The properties of each type: aia guide types, then aia guide <type>.`,
     text: `A path is { vertices, closed, holes?, hiddenEdges? } plus the part's style (fill, stroke, strokeWidth,
 fillOpacity, strokeOpacity, strokeCap, strokeJoin, visible). holes are closed outlines cut out of its fill (a donut); shapes made by aia fill / aia shape
 get them by themselves.
-Without writing vertices, from SVG path data (M L H V C S Q T A Z, lowercase from the last point):
+Without writing vertices, by the points the outline goes through, its curves worked out:
+  aia path face hair tuft --points "200,120! 215,60 290,40! 258,75 260,120! Z" --names root_l,side,tip,belly,root_r
+  aia path face lines smile --points "150,200 200,220 250,200"     (no Z: an open line, with no fill)
+  aia path face props ring --points "0,0! 90,0! 90,90! 0,90! Z 45,25 65,45 45,65 25,45 Z"   (an outline inside: a hole)
+  aia path face hair tuft --points "…" --redraw                    (corrects it: names, welds, bones and keys go on)
+Smooth is the default: at a point the line goes the way from the one before to the one after. ! makes a corner (a tip, a
+valley, where hair meets the skin), and between two corners the line is straight. Few points, where the outline turns
+most and at its widest places; 4 around a center make a circle. Too round a bend: one more point near the turn. A
+straight stretch with round ends: a point at each end of the stretch.
+For exact curves, SVG path data (M L H V C S Q T A Z, lowercase from the last point):
   aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --names root_l,tip,root_r
   aia path face lines smile --d "M150,200 Q200,240 250,200"        (no Z: an open line, with no fill)
   aia path face props ring --d "M0,0 H90 V90 H0 Z M30,30 H60 V60 H30 Z"   (an outline inside: a hole)
-  aia path face hair tuft --d "…" --redraw                         (corrects it: names, welds, bones and keys go on)
-Organic shapes: few points, where the outline turns most (tips, valleys, the widest places), and long curves between
-them. A curve goes on smoothly through a point when the control before it, the point and the control after it are in
+A curve goes on smoothly through a point when the control before it, the point and the control after it are in
 line (S does it by itself); a tip or a valley is where they are not. Look at it, and --redraw what is off.
-Several parts in one step go in one aia ops batch, with the vertices below.
+Several parts in one step: one line each in the same call (aia help run).
 
 A vertex is { "x": 10, "y": 20 } (a corner). A curve vertex adds tangent handles relative to it:
   "in"  { x, y }  toward the previous vertex

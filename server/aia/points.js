@@ -63,7 +63,7 @@ export function pointsCommands(ctx) {
         const { ops, gone } = deletePointsOps(doc, points(doc, names));
         await store.apply(id, ops, { origin: ORIGIN, note: `Delete ${names.join(', ')}` });
         const whole = gone.length ? ` ${gone.join(', ')} kept fewer than 2 points, so ${gone.length > 1 ? 'they were' : 'it was'} deleted.` : '';
-        return ok(`Deleted ${names.join(', ')} (the points after them moved down one index).${whole}`);
+        return ok(`Deleted ${names.join(', ')} (the points after them moved down one index).${whole}`, [whole]);
       },
     },
 
@@ -227,7 +227,7 @@ export function pointsCommands(ctx) {
         const named = result.named.length ? ` (named now: ${result.named.join(', ')})` : '';
         const [first] = result.edges;
         const where = result.edges.length === 1 ? `between ${first[0]} and ${first[1]}` : `on ${result.edges.length} stretches: ${result.edges.map((e) => `${e[0]} – ${e[1]}`).join(', ')}`;
-        return ok(`${hide ? 'Hid' : 'Showed'} the stroke of ${partId} ${where}${named}.${none}${still}`);
+        return ok(`${hide ? 'Hid' : 'Showed'} the stroke of ${partId} ${where}${named}.${none}${still}`, [none, still]);
       },
     },
 

@@ -44,6 +44,9 @@ export class StoreError extends Error {
   }
 }
 
+/** How many times a batch starts over when the document changes under it. */
+const BATCH_TRIES = 4;
+
 const ID = /^[a-z][a-z0-9_]*$/;
 
 /** Base64 of some bytes, in Node and in the browser. @param {Uint8Array} bytes */
@@ -286,6 +289,40 @@ export function createStore({ files, schema }) {
     return urls;
   }
 
+  /**
+   * Undoes the inverse of a step. When nobody else changed the document since, exactly; else settled as any batch.
+   * @param {Doc} current @param {HistoryEntry[]} entries @param {HistoryEntry} target @param {string} origin
+   */
+  function reversed(current, entries, target, origin) {
+    const alone = !entries.some((e) => e.n > target.n && (e.origin !== origin || e.kind === 'skip'));
+    if (alone) {
+      try {
+        return { ops: target.inverse, ...applyOps(schema, current, target.inverse) };
+      } catch {
+        // Settled, below.
+      }
+    }
+    try {
+      const ops = settled(current, target.inverse);
+      return { ops, ...apply(current, ops) };
+    } catch (whole) {
+      // A long step that renamed what it made: its inverse is settled one operation at a time, each on what the last left.
+      try {
+        /** @type {Operation[]} */
+        const ops = [];
+        let document = current;
+        for (const op of target.inverse) {
+          const ready = settled(document, [op]);
+          document = applyOps(schema, document, ready, { checkPoints: false }).document;
+          ops.push(...ready);
+        }
+        return { ops, ...apply(current, ops) };
+      } catch {
+        throw whole;
+      }
+    }
+  }
+
   return {
     /** @returns {Promise<{ id: string, name: string }[]>} */
     async list() {
@@ -340,6 +377,52 @@ export function createStore({ files, schema }) {
         await save(id, document, { origin, kind: 'batch', ...(note ? { note } : {}), ops, inverse });
         return state(id, document, origin);
       });
+    },
+
+    /**
+     * Several changes as one step, all or nothing: the task works on a copy in memory, through `get` and `apply` as if
+     * they were the store's, and what it did is saved once, at its end. When it fails nothing is saved; when someone
+     * else changed the document meanwhile, it runs again on the new one.
+     * @template T
+     * @param {string} id @param {{ origin: string, note?: () => string }} by note: asked when it is saved
+     * @param {(staged: { get(id: string, origin: string): Promise<DocumentState>, apply(id: string, ops: Operation[], by: { origin: string, note?: string }): Promise<DocumentState> }) => Promise<T>} task
+     * @returns {Promise<T>}
+     */
+    async batch(id, { origin, note }, task) {
+      for (let tries = 0; tries < BATCH_TRIES; tries++) {
+        const base = await read(id);
+        let document = base;
+        /** @type {Operation[]} */
+        const ops = [];
+        /** @type {Operation[]} */
+        const inverse = [];
+        const only = (/** @type {string} */ other) => {
+          if (other !== id) throw new StoreError(`This step is on "${id}", not on "${other}"`, 400);
+        };
+        const result = await task({
+          async get(other) {
+            only(other);
+            return { document, canUndo: false, canRedo: false };
+          },
+          async apply(other, more) {
+            only(other);
+            const ready = settled(document, more);
+            const done = apply(document, ready);
+            document = done.document;
+            ops.push(...ready);
+            inverse.unshift(...done.inverse);
+            return { document, canUndo: false, canRedo: false };
+          },
+        });
+        if (!ops.length || JSON.stringify(document) === JSON.stringify(base)) return result;
+        const saved = await queued(id, async () => {
+          if (JSON.stringify(await read(id)) !== JSON.stringify(base)) return false;
+          await save(id, document, { origin, kind: 'batch', ...(note ? { note: note() } : {}), ops, inverse });
+          return true;
+        });
+        if (saved) return result;
+      }
+      throw new StoreError('Nothing was changed: someone else is changing the document right now. Try again', 409);
     },
 
     /**
@@ -446,8 +529,7 @@ export function createStore({ files, schema }) {
         if (why) throw refusal(why);
         let result;
         try {
-          const ops = settled(current, target.inverse);
-          result = { ops, ...apply(current, ops) };
+          result = reversed(current, entries, target, origin);
         } catch (e) {
           throw refusal(e.message);
         }
@@ -459,13 +541,13 @@ export function createStore({ files, schema }) {
     /** @param {string} id @param {string} origin */
     redo(id, origin) {
       return queued(id, async () => {
-        const target = stacks(await history(id), origin).undone.at(-1);
+        const entries = await history(id);
+        const target = stacks(entries, origin).undone.at(-1);
         if (!target) throw new StoreError('Nothing to redo', 409);
         const current = await read(id);
         let result;
         try {
-          const ops = settled(current, target.inverse);
-          result = { ops, ...apply(current, ops) };
+          result = reversed(current, entries, target, origin);
         } catch (e) {
           throw new StoreError(`Cannot redo: ${e.message}`, 409);
         }

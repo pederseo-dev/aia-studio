@@ -1,6 +1,7 @@
 // SVG path data ("M 10 10 C … Z") read as outlines of editable vertices with their curve handles, for `aia path`.
 // Every command of SVG is read, absolute and relative: lines (L H V), curves (C S Q T), arcs (A) and Z. What the
-// drawing cannot keep is refused with the reason (a PathDataError).
+// drawing cannot keep is refused with the reason (a PathDataError). Also an outline said only by its points, whose curves
+// are worked out here (partFromPoints).
 
 import { insidePolygon, nearestOnOutline, pointOnStretch, roundVertex, sampledOutline, vertexBounds } from './geometry.js';
 
@@ -225,12 +226,99 @@ export function outlinesOf(d) {
   return outlines;
 }
 
+/** The longest handle, as a part of its stretch: a quarter of a circle takes 0.39. */
+const HANDLE_MAX = 0.4;
+const PLACE = /^([+-]?(?:\d+\.?\d*|\.\d+)),([+-]?(?:\d+\.?\d*|\.\d+))(!?)$/;
+
 /**
- * Path data as one part: its outline, and the closed outlines inside it as its holes, in any order.
- * @param {string} d @returns {Outline & { holes: Vertex[][] }}
+ * A smooth outline through some points: at each one the line goes the way from the point before to the one after, with
+ * handles as long as an arc's (4 points around a center make a circle). A corner, and the ends of an open line, have no
+ * way of their own: the curve leaves them toward its other end, and between two of them the line is straight.
+ * @param {{ x: number, y: number, corner: boolean }[]} points @param {boolean} closed @returns {Outline}
  */
-export function partFromPath(d) {
-  const outlines = outlinesOf(d);
+function smoothOutline(points, closed) {
+  const n = points.length;
+  /** @param {Point} a @param {Point} b the direction from a to b, null when they are the same place */
+  const toward = (a, b) => {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    return length < SAME ? null : { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+  };
+  const ways = points.map((p, i) => (p.corner || (!closed && (i === 0 || i === n - 1)) ? null : toward(points[(i + n - 1) % n], points[(i + 1) % n])));
+  /** @type {Vertex[]} */
+  const vertices = points.map(({ x, y }) => ({ x, y }));
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const j = (i + 1) % n;
+    const [from, to] = [points[i], points[j]];
+    const line = toward(from, to);
+    if (!line || (!ways[i] && !ways[j])) continue;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    /** The control of an end, `side` 1 from its start and -1 from its end. @param {Point} p @param {Point | null} way @param {number} side */
+    const control = (p, way, side) => {
+      if (!way) return null;
+      const reach = side * length * Math.min(HANDLE_MAX, 2 / (3 * (1 + Math.max(0, way.x * line.x + way.y * line.y))));
+      return { x: p.x + way.x * reach, y: p.y + way.y * reach };
+    };
+    /** Halfway to the other control. @param {Point} p @param {Point | null} other */
+    const half = (p, other) => ({ x: (p.x + /** @type {Point} */ (other).x) / 2, y: (p.y + /** @type {Point} */ (other).y) / 2 });
+    const [c1, c2] = [control(from, ways[i], 1), control(to, ways[j], -1)];
+    const [a, b] = [c1 ?? half(from, c2), c2 ?? half(to, c1)];
+    vertices[i].out = { x: a.x - from.x, y: a.y - from.y };
+    vertices[j].in = { x: b.x - to.x, y: b.y - to.y };
+  }
+  return { vertices: vertices.map(roundVertex), closed };
+}
+
+/**
+ * The outlines said by their points, "200,120 260,90 300,140! Z": smooth through each one, a corner where it ends in "!";
+ * Z closes the outline, and what goes on after it is another.
+ * @param {string} text @returns {Outline[]}
+ */
+export function outlinesThrough(text) {
+  /** @type {Outline[]} */
+  const outlines = [];
+  /** @type {{ x: number, y: number, corner: boolean }[]} */
+  let points = [];
+  /** @param {boolean} closed */
+  const end = (closed) => {
+    const which = `outline ${outlines.length + 1}`;
+    // Back to where it started: Z does that.
+    if (closed && points.length > 1 && same(points[0], points[points.length - 1])) {
+      const last = points.pop();
+      points[0].corner ||= !!last?.corner;
+    }
+    const twice = points.findIndex((p, i) => i > 0 && same(p, points[i - 1]));
+    if (twice > 0) throw new PathDataError(`points ${twice} and ${twice + 1} of ${which} are the same place, ${points[twice].x},${points[twice].y}: leave one`);
+    if (closed && points.length < 3) throw new PathDataError(`${which} closes with ${points.length} point${points.length === 1 ? '' : 's'}: it takes 3 or more, or no Z for a line`);
+    if (points.length < 2) throw new PathDataError(`${which} is one point: it draws nothing`);
+    outlines.push(smoothOutline(points, closed));
+    points = [];
+  };
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    const glued = word.length > 1 && /z$/i.test(word);
+    const place = glued ? word.slice(0, -1) : word;
+    if (!/^z$/i.test(word)) {
+      const match = PLACE.exec(place);
+      if (!match) throw new PathDataError(`"${word}" is not a point: write each one as x,y with no space inside, x,y! for a corner, and Z at the end to close`);
+      points.push({ x: Number(match[1]), y: Number(match[2]), corner: match[3] === '!' });
+    }
+    if (glued || /^z$/i.test(word)) end(true);
+  }
+  if (points.length) end(false);
+  if (!outlines.length) throw new PathDataError('it is empty: "x,y x,y …"');
+  return outlines;
+}
+
+/** Path data as one part. @param {string} d */
+export const partFromPath = (d) => partOf(outlinesOf(d));
+
+/** Points as one part, its curves worked out. @param {string} text */
+export const partFromPoints = (text) => partOf(outlinesThrough(text));
+
+/**
+ * Some outlines as one part: its outline, and the closed outlines inside it as its holes, in any order.
+ * @param {Outline[]} outlines @returns {Outline & { holes: Vertex[][] }}
+ */
+function partOf(outlines) {
   if (outlines.length === 1) return { ...outlines[0], holes: [] };
   const open = outlines.findIndex((o) => !o.closed);
   if (open >= 0) throw new PathDataError(`it has ${outlines.length} outlines and number ${open + 1} is open (no Z): a part is one line, or one closed outline with its holes. Draw each line as a part of its own`);

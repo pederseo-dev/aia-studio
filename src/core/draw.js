@@ -18,14 +18,15 @@ import { posedDoc } from './skeleton.js';
  * @typedef {import('./document.js').DocObject} DocObject
  * @typedef {import('./geometry.js').Vertex} Vertex
  * @typedef {{ tag: string, attrs: Record<string, string | number>, children: SvgNode[] }} SvgNode
- * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing, pose?: import('./pose.js').Values, idPrefix?: string }} DrawOptions
+ * @typedef {{ assetUrl?: (src: string) => string | null, only?: string[], showing?: import('./switches.js').Showing, pose?: import('./pose.js').Values, idPrefix?: string, out?: Set<string> }} DrawOptions
  *   assetUrl: the href of an asset file (null: it is not there, so nothing is drawn); by default "assets/<src>", next
  *   to the document. only: draw just these objects (with what is inside them, inside the layers that hold them,
  *   transformed as they are; a variant named there shows in its switch). showing: { switch id: variant ids }
  *   drawn instead of the one the switch shows (the editor shows the picked hidden variants). pose: animated
  *   values (a clip at a moment, a test pose: see pose.js), drawn as posedDoc poses them.
- *   idPrefix: what the ids of the masks start with, for several drawings that change in one page
- * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: import('./switches.js').Showing, idPrefix: string, fillsOnly?: boolean }} DrawContext
+ *   idPrefix: what the ids of the masks start with, for several drawings that change in one page.
+ *   out: parts and pictures to leave out, the ones that paint nothing in the region drawn (outOf in measure.js)
+ * @typedef {{ assetUrl: (src: string) => string | null, keep: Set<string> | null, showing: import('./switches.js').Showing, idPrefix: string, out: Set<string>, fillsOnly?: boolean }} DrawContext
  *   fillsOnly: the shape of a mask under what it cuts: its strokes are drawn over it, apart
  * @typedef {import('./geometry.js').Box} Box
  */
@@ -180,21 +181,21 @@ function drawMask(doc, mask, options) {
     const id = contentId(options.idPrefix, inside);
     nodes.push({ tag: 'clipPath', attrs: { id }, children: inside }, { tag: 'g', attrs: { 'clip-path': `url(#${id})` }, children: content });
   }
-  return options.fillsOnly ? nodes : [...nodes, ...outlineOver(leaves, options.idPrefix)];
+  return options.fillsOnly ? nodes : [...nodes, ...outlineOver(leaves, options)];
 }
 
 /** An image layer's frame, in its own coordinates. @param {DocObject} o */
 const frameOf = (o) => ({ width: Number(o.width ?? 100), height: Number(o.height ?? 100) });
 
-/** The strokes of a mask's shape, covered by the fills of the shape that are over them. @param {import('./masks.js').Leaf[]} leaves @param {string} idPrefix @returns {SvgNode[]} */
-function outlineOver(leaves, idPrefix) {
+/** The strokes of a mask's shape, covered by the fills of the shape that are over them. @param {import('./masks.js').Leaf[]} leaves @param {DrawContext} options @returns {SvgNode[]} */
+function outlineOver(leaves, { idPrefix, out }) {
   /** @type {SvgNode[]} */
   let nodes = [];
   /** @type {Box | null} what they paint, with room */
   let box = null;
   for (const leaf of leaves) {
     const { object: part, m, opacity } = leaf;
-    if (nodes.length && box && covers(leaf)) {
+    if (nodes.length && box && covers(leaf) && !out.has(part.id)) {
       const picture = part.type === 'image';
       const { 'data-id': _id, ...attrs } = picture ? { 'data-id': '', ...frameOf(part), fill: '#000000' } : drawPart({ ...part, fill: '#000000' }, 'fill')[0].attrs;
       const mask = [
@@ -205,7 +206,7 @@ function outlineOver(leaves, idPrefix) {
       const region = { maskUnits: 'userSpaceOnUse', x: r(box.x), y: r(box.y), width: r(box.width), height: r(box.height) };
       nodes = [{ tag: 'mask', attrs: { id, ...region }, children: mask }, { tag: 'g', attrs: { mask: `url(#${id})` }, children: nodes }];
     }
-    if (part.type === 'image') continue;
+    if (part.type === 'image' || out.has(part.id)) continue;
     const stroke = drawPart(part, 'stroke');
     const around = stroke.length ? vertexBounds(strokedOutlines(part).flatMap((o) => o.vertices)) : null;
     if (!around) continue;
@@ -240,7 +241,7 @@ function drawAll(doc, objects, options) {
   /** @type {SvgNode[]} */
   const nodes = [];
   for (const object of objects) {
-    if (object.visible === false || (options.keep && !options.keep.has(object.id))) continue;
+    if (object.visible === false || (options.keep && !options.keep.has(object.id)) || options.out.has(object.id)) continue;
     if (object.type === 'bone') continue; // the editor shows bones; drawings do not
     if (isLayer(object)) {
       const transform = svgTransform(doc, object);
@@ -273,7 +274,7 @@ function drawImage(layer, options) {
  * @param {DrawOptions} [options]
  * @returns {{ width: number, height: number, background: string | null, nodes: SvgNode[] }}
  */
-export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {}, pose, idPrefix = 'mask-' } = {}) {
+export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing = {}, pose, idPrefix = 'mask-', out = new Set() } = {}) {
   doc = resolveDoc(posedDoc(doc, pose));
   if (only) showing = { ...showing, ...variantsHolding(doc, only) };
   const background = doc.meta.background === undefined ? '#ffffff' : doc.meta.background;
@@ -281,7 +282,7 @@ export function drawDocument(doc, { assetUrl = besideTheDocument, only, showing 
     width: Number(doc.meta.width ?? 800),
     height: Number(doc.meta.height ?? 600),
     background: background === null ? null : String(background),
-    nodes: drawChildren(doc, null, { assetUrl, keep: only ? kept(doc, only) : null, showing, idPrefix }),
+    nodes: drawChildren(doc, null, { assetUrl, keep: only ? kept(doc, only) : null, showing, idPrefix, out }),
   };
 }
 

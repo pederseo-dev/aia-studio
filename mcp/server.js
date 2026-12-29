@@ -1,6 +1,6 @@
 // The thin MCP server (stdio), for AI clients without a terminal (the Claude Desktop chat). Two tools over the same
 // interpreter as the CLI, in process and without a shell: only `aia` commands exist here.
-//   aia(command)   any command, as one line: "guide start", "ops face [ ... ]", "render face"
+//   aia(command)   any command, "guide start", "render face", or several, one on each line (all or nothing)
 //   render(doc)    the document as an image, to check the work by eye
 // --documents <folder> or AIA_DOCUMENTS choose the documents folder (as for the app and the CLI). AIA_CLIENT (claude or
 // other, set by Connect AI) says which AI started it: while another one is the active AI, every command is refused
@@ -37,7 +37,8 @@ const server = new McpServer(
   {
     instructions:
       'aia-studio is a 2D vector drawing and animation tool. Everything is done with `aia` commands through the aia tool: ' +
-      'start with "help" and "guide start". Before changing a document, look at "history <doc>": steps by "user" are the ' +
+      'start with "help" and "guide start". Send several commands in one call, one on each line: draw one zone (head, then ' +
+      'torso) and end with render, to see it in the same answer. Before changing a document, look at "history <doc>": steps by "user" are the ' +
       'person’s own touch-ups and must be kept. Measure instead of guessing: "bounds <doc>" gives where each part is on ' +
       'the artboard, in numbers. After a visible change, look at it with the render tool (grid: true numbers it; crop ' +
       'looks closer).',
@@ -81,10 +82,17 @@ server.registerTool(
   'aia',
   {
     description:
-      'Runs one aia command, written as on the command line without the leading "aia". Examples: "help", "guide start", ' +
+      'Runs aia commands, one on each line, written as on the command line without the leading "aia". Many in one call ' +
+      'are faster and better than one by one: they are all or nothing (a line that fails changes nothing, and the answer ' +
+      'says which and why), each sees what the ones before did, and all are one step to undo. End with "render <doc>" and ' +
+      'the image comes in the same answer. Work by zones: the head, look; the torso, look. For example:\n' +
+      'path face hair tuft --points "200,120! 215,60 290,40! 258,75 260,120! Z" --fill #3a2a20\n' +
+      'ellipse face eyes eye_l --box 210,180,60,50 --fill #ffffff\n' +
+      'render face\n' +
+      'One alone: "help", "guide start", ' +
       '"list", "show face", "ops face [{\\"op\\":\\"create\\",\\"type\\":\\"vector\\",\\"id\\":\\"face\\"}]" (a JSON batch ' +
       'needs no quoting), "undo face", "history face".',
-    inputSchema: { command: z.string().describe('the command line, for example: guide ops') },
+    inputSchema: { command: z.string().describe('one command, or several, one on each line; for example: guide paths') },
   },
   async ({ command }) => run(command),
 );
@@ -98,7 +106,7 @@ server.registerTool(
       'Measures in numbers: the command "bounds <doc>".',
     inputSchema: {
       doc: z.string().describe('document id'),
-      width: z.number().int().positive().max(2000).optional().describe('width in px; the artboard width by default, 800 for a closer look'),
+      width: z.number().int().positive().max(2000).optional().describe('width in px, 2000 at most (as the height); the artboard width by default, 800 for a closer look'),
       grid: z
         .union([z.boolean(), z.number().positive()])
         .optional()

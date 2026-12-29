@@ -10,7 +10,7 @@
 import { childrenOf, findObject, subtree } from './document.js';
 import { DEFAULTS, toSvg } from './draw.js';
 import { apply, verticesOf } from './geometry.js';
-import { drawnBox, painted, paintedBox, unionBox } from './measure.js';
+import { drawnBox, outOf, painted, paintedBox, unionBox } from './measure.js';
 import { pointOf, POINT_REF, resolveDoc } from './points.js';
 import { HOLD, NOW_AND_THEN, evaluate, isPose } from './pose.js';
 import { posedDoc } from './skeleton.js';
@@ -272,7 +272,7 @@ export function sheetSvg({ frames, width, height, sheet, region, only }, assetUr
   /** @type {Map<string, string>} an <image> → its id */
   const pictures = new Map();
   const cells = frames.map((f) => {
-    const drawn = toSvg(f.doc, { assetUrl, only });
+    const drawn = toSvg(f.doc, { assetUrl, only, out: outOf(f.doc, region) });
     const inner = drawn.slice(drawn.indexOf('>') + 1, drawn.lastIndexOf('</svg>')).replace(/<image [^>]*\/>/g, (image) => {
       if (!pictures.has(image)) pictures.set(image, `picture-${pictures.size}`);
       return `<use href="#${pictures.get(image)}"/>`;

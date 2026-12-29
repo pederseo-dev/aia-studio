@@ -17,7 +17,7 @@
 
 import { findObject, subtree } from './document.js';
 import { DEFAULTS, kept, toSvg } from './draw.js';
-import { drawnBox, measure, seenBox, unionBox } from './measure.js';
+import { drawnBox, measure, outOf, seenBox, unionBox } from './measure.js';
 import { resolveDoc } from './points.js';
 import { aiaFileOf } from './aiaFile.js';
 import { componentModule } from './component.js';
@@ -162,7 +162,7 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   }
   const region = ids.length ? frameOf(document, ids) : artboard;
   const drawn = background ? document : { ...document, meta: { ...document.meta, background: null } };
-  const svg = toSvg(drawn, { assetUrl: (src) => assets[src] ?? null, ...(ids.length && !around ? { only: ids } : {}), region });
+  const svg = toSvg(drawn, { assetUrl: (src) => assets[src] ?? null, ...(ids.length && !around ? { only: ids } : {}), region, ...(format === 'png' ? { out: outOf(drawn, region) } : {}) });
   if (format === 'svg') return { name: `${stem}.svg`, mime: 'image/svg+xml', data: svg, box: region };
   if (!Number.isFinite(scale) || scale <= 0) throw refuse('The scale is a number above 0');
   const width = Math.round(region.width * scale);
