@@ -3,13 +3,14 @@
 
 import { api } from './api.js';
 import { findObject, idFromName } from '../core/document.js';
+import { drawingsOf } from '../core/drawings.js';
 import { resolveDoc } from '../core/points.js';
 import { isDrawn, variantsHolding } from '../core/switches.js';
 import { evaluate, isPose, isScene, isPuppet, paramsAt, restOf, tracksOf, turnValues } from '../core/pose.js';
 import { scenesOf } from '../core/film.js';
 import { posedDoc, skinned, withValues } from '../core/skeleton.js';
 import { keyedBatch, paramEntries, paramOffsets, withKeys } from '../core/clips.js';
-import { advance as advanceLive, createLive, isBusy, momentOf as liveMoment, play as playLive, set as setLiveParams, shownOf, stop as stopLive, waitingOf } from '../core/live.js';
+import { advance as advanceLive, createLive, frame as liveFrame, isBusy, momentOf as liveMoment, play as playLive, set as setLiveParams, shownOf, stop as stopLive, waitingOf } from '../core/live.js';
 import { act, createActing, finish, hush, isOver, say } from '../core/perform.js';
 import { voiceOf } from '../core/voice.js';
 import { speaker, stopTrying } from './voice.js';
@@ -86,7 +87,7 @@ export const state = {
 
 /** @type {Set<() => void>} */
 const listeners = new Set();
-/** @type {Set<() => void>} */
+/** @type {Set<(drawn: boolean) => void>} */
 const frameListeners = new Set();
 
 /** @param {() => void} listener */
@@ -97,7 +98,7 @@ export function onChange(listener) {
 /**
  * Hears each frame of Live, where only what plays moves: the document, the selection and the tabs are the same, so only
  * what shows the pose or the script draws again (everything else would take the time the frame has).
- * @param {() => void} listener
+ * @param {(drawn: boolean) => void} listener drawn: whether the pose changed too (not between two drawings per second)
  */
 export function onFrame(listener) {
   frameListeners.add(listener);
@@ -421,12 +422,17 @@ export function paramsMode() {
 }
 
 /** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
+/** Playing, the seconds since the clip's start: the playhead's, and the rounds it went. */
+let played = 0;
+
 const moment = () => {
   if (state.live && state.saved) return liveMoment(liveLayer, state.saved);
   const mode = paramsMode();
-  if (mode === 'blend') return { clip: state.clip, t: state.time, params: state.params };
+  // Playing, the drawings the document has a second; still, the very moment of the playhead, where the keys are.
+  const at = state.playing ? { t: played } : { t: state.time, exact: true };
+  if (mode === 'blend') return { clip: state.clip, ...at, params: state.params };
   // A pose being edited shows alone: no param blends its poses in, not even at their rest.
-  return { clip: state.clip, t: state.time, poses: mode === 'key' || state.mode !== 'puppet' };
+  return { clip: state.clip, ...at, poses: mode === 'key' || state.mode !== 'puppet' };
 };
 
 /**
@@ -439,7 +445,7 @@ export function shownParam(param) {
   if (mode === 'blend') return state.params[param.id] ?? restOf(param);
   if (mode === 'key') {
     if (state.scrub?.id === param.id) return state.scrub.value;
-    if (state.saved) return paramsAt(state.saved, { clip: state.clip, t: state.time })[param.id] ?? restOf(param);
+    if (state.saved) return paramsAt(state.saved, { clip: state.clip, t: state.time, exact: true })[param.id] ?? restOf(param);
   }
   return restOf(param);
 }
@@ -477,12 +483,13 @@ export function shownDoc(doc) {
 
 /**
  * Moves the playhead without telling the panels (playing and scrubbing redraw only the canvas and the timeline).
- * @param {number} t
+ * @param {number} t @param {number} [since] playing: the seconds since the clip's start, with the rounds it went
  */
-export function atTime(t) {
+export function atTime(t, since = t) {
   // A drag of a param left without a key (let go where it began) ends when the playhead moves.
   state.scrub = null;
   state.time = Math.max(0, t);
+  played = Math.max(0, since);
   state.document = workingDoc();
 }
 
@@ -640,6 +647,9 @@ export function setLive(on) {
 /** The gestures that wait their turn in Live, in order. */
 export const liveWaiting = () => (state.live ? waitingOf(liveLayer) : []);
 
+/** Whether Live needs its frames: something moves, or its next drawing is to come. */
+export const liveGoes = () => state.live && !!state.saved && (isBusy(liveLayer) || (drawingsOf(state.saved) > 0 && !liveLayer.drawn));
+
 /** What plays in Live, bottom first: each clip's weight and progress (for its bar). */
 export const livePlaying = () => (state.live && state.saved ? shownOf(liveLayer, state.saved) : []);
 
@@ -727,21 +737,19 @@ export const liveScript = () => (state.live && acting ? { acting, line, over: is
  */
 export function liveTick(dt) {
   if (!state.live || !state.saved) return false;
+  const doc = state.saved;
   const speaking = !!acting && !isOver(acting);
   const shows = () => livePlaying().filter((s) => s.weight > 0).length;
   const [before, playing] = [shows(), liveLayer.playing.length];
   const gliding = Object.keys(liveLayer.glides).length > 0;
-  if (acting && speaking) {
-    line?.step(dt);
-    act(acting, liveLayer, state.saved, dt);
-    // The params' controls show what the script sets.
-    state.params = { ...liveLayer.params };
-  } else advanceLive(liveLayer, state.saved, dt);
-  // Between two blinks nothing changes: nothing to draw.
-  if (speaking || gliding || before || shows() || playing !== liveLayer.playing.length) {
-    state.document = workingDoc();
-    for (const listener of frameListeners) listener();
-  }
+  if (speaking) line?.step(dt);
+  const drawn = liveFrame(liveLayer, doc, dt, (seconds, ahead) => (acting && speaking ? act(acting, liveLayer, doc, seconds, ahead) : advanceLive(liveLayer, doc, seconds)));
+  // The params' controls show what the script sets.
+  if (speaking) state.params = { ...liveLayer.params };
+  // Between two blinks nothing changes: nothing to draw. Nor between two drawings, but the panels go on.
+  const moves = speaking || gliding || before || shows() || playing !== liveLayer.playing.length;
+  if (drawn && (moves || drawingsOf(doc))) state.document = workingDoc();
+  if (drawn || moves) for (const listener of frameListeners) listener(drawn);
   return isBusy(liveLayer) || (!!acting && !isOver(acting));
 }
 

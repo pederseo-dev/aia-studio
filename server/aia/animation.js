@@ -4,6 +4,7 @@
 // --times and --param (output.js), through the same evaluator as the editor and the runtime.
 
 import { findObject, newDocument } from '../../src/core/document.js';
+import { drawingsOf, unseenText } from '../../src/core/drawings.js';
 import { apply, verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
@@ -232,7 +233,7 @@ export function animationCommands(ctx) {
   const { store, ORIGIN, need, resolved, inside } = ctx;
 
   /** A clip by itself at a moment (no param's pose on top), as posed. @param {Doc} doc @param {string | null} clip @param {number} t */
-  const alone = (doc, clip, t) => posedDoc(doc, evaluate(doc, { clip, t, poses: false })) ?? doc;
+  const alone = (doc, clip, t) => posedDoc(doc, evaluate(doc, { clip, t, poses: false, exact: true })) ?? doc;
 
   /** A clip by id, or an error that lists them. @param {Doc} doc @param {string} id @param {string} clipId */
   const needClip = (doc, id, clipId) => {
@@ -475,6 +476,7 @@ export function animationCommands(ctx) {
             return held ? [`${e.target}.rotation has no effect: ${e.target} turns by itself to reach ${held.target}, ${held.bone === e.target ? 'its Target' : `the Target of ${held.bone}`}. Key ${held.target} instead.`] : [];
           }),
           ...[...shortTexts(after, alone(after, clipId, t)).values()].map((text) => `At ${short(t)} s ${text}.`),
+          unseenText(after, clipId),
         ].filter(Boolean);
         const clip = /** @type {DocObject} */ (findObject(after, clipId));
         const times = [0, 0.25, 0.5, 0.75, 1].map((f) => short(f * Number(clip.duration ?? 1)));
@@ -506,7 +508,7 @@ export function animationCommands(ctx) {
         if (!words.length) throw new AiaError('Say which bone goes where, on the artboard: wrist_r=420,310');
         /** The clip's values at t, as long as the key past its end makes it (a loop would give another moment). @param {Tracks} tracks */
         const valuesWith = (tracks) =>
-          existing ? evaluate({ ...doc, objects: doc.objects.map((o) => (o === existing ? { ...o, tracks, duration: Math.max(t, Number(o.duration ?? 1)) } : o)) }, { clip: clipId, t, poses: false }) : evaluate(doc, { clip: null, t, poses: false });
+          existing ? evaluate({ ...doc, objects: doc.objects.map((o) => (o === existing ? { ...o, tracks, duration: Math.max(t, Number(o.duration ?? 1)) } : o)) }, { clip: clipId, t, poses: false, exact: true }) : evaluate(doc, { clip: null, t, poses: false, exact: true });
         const values = valuesWith(existing ? tracksOf(existing) : {});
         const around = existing ? valuesWith(withoutKeys(tracksOf(existing), t, []).tracks) : {};
         /** @type {{ bone: string, x: number, y: number }[]} */
@@ -577,7 +579,33 @@ export function animationCommands(ctx) {
             return `  ${target}.${property} (setup ${said(setup)}): ${list}`;
           }),
         );
-        return ok(`${clipLine(clip)}\n${lines.join('\n') || '  no keys yet'}`);
+        const lost = unseenText(doc, clip.id);
+        return ok(`${clipLine(clip)}\n${lines.join('\n') || '  no keys yet'}${lost && `\n${lost}`}`);
+      },
+    },
+
+    drawings: {
+      usage: 'aia drawings <doc> [every-frame|15|12]',
+      words: 2,
+      summary: 'How many drawings a second it shows when it plays: every frame, or 15 or 12, as cartoons on twos',
+      details:
+        'With 15 or 12, all of the drawing changes together and holds still until the next one, everywhere it plays: the\n' +
+        'timeline, Live, aia render, videos, sprites and the component. The keys, the voice and the lengths stay as they are:\n' +
+        'each key shows in the drawing nearest to it. Two keys of a track with other values nearer than one drawing may fall\n' +
+        'in the same one, and only the last is seen: the answer says which. every-frame (by default) puts it all back.\n' +
+        'A video goes best at a rate they divide: 30 for 15, 24 for 12. Without a value it says how it is now.\n' +
+        'Example: aia drawings puppet 15',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const value = args.positional[1]?.toLowerCase();
+        const doc = (await store.get(id, ORIGIN)).document;
+        const values = /** @type {string[]} */ (ctx.schema.get('meta')?.properties.drawingsPerSecond.values ?? []);
+        if (value !== undefined && !values.includes(value)) throw new AiaError(`the drawings a second are one of: ${values.join(', ')}`);
+        if (value !== undefined) await store.apply(id, [{ op: 'set', target: 'meta', props: { drawingsPerSecond: value } }], { origin: ORIGIN, note: `Drawings per second: ${value}` });
+        const after = value === undefined ? doc : { ...doc, meta: { ...doc.meta, drawingsPerSecond: value } };
+        const n = drawingsOf(after);
+        const lost = unseenText(after);
+        return ok(`${n ? `${id} shows ${n} drawings a second when it plays, one each ${Math.round(1000 / n)} ms; each key shows in the nearest one.` : `${id} is drawn on every frame.`}${lost && `\n${lost}`}`, [lost]);
       },
     },
 

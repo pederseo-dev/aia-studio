@@ -12,10 +12,11 @@
 
 import { contractOf } from './contract.js';
 import { findObject } from './document.js';
+import { drawingsOf } from './drawings.js';
 import { advance, glide, play, playError, stop } from './live.js';
 import { actionOf, createReader, read } from './script.js';
 import { lipsyncOf, mouthShapes } from './lipsync.js';
-import { mouthAt, mouthTrack } from './mouthTrack.js';
+import { SHORTEST, mouthAt, mouthTrack } from './mouthTrack.js';
 import { isGesture } from './pose.js';
 
 /**
@@ -175,10 +176,11 @@ const plain = (char) => /^[a-z]/.exec(char.normalize('NFD').toLowerCase())?.[0] 
 /**
  * The mouths of the piece that is heard, by its sound; or, with no voice, of the text, by its letters.
  * @param {Acting} acting @param {import('./document.js').DocObject} param the lipsync @param {string} rest
+ * @param {number} least the least time a mouth shows
  */
-function trackOf(acting, param, rest) {
+function trackOf(acting, param, rest, least) {
   const { heard, text, starts, length, pace } = acting;
-  const of = [param, heard?.letters, text, length, pace];
+  const of = [param, heard?.letters, text, length, pace, least];
   if (acting.track?.of.every((x, i) => x === of[i])) return acting.track.shown;
   const shapes = mouthShapes(param);
   /** @type {import('./mouthTrack.js').Cue[]} */
@@ -203,24 +205,30 @@ function trackOf(acting, param, rest) {
       if (takes > own + 1e-9) cues.push({ t: (starts[i] + own) / pace, shape: rest, letter: '' });
     }
   }
-  const shown = mouthTrack(cues, heard ? heard.seconds : length / pace, rest, heard?.quiet);
+  const shown = mouthTrack(cues, heard ? heard.seconds : length / pace, rest, heard?.quiet, least);
   acting.track = { of, shown };
   return shown;
 }
 
-/** @param {Acting} acting @param {Live} live @param {Doc} doc */
-function moveMouth(acting, live, doc) {
+/** What the clock of a sound may be off by, in seconds: a mouth lasts this much over a drawing, so none falls between two. */
+const CLOCK = 0.01;
+
+/** @param {Acting} acting @param {Live} live @param {Doc} doc @param {number} ahead the seconds of the frame still to come */
+function moveMouth(acting, live, doc, ahead) {
   const param = lipsyncOf(doc);
   const rest = param && mouthShapes(param).rest;
   if (!param || typeof rest !== 'string') return;
   // Between two pieces of its voice nothing is heard.
-  const at = acting.heard ? acting.heard.at : acting.led ? null : acting.now / acting.pace;
-  const shown = at === null ? undefined : mouthAt(trackOf(acting, param, rest), at);
+  let at = acting.heard ? acting.heard.at - ahead : acting.led ? null : acting.now / acting.pace;
+  const drawing = drawingsOf(doc) ? 1 / drawingsOf(doc) : 0;
+  // A drawing shows the mouth of its middle: the change goes to the nearest one, as a key does.
+  if (at !== null) at = Math.max(0, at) + drawing / 2;
+  const shown = at === null ? undefined : mouthAt(trackOf(acting, param, rest, drawing ? Math.max(SHORTEST, drawing + CLOCK) : SHORTEST), at);
   const shape = shown?.shape ?? rest;
   if (shape === acting.mouth) return;
   acting.mouth = shape;
-  // From its own moment, not the frame's: so it lasts what it has to, whatever the frames.
-  glide(live, doc, { [param.id]: shape }, MOUTH_GLIDE, shown && at !== null ? at - shown.from : 0);
+  // From its own moment, not the frame's: so it lasts what it has to, whatever the frames. In drawings, it is there at once.
+  glide(live, doc, { [param.id]: shape }, drawing ? 0 : MOUTH_GLIDE, shown && at !== null ? at - shown.from : 0);
 }
 
 /** @param {Live} live @param {Doc} doc @param {import('./script.js').Action} action */
@@ -238,8 +246,9 @@ function doAction(live, doc, action) {
 /**
  * Moves the script and the live layer on by dt seconds, each mark at its own moment inside them.
  * @param {Acting} acting @param {Live} live @param {Doc} doc @param {number} dt
+ * @param {number} [ahead] the seconds of the frame still to come, when it is moved on in several steps: the voice is there already
  */
-export function act(acting, live, doc, dt) {
+export function act(acting, live, doc, dt, ahead = 0) {
   let left = Math.max(0, dt);
   if (acting.led) {
     advance(live, doc, left);
@@ -249,7 +258,7 @@ export function act(acting, live, doc, dt) {
       const { action } = acting.marks[acting.done++];
       if (action) doAction(live, doc, action);
     }
-    return moveMouth(acting, live, doc);
+    return moveMouth(acting, live, doc, ahead);
   }
   const { pace } = acting;
   if (acting.delay > 0) {
@@ -273,12 +282,12 @@ export function act(acting, live, doc, dt) {
   advance(live, doc, left);
   // With no more text yet, it waits at the end of what it has.
   acting.now = Math.min(acting.length, acting.now + left * pace);
-  moveMouth(acting, live, doc);
+  moveMouth(acting, live, doc, 0);
 }
 
 /** Leaves a script where it is, for another or for good: the mouth closes, what it set and plays goes on. @param {Live} live @param {Doc} doc */
 export function hush(live, doc) {
   const param = lipsyncOf(doc);
   const rest = param && mouthShapes(param).rest;
-  if (param && rest !== null && rest !== undefined && param.id in live.params) glide(live, doc, { [param.id]: rest }, MOUTH_GLIDE);
+  if (param && rest !== null && rest !== undefined && param.id in live.params) glide(live, doc, { [param.id]: rest }, drawingsOf(doc) ? 0 : MOUTH_GLIDE);
 }

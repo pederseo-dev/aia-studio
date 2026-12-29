@@ -2,6 +2,7 @@
 // which says the same frames and size before filming: one source for both.
 
 import { findObject } from './document.js';
+import { drawingsOf } from './drawings.js';
 import { isScene } from './pose.js';
 
 /**
@@ -29,12 +30,13 @@ export const artboardOf = (doc) => ({ width: Number(doc.meta.width ?? 800), heig
  * The times of a scene's frames, as its loop plays it: once ends on its last moment (duration × fps + 1 frames); a
  * loop goes once round without its first frame again; a pingpong goes there and back, without its start again.
  * @param {DocObject} scene @param {number} fps
+ * @param {number} [drawings] the document's drawings a second: a scene that plays once goes on until its last one
  */
-export function frameTimes(scene, fps) {
+export function frameTimes(scene, fps, drawings = 0) {
   const duration = Number(scene.duration ?? 1);
   const loop = scene.loop ?? 'once';
   const length = loop === 'pingpong' ? 2 * duration : duration;
-  const count = Math.max(1, Math.round(length * fps) + (loop === 'once' ? 1 : 0));
+  const count = Math.max(1, (drawings && loop === 'once' ? Math.ceil(length * fps - 1e-6) : Math.round(length * fps)) + (loop === 'once' ? 1 : 0));
   return Array.from({ length: count }, (_, i) => Math.min(length, i / fps));
 }
 
@@ -71,7 +73,7 @@ export function videoPlan(doc, { format, clip, fps, scale = 1, background = true
   const { width, height } = filmSize(doc, scale);
   if (width < 2 || height < 2) return { problem: `At ${scale}× the video would be under 2 px: use a bigger scale` };
   if (width > SIZE_MAX || height > SIZE_MAX) return { problem: `At ${scale}× the video would be over ${SIZE_MAX} px: use a smaller scale` };
-  const times = frameTimes(scene, rate);
+  const times = frameTimes(scene, rate, drawingsOf(doc));
   if (times.length > FRAMES_MAX) return { problem: `${times.length} frames is over ${FRAMES_MAX}: use a lower fps` };
   return { format, scene: id, fps: rate, width, height, times, duration: Number(scene.duration ?? 1), background };
 }

@@ -471,6 +471,29 @@ command to see it. `guide start` and the MCP's instructions lead to each one whe
   `bind --near` among some bones only, and what each point got in the answer of `run`; `aia key --pose`; a clip made by
   `aia key` that ends at its last key; masks, switches and a layer's opacity without `ops`; many small lines in one part.
 
+## Drawings per second (decision 28, 2026-12-29)
+
+The user chose, comparing videos of Rita, the look of animation on twos, for the whole drawing at once. `drawingsPerSecond` is a
+property of the artboard: Every frame (as always), 15 or 12; in the Inspector, or `aia drawings`. It is the document's, so it looks
+the same in the timeline, Live, `aia render`, videos, sprites and the component.
+- **One place**: `src/core/drawings.js` says which drawing is seen, and `evaluate` uses it. What keys or edits asks for
+  the `exact` moment; `aia bounds` measures what `aia render` draws.
+- **A key shows in the drawing nearest to it**, when drawn: the stored keys never change and there is no magnet. At 15 a pose may
+  come up to 0.033 s off its key. The key at the end of a clip shows in the first drawing from there on, so a blink of
+  0.12 s shuts and opens at 12 too. Two keys of a track with other values in one drawing: the last is seen, and the timeline
+  and `aia` say which is not.
+- **Rounds** (loop, pingpong, hold) that are not a whole number of drawings keep their pace: each round's keys go to its own drawings.
+- **Live**: a gesture starts on the next drawing (under 0.07 s later), so it goes through the same ones each time and all
+  changes together. The live layer keeps the moment of each drawing (`frame` in `live.js`), the same at any frame rate, and the
+  editor and the component draw nothing in between. What an app sets shows in the next one.
+- **Mouths** last a drawing and 0.01 s at least, for the sound's clock; they change at the drawing nearest to the sound, at once.
+- **Stopped, the timeline shows the exact moment**, where the keys are; playing, the drawings. A still `aia render` shows the
+  drawing nearest to its time, and says so.
+- A video at 30 fps does not divide by 12: `aia` and Export say it, and do not forbid it.
+- Checked with a copy of Rita and her script with voice, at 15 and at 12: the 6 blinks shut whole and the 4 closings of the
+  lips are seen, as on every frame.
+- Not in it: drawings per key or per layer, squash and stretch.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -599,6 +622,8 @@ Each links to its full text in rebuild.md.
     a frame moves only what moves, and the mouths are planned over what is heard.
 27. [Guides to design and to act](#guides-to-design-and-to-act-decision-27-2026-12-29): `aia guide design` and `acting`,
     advice with the command to check it, and `render --silhouette`.
+28. [Drawings per second](#drawings-per-second-decision-28-2026-12-29): Every frame, 15 or 12 for the whole drawing;
+    each key shows in the drawing nearest to it.
 
 ## How we work
 

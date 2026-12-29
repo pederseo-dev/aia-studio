@@ -29,8 +29,9 @@
 // editor is what plays.
 
 import { drawDocument } from '../core/draw.js';
+import { drawingAt, drawingsOf, stillAt } from '../core/drawings.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { advance, clear, createLive, endGestures, isBusy, momentOf, play, set, setError, shownOf, stepOf, stop } from '../core/live.js';
+import { advance, clear, createLive, endGestures, frame as liveFrame, isBusy, momentOf, play, set, setError, stepOf, stop } from '../core/live.js';
 import { act, createActing, finish, hush, isOver, letterAt, say, syncTo } from '../core/perform.js';
 import { contractOf } from '../core/contract.js';
 import { readAiaFile } from '../core/aiaFile.js';
@@ -143,24 +144,18 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
     frame = view.requestAnimationFrame(tick);
   }
 
-  /** Whether the live layer shows nothing that moves: no param on its way, and at most clips between two blinks. */
-  const idle = () => Object.keys(live.glides).length === 0 && shownOf(live, current).every((s) => s.waiting);
-
   /** The live layer's frames, while a puppet clip plays or a script is acted. When nothing changes, nothing is drawn. */
-  const runLive = () => {
-    dirty = true;
+  const runLive = (now = true) => {
+    if (now) dirty = true;
     if (frame !== null) return;
     let still = false;
     run(
       () => {
-        const was = idle();
         script?.line?.step(dt);
-        // Also one a sync took to its end: that last step closes the mouth.
-        if (script) act(script.acting, live, current, dt);
-        else advance(live, current, dt);
+        // Also a script a sync took to its end: that last step closes the mouth.
+        still = !liveFrame(live, current, dt, (seconds, ahead) => (script ? act(script.acting, live, current, seconds, ahead) : advance(live, current, seconds)));
         // Also one whose end came when it had said it all.
         if (script && !speaking()) script.settle(true);
-        still = was && idle();
         return isBusy(live) || speaking();
       },
       () => still,
@@ -223,10 +218,19 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
         time = 0;
         const once = (found.loop ?? 'once') === 'once';
         const duration = Number(found.duration ?? 1);
-        return run(() => {
-          time += dt;
-          return !(once && time >= duration);
-        });
+        /** The drawing that is seen, when the document has them: until the next one, there is nothing to draw. */
+        const drawing = () => (once && time >= duration ? Infinity : drawingAt(time, drawingsOf(current)));
+        let still = false;
+        dirty = true;
+        return run(
+          () => {
+            const was = drawing();
+            time += dt;
+            still = drawingsOf(current) > 0 && drawing() === was;
+            return !(once && time >= duration);
+          },
+          () => still,
+        );
       }
       leaveMoment();
       play(live, current, id);
@@ -315,7 +319,7 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
     show(moment) {
       halt();
       clip = moment.clip ?? null;
-      time = moment.t ?? 0;
+      time = stillAt(current, clip, moment.t ?? 0);
       const error = moment.params ? setError(current, moment.params) : null;
       if (error) throw new Error(error);
       // A still moment: what played live is gone.
@@ -332,7 +336,9 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
       const error = setError(current, values);
       if (error) throw new Error(error);
       set(live, values);
-      if (frame === null) draw();
+      // With its drawings per second it shows in the next one, with all the rest.
+      if (!clip && drawingsOf(current)) runLive(false);
+      else if (frame === null) draw();
       else dirty = true;
     },
   };

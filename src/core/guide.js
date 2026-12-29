@@ -462,6 +462,10 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   The voice does not wait for the gestures: the answer says which ones came late, waiting for the one before. A new
   script drops the gestures that wait, and the one that plays ends.
   Where the mouth and another param change the same switch, the mouth shows while it talks. Points and bones add up.
+- Drawings per second: aia drawings puppet 15 (or 12) makes all of it change together 15 times a second and hold still
+  until the next, as cartoons on twos; every-frame, the default, is smooth. It belongs to the document, so it looks so
+  everywhere it plays. Keys, voice and lengths stay as they are: each key shows in the drawing nearest to it. If two keys of
+  a track fall in one drawing, only the last is seen, and the answers say which: keep them 0.07 s apart (0.09 at 12).
 - Its own voice: aia voice puppet normal --speaker pablo --pitch 0.9 (it speaks, only Spanish), or babble (made-up
   syllables, for any language). Then perform is heard, in the editor's Live and in the component: the mouth and the marks
   go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any.
@@ -612,6 +616,8 @@ What each thing is, in Puppet:
      prepare   0.15–0.25 s   a little the other way: it sinks, or leans back; the eyes go first
      arrive    0.1–0.3 s     fast in the middle: that is what gives it force
      stop      0.4 s or more for a look, 0.6 s or more for the pose that matters: time to read it
+   With drawings per second (aia drawings puppet), count in drawings: at 15 each lasts 0.07 s, so an arrival takes 2 to 4 of
+   them, and what is shorter than one is not seen.
    At most one part goes past its place and settles back (the hand, the hair, the tail), a few degrees and once. The others
    arrive and stop: if everything bounces, it looks made of rubber.
      aia key puppet greet --at 0.4 --pose greeting --ease ease-out --puppet               (arrive)

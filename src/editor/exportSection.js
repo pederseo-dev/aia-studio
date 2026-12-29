@@ -12,6 +12,7 @@
 // the background). The choices are kept per person in the browser.
 
 import { api } from './api.js';
+import { drawingsOf, framesNote } from '../core/drawings.js';
 import { DEFAULT_FPS, filmSize, frameTimes, scenesOf } from '../core/film.js';
 import { SPRITE_FPS, SPRITE_PADDING, spritePlan } from '../core/sprites.js';
 import { childrenOf } from '../core/document.js';
@@ -471,11 +472,12 @@ function videoControls(box, format, pick, busy) {
       row('Frame rate', 'Frames a second: more is smoother and bigger', select('Frame rate', RATES.map((r) => [`${r} fps`, String(r)]), String(fps), then((value) => (v.rates[format] = Number(value))))),
       row('Scale', 'Pixels per unit of the artboard', select('Scale', SCALES.map((x) => [`${x}×`, String(x)]), String(v.scale), then((value) => (v.scale = Number(value))))),
     ];
+    if (framesNote(doc, fps)) rows.push(helpText(framesNote(doc, fps)));
     if (api.web) rows.push(helpText('MP4, GIF and a WebM clear around the drawing are made by the desktop app (Desktop app, at the top right).'));
     else if (format !== 'mp4') rows.push(row('Background', 'With the document’s background, or clear around the drawing', checkbox(v.background, 'Document’s', (on) => ((v.background = on), keep()))));
     const status = document.createElement('span');
     status.className = 'export-status';
-    status.textContent = filming ? filmingText(clip) : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps).length} frames · ${width} × ${height} px`;
+    status.textContent = filming ? filmingText(clip) : `${Number(clip.duration ?? 1)} s · ${frameTimes(clip, fps, drawingsOf(doc)).length} frames · ${width} × ${height} px`;
     const go = button('Export', 'Film the scene and save the video', async () => {
       if (!state.active) return;
       filming = true;
@@ -582,6 +584,7 @@ function spriteControls(box, busy) {
         const jumps = plan.tags.filter((t) => t.jumps).map((t) => t.name);
         note.textContent = [
           jumps.length ? `The cycle of ${jumps.join(', ')} will jump: a loop has to end as it starts.` : '',
+          framesNote(doc, s.fps),
           plan.darkTint ? 'What is tinted is dark, so every color will come out dark: draw it in white or a light gray.' : '',
         ].filter(Boolean).join(' ');
       }

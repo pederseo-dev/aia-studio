@@ -4,6 +4,7 @@
 // (decision 21).
 
 import { findObject } from '../../src/core/document.js';
+import { drawingsOf, stillAt } from '../../src/core/drawings.js';
 import { advance, createLive, isSettled, momentOf, play, playError, set as setLive, shownOf, steadyRandom, stop, waitingOf } from '../../src/core/live.js';
 import { act, createActing, finish, isOver, letterAt, say } from '../../src/core/perform.js';
 import { evaluate, hasOptions, isGesture, isScene, paramsAt, poseWeights, restOf, turnValues } from '../../src/core/pose.js';
@@ -246,6 +247,7 @@ function liveAt(doc, moment, t) {
  */
 export function momentValues(doc, moment, t, turns) {
   if (!moment && !turns) return undefined;
+  if (moment) t = stillAt(doc, moment.clip, t);
   const values = moment?.say !== undefined ? evaluate(doc, momentOf(sayAt(doc, moment, t).live, doc)) : moment?.live ? evaluate(doc, momentOf(liveAt(doc, moment, t), doc)) : moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
   return turnValues(doc, turns, values) ?? values;
 }
@@ -263,6 +265,13 @@ const paramsShown = (doc, now, asked) =>
  * @param {Doc} doc @param {Omit<MomentFlags, 'times'>} moment @param {number} [t]
  */
 export function momentText(doc, moment, t) {
+  const drawn = t === undefined ? t : stillAt(doc, moment.clip, t);
+  const text = textAt(doc, moment, drawn);
+  return drawn !== undefined && t !== undefined && Math.abs(drawn - t) > 5e-3 ? `${text} (the drawing nearest to ${short(t)} s, of ${drawingsOf(doc)} a second)` : text;
+}
+
+/** @param {Doc} doc @param {Omit<MomentFlags, 'times'>} moment @param {number} [t] */
+function textAt(doc, moment, t) {
   if (moment.live || moment.say !== undefined) {
     const acted = moment.say !== undefined ? sayAt(doc, moment, t ?? 0) : null;
     const live = acted ? acted.live : liveAt(doc, moment, t ?? 0);

@@ -455,10 +455,10 @@ export function paramEntries(id, value) {
  */
 export function paramOffsets(doc, moment) {
   if (!doc.objects.some((o) => o.type === 'param' && stopsOf(o).length)) return {};
-  const shown = evaluate(doc, moment);
+  const shown = evaluate(doc, { ...moment, exact: true });
   // The clip alone: the same document with no stops, so no pose adds.
   const bare = { ...doc, objects: doc.objects.map((o) => (o.type === 'param' && stopsOf(o).length ? { ...o, stops: [] } : o)) };
-  const rest = evaluate(bare, { clip: moment.clip, t: moment.t });
+  const rest = evaluate(bare, { clip: moment.clip, t: moment.t, exact: true });
   /** @type {import('./pose.js').Values} */
   const offsets = {};
   for (const [target, props] of Object.entries(shown)) {
@@ -598,8 +598,8 @@ export function keyedBatch(setup, working, ops, clipId, t, { offsets = {} } = {}
   for (const op of ops) {
     const object = typeof op.target === 'string' ? findObject(setup, op.target) : undefined;
     const animationOwn = op.op === 'create' ? op.type === 'clip' || op.type === 'param' : object?.type === 'clip' || object?.type === 'param';
-    const voiceOwn = op.op === 'set' && op.target === 'meta' && Object.keys(op.props ?? {}).every((p) => VOICE_PROPS.has(p));
-    if (animationOwn || voiceOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
+    const playsOwn = op.op === 'set' && op.target === 'meta' && Object.keys(op.props ?? {}).every((p) => VOICE_PROPS.has(p) || p === 'drawingsPerSecond');
+    if (animationOwn || playsOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
       through.push(op);
       continue;
     }

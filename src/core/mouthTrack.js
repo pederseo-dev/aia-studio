@@ -1,6 +1,7 @@
 // When each mouth of what is said shows (decision 26 in docs/roadmap.md): from the letters with their times to the
 // shapes the eye can read. Letters go faster than mouths: an "m" may sound for 25 ms, and a shape that short is not seen.
-// So every shape lasts at least SHORTEST, in seconds of what is heard, whatever the frames; the lips that shut (m, b, p),
+// So every shape lasts at least SHORTEST, in seconds of what is heard, whatever the frames (more, when the document has
+// its drawings per second: one of them); the lips that shut (m, b, p),
 // which are what is missed most, show before the rest; and none starts after its sound: one that needs more time begins before.
 
 /**
@@ -45,9 +46,9 @@ const hushed = (track, rest, a, b) =>
 /**
  * Gives the lips that shut the time they need: from the mouth before, or else from the next. Between two of them the mouth
  * has time to open; where it has not ("mamá", said fast), two are one, and a short third is left out: it would stay shut.
- * @param {Shown[]} track @param {number} end
+ * @param {Shown[]} track @param {number} end @param {number} least
  */
-function shutLips(track, end) {
+function shutLips(track, end, least) {
   /** @type {(Shown & { two?: boolean })[]} */
   const lips = [];
   /** @type {Shown[]} */
@@ -56,14 +57,14 @@ function shutLips(track, end) {
     if (s.rank !== LIPS) return void others.push(s);
     const last = lips.at(-1);
     // An "m" and a "p" drawn apart go one after the other.
-    const least = last ? last.to + (last.shape === s.shape ? SHORTEST : 0) : 0;
-    if (!last || s.from >= least - 1e-9) {
-      const from = Math.min(s.from, Math.max(least, s.to - SHORTEST));
-      lips.push({ ...s, from, to: Math.min(end, Math.max(s.to, from + SHORTEST)) });
+    const earliest = last ? last.to + (last.shape === s.shape ? least : 0) : 0;
+    if (!last || s.from >= earliest - 1e-9) {
+      const from = Math.min(s.from, Math.max(earliest, s.to - least));
+      lips.push({ ...s, from, to: Math.min(end, Math.max(s.to, from + least)) });
       return;
     }
     const open = [track[i - 1], track[i + 1]].find((o) => o && o.rank !== LIPS);
-    if (last.two && open && lengthOf(s) < SHORTEST) others.push({ ...s, shape: open.shape, rank: open.rank });
+    if (last.two && open && lengthOf(s) < least) others.push({ ...s, shape: open.shape, rank: open.rank });
     else Object.assign(last, { to: Math.max(last.to, s.to), two: true });
   });
   // The others keep the time the lips leave.
@@ -90,10 +91,10 @@ function shutLips(track, end) {
 /**
  * The mouths of something said, one after another from 0 to its end.
  * @param {Cue[]} cues in order @param {number} end when it ends @param {string} rest the mouth in silence
- * @param {[number, number][]} [quiet] when nothing is heard
+ * @param {[number, number][]} [quiet] when nothing is heard @param {number} [least] the least time a mouth shows
  * @returns {Shown[]}
  */
-export function mouthTrack(cues, end, rest, quiet = []) {
+export function mouthTrack(cues, end, rest, quiet = [], least = SHORTEST) {
   /** @type {Shown[]} */
   let track = [{ from: 0, to: cues[0]?.t ?? end, shape: rest, rank: 2 }];
   cues.forEach(({ t, shape, letter }, i) => {
@@ -104,20 +105,20 @@ export function mouthTrack(cues, end, rest, quiet = []) {
   for (const [a, b] of quiet) if (b - a >= SILENCE) track = hushed(track, rest, a, b);
   track = joined(track);
 
-  track = joined(shutLips(track, end));
+  track = joined(shutLips(track, end, least));
 
   // Then the others, the least needed first: each begins a little before, if the mouth before it has time to spare, or
   // leaves its time to the next one. The lips give none: they would open before they sound.
   for (;;) {
     let i = -1;
     track.forEach((s, k) => {
-      if (lengthOf(s) >= SHORTEST - 1e-9 || s.rank === LIPS) return;
+      if (lengthOf(s) >= least - 1e-9 || s.rank === LIPS) return;
       if (i < 0 || s.rank < track[i].rank || (s.rank === track[i].rank && lengthOf(s) < lengthOf(track[i]))) i = k;
     });
     if (i < 0 || track.length === 1) return track;
     const [before, s, next] = [track[i - 1], track[i], track[i + 1]];
-    const needs = SHORTEST - lengthOf(s);
-    if (before && before.rank !== LIPS && lengthOf(before) - SHORTEST >= needs - 1e-9) {
+    const needs = least - lengthOf(s);
+    if (before && before.rank !== LIPS && lengthOf(before) - least >= needs - 1e-9) {
       s.from -= needs;
       before.to = s.from;
       continue;

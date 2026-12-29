@@ -14,6 +14,7 @@
 //   advance(live, doc, 0.016); evaluate(doc, momentOf(live));
 
 import { findObject } from './document.js';
+import { drawingsOf, nextDrawing } from './drawings.js';
 import { HOLD, NOW_AND_THEN, eased, hasOptions, holdOf, isGesture, isMix, isPose, isPuppet, isScene, localTime, optionsOf, rangeOf, restOf } from './pose.js';
 
 /**
@@ -27,11 +28,14 @@ import { HOLD, NOW_AND_THEN, eased, hasOptions, holdOf, isGesture, isMix, isPose
  * @typedef {{ clip: string, asked: number, letGo: boolean }} Waiting a gesture that waits its turn; letGo: stopped before it came, so it plays with one round
  * @typedef {Params[string] | import('./pose.js').Mix} Mixed a param's value, or a mix of an enum's options
  * @typedef {{ from: Mixed, start: number, seconds: number }} Glide a param on its way to its value
- * @typedef {{ now: number, playing: Playing[], queue: Waiting[], params: Params, glides: Record<string, Glide>, random: () => number }} Live
- * @typedef {{ clip: string, t: number, weight: number, progress: number, stopping: boolean, rounding: boolean, waiting: boolean }} Shown what the editor shows
+ * @typedef {{ now: number, playing: Playing[], queue: Waiting[], params: Params, glides: Record<string, Glide>, random: () => number, drawn: Drawn | null }} Live
+ * @typedef {{ moment: import('./pose.js').Moment, at: number, n: number, rested: boolean, owes: boolean }} Drawn the drawing that is seen, of a
+ *   document with its drawings per second: its moment, and which one it is (of all since 0, at n a second); rested: nothing moved in it;
+ *   owes: something moved since, so another comes
+ * @typedef {{ clip: string, t: number, weight: number, progress: number, stopping: boolean, rounding: boolean, waiting: boolean, before: number, still: boolean }} Shown what the editor shows
  *   of a clip that plays: its time inside it from 0 to 1 (progress) and its weight; stopping: on its way out, a hold let go too;
  *   rounding: a hold let go that still ends its round;
- *   waiting: a now-and-then clip between two times, showing nothing
+ *   waiting: a now-and-then clip between two times, showing nothing; before, still: a Layer's (pose.js)
  */
 
 /** A clip's fade when it has none, in seconds. */
@@ -51,7 +55,7 @@ export const FRAME_MAX = 0.1;
 export const stepOf = (seconds, heard) => (heard ? seconds : Math.min(FRAME_MAX, seconds));
 
 /** @param {() => number} [random] from 0 to 1, for the clips that play now and then @returns {Live} */
-export const createLive = (random = Math.random) => ({ now: 0, playing: [], queue: [], params: {}, glides: {}, random });
+export const createLive = (random = Math.random) => ({ now: 0, playing: [], queue: [], params: {}, glides: {}, random, drawn: null });
 
 /** The seconds a now-and-then clip waits to play again, at least and at most: a person's blinks. */
 const WAIT = [2, 6];
@@ -81,6 +85,23 @@ function insideOf(p, clip, t) {
   return t <= to ? t : from === to ? from : from + ((t - from) % (to - from));
 }
 
+/** Whether a hold stays still at its one mark. @param {Playing} p @param {DocObject} clip @param {number} t */
+function staysStill(p, clip, t) {
+  if (clip.loop !== HOLD) return false;
+  const [from, to] = holdOf(clip);
+  return from === to && t > to && !(p.release !== null && t >= p.release);
+}
+
+/**
+ * When something that starts at `t` starts: with the document's drawings, on the next one still to come, so it goes through
+ * the same ones each time.
+ * @param {Live} live @param {Doc} doc @param {number} t
+ */
+function startAt(live, doc, t) {
+  const n = drawingsOf(doc);
+  return n ? Math.max(nextDrawing(t, n), live.drawn?.n === n ? (live.drawn.at + 1) / n : 0) : t;
+}
+
 /** The gesture that plays, if any. @param {Live} live @param {Doc} doc */
 const gestureOf = (live, doc) => live.playing.find((p) => {
   const clip = findObject(doc, p.clip);
@@ -93,7 +114,8 @@ function letGo(live, doc, p) {
   if (clip?.loop !== HOLD || p.release !== null) return;
   const [from, to] = holdOf(clip);
   const t = live.now - p.start;
-  p.release = to > from ? from + Math.max(1, Math.ceil((t - from) / (to - from) - 1e-9)) * (to - from) : Math.max(from, t);
+  // Still at its one mark, it goes out at a drawing of its own.
+  p.release = to > from ? from + Math.max(1, Math.ceil((t - from) / (to - from) - 1e-9)) * (to - from) : to + nextDrawing(Math.max(from, t) - to, drawingsOf(doc));
 }
 
 /** Numbers from 0 to 1 that are the same each time, for tests and strips of frames. @returns {() => number} */
@@ -102,8 +124,11 @@ export function steadyRandom() {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
-/** Whether something moves now or will, so frames must go on. @param {Live} live */
-export const isBusy = (live) => live.playing.length > 0 || Object.keys(live.glides).length > 0;
+/** Whether something moves now or will, so frames must go on; also what moved and its drawing did not come yet. @param {Live} live */
+export const isBusy = (live) => moves(live) || !!live.drawn?.owes;
+
+/** @param {Live} live */
+const moves = (live) => live.playing.length > 0 || Object.keys(live.glides).length > 0;
 
 /** A clip's fade, never past half its length for one that ends (it must come in and go out). @param {DocObject} clip */
 export function fadeOf(clip) {
@@ -112,7 +137,7 @@ export function fadeOf(clip) {
 }
 
 /** Part of a fade done, on its smooth curve. @param {number} done seconds @param {number} fade seconds */
-const faded = (done, fade) => (fade > 0 ? eased('ease-in-out', Math.min(1, Math.max(0, done / fade))) : done >= 0 ? 1 : 0);
+const faded = (done, fade) => (fade > 0 ? eased('ease-in-out', Math.min(1, Math.max(0, done / fade))) : done >= -1e-9 ? 1 : 0);
 
 /**
  * A playing clip's weight now: coming in, at 1, going out at its end or after a stop.
@@ -158,12 +183,12 @@ export function play(live, doc, id) {
     if (now) {
       live.queue.push({ clip: id, asked: live.now, letGo: false });
       letGo(live, doc, now);
-    } else live.playing.push(starting(id, live.now));
+    } else live.playing.push(starting(id, startAt(live, doc, live.now)));
     return;
   }
   const was = live.playing.find((p) => p.clip === id);
   const from = was ? weightOf(live, was, clip) : 0;
-  live.playing = [...live.playing.filter((p) => p !== was), starting(id, live.now, from)];
+  live.playing = [...live.playing.filter((p) => p !== was), starting(id, startAt(live, doc, live.now), from)];
 }
 
 /** What plays goes on into another script: the gestures that wait are dropped, and the one that plays ends. @param {Live} live @param {Doc} doc */
@@ -208,6 +233,7 @@ export function set(live, values) {
     else next[id] = v;
   }
   live.params = next;
+  if (live.drawn) Object.assign(live.drawn, { rested: false, owes: true });
 }
 
 /**
@@ -279,7 +305,7 @@ function again(live, doc, p) {
     if (live.now < end) return;
     p.next ??= end + WAIT[0] + live.random() * (WAIT[1] - WAIT[0]);
     if (live.now < p.next) return;
-    Object.assign(p, { start: p.next, from: 0, next: null });
+    Object.assign(p, { start: startAt(live, doc, p.next), from: 0, next: null });
   }
 }
 
@@ -299,7 +325,7 @@ function nextGestures(live, doc) {
     const { clip: id, asked, letGo: brief } = /** @type {Waiting} */ (live.queue.shift());
     // One made a pose or a scene, or deleted, meanwhile plays no more.
     if (playError(doc, id)) continue;
-    const next = { ...starting(id, at), waited: at - asked };
+    const next = { ...starting(id, startAt(live, doc, at)), waited: at - asked };
     const clip = findObject(doc, id);
     if (clip?.loop === HOLD && (brief || live.queue.length)) next.release = holdOf(clip)[1];
     live.playing.push(next);
@@ -348,10 +374,11 @@ export function shownOf(live, doc) {
     const clip = findObject(doc, p.clip);
     if (!clip) return [];
     // Rounded, so a step at 0.5 seen at 0.7 is 0.2 s in (and its key at 0.2 shows), not 0.1999….
-    const t = Math.round(insideOf(p, clip, live.now - p.start) * 1e9) / 1e9;
+    const gone = Math.max(0, live.now - p.start);
+    const t = Math.round(insideOf(p, clip, gone) * 1e9) / 1e9;
     // Between two times it is on, and shows nothing.
     const progress = p.next !== null ? 0 : Math.min(1, localTime(clip, t) / Number(clip.duration ?? 1));
-    return [{ clip: p.clip, t, weight: weightOf(live, p, clip), progress, stopping: p.stopAt !== null || p.release !== null, rounding: p.stopAt === null && p.release !== null && live.now - p.start < p.release, waiting: p.next !== null }];
+    return [{ clip: p.clip, t, weight: weightOf(live, p, clip), progress, stopping: p.stopAt !== null || p.release !== null, rounding: p.stopAt === null && p.release !== null && live.now - p.start < p.release, waiting: p.next !== null, before: clip.loop === HOLD ? gone - t : 0, still: staysStill(p, clip, gone) }];
   });
 }
 
@@ -359,6 +386,7 @@ export function shownOf(live, doc) {
 export function clear(live) {
   live.playing = [];
   live.queue = [];
+  live.drawn = null;
 }
 
 /** The app's params, the ones on their way where they are now. @param {Live} live @param {Doc} doc @returns {Params} */
@@ -374,9 +402,62 @@ function paramsNow(live, doc) {
 }
 
 /**
- * The moment to evaluate: the clips as layers with their weights, and the app's params.
+ * The moment to evaluate: the clips as layers with their weights, and the app's params. Of a document with its drawings per
+ * second, the one of the drawing that is seen, once `frame` moves it on.
  * @param {Live} live @param {Doc} doc @returns {import('./pose.js').Moment}
  */
 export function momentOf(live, doc) {
-  return { layers: shownOf(live, doc).map(({ clip, t, weight }) => ({ clip, t, weight })), params: paramsNow(live, doc) };
+  // One of before the document's drawings changed is not seen any more.
+  if (live.drawn && live.drawn.n !== drawingsOf(doc)) live.drawn = null;
+  if (live.drawn) return live.drawn.moment;
+  // In drawings, without float noise: a switch changes at half a clip's weight, and a drawing may fall right there.
+  const clean = (/** @type {number} */ w) => (drawingsOf(doc) ? Math.round(w * 1e9) / 1e9 : w);
+  return { layers: shownOf(live, doc).map(({ clip, t, weight, before, still }) => ({ clip, t, weight: clean(weight), before, still })), params: paramsNow(live, doc) };
+}
+
+/** Whether nothing that is seen moves: no param on its way, and at most clips between two blinks. @param {Live} live @param {Doc} doc */
+const rests = (live, doc) => Object.keys(live.glides).length === 0 && shownOf(live, doc).every((s) => s.waiting);
+
+/**
+ * A frame of the page: moves the live layer on by dt seconds with `step`, and says whether there is something new to draw.
+ * With the document's drawings per second it stops at each one on the way and keeps its moment, so they are the same ones
+ * however fast the page goes.
+ * @param {Live} live @param {Doc} doc @param {number} dt
+ * @param {(dt: number, ahead: number) => void} step `advance`, or what calls it; ahead: the seconds of the frame still to come
+ */
+export function frame(live, doc, dt, step) {
+  const n = drawingsOf(doc);
+  if (!n) {
+    live.drawn = null;
+    const [was, params] = [rests(live, doc), live.params];
+    step(dt, 0);
+    // What was set at once, as a mouth after a slow frame, moved too.
+    return !(was && rests(live, doc)) || live.params !== params;
+  }
+  if (live.drawn?.n !== n) live.drawn = null;
+  const before = live.drawn;
+  const draw = () => {
+    const was = live.drawn;
+    const rested = rests(live, doc);
+    const at = Math.floor(live.now * n + 1e-6);
+    if (was?.rested && rested) return void Object.assign(was, { at, owes: false });
+    live.drawn = null;
+    live.drawn = { moment: momentOf(live, doc), at, n, rested, owes: false };
+  };
+  let left = Math.max(0, dt);
+  if (!live.drawn) {
+    step(0, left);
+    draw();
+  }
+  for (;;) {
+    const until = (Math.floor(live.now * n + 1e-6) + 1) / n - live.now;
+    if (until > left + 1e-9) break;
+    left = Math.max(0, left - until);
+    step(until, left);
+    draw();
+  }
+  const moved = moves(live);
+  step(left, 0);
+  if (live.drawn && moved) live.drawn.owes = true;
+  return live.drawn !== before;
 }

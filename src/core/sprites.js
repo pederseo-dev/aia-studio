@@ -8,6 +8,7 @@
 // when the game goes from one clip to another, and one pivot is right for all.
 
 import { childrenOf, findObject, subtree } from './document.js';
+import { drawingsOf } from './drawings.js';
 import { DEFAULTS, toSvg } from './draw.js';
 import { apply, verticesOf } from './geometry.js';
 import { drawnBox, outOf, painted, paintedBox, unionBox } from './measure.js';
@@ -49,12 +50,21 @@ const FRAMES_MAX = 2000;
  * only the way there, both ends included: the game plays it back. A pose is its end.
  * A loop's times shown add up to its length (rounded to whole ms over the clip, not frame by frame); the others have
  * one frame more, as the end shows too.
- * @param {DocObject} clip @param {number} fps
+ * With as many frames a second as the document has drawings, they are its drawings: each at its time, and the end.
+ * @param {DocObject} clip @param {number} fps @param {number} [drawings] the document's a second, if any
  * @returns {{ times: number[], ms: number[] }}
  */
-export function spriteTimes(clip, fps) {
+export function spriteTimes(clip, fps, drawings = 0) {
   const duration = Number(clip.duration ?? 1);
   if (isPose(clip)) return { times: [duration], ms: [Math.round(1000 / fps)] };
+  if (drawings === fps) {
+    const whole = duration * fps;
+    const steps = Math.max(1, clip.loop === 'loop' ? Math.round(whole) : Math.ceil(whole - 1e-6));
+    const starts = Array.from({ length: steps }, (_, i) => Math.round((i / fps) * 1e9) / 1e9);
+    const until = [...starts.slice(1), duration];
+    const ms = starts.map((t, i) => Math.max(1, Math.round(until[i] * 1000) - Math.round(t * 1000)));
+    return clip.loop === 'loop' ? { times: starts, ms } : { times: [...starts, duration], ms: [...ms, Math.round(1000 / fps)] };
+  }
   const steps = Math.max(1, Math.round(duration * fps));
   const count = clip.loop === 'loop' ? steps : steps + 1;
   const at = (/** @type {number} */ i) => Math.round((i * duration * 1000) / steps);
@@ -133,7 +143,7 @@ function layout(count, width, height, padding) {
  * The sheet to make, each option checked: a plan, or a problem that says what is wrong.
  * @param {Doc} doc @param {SpriteOptions} options @returns {SpritePlan | { problem: string }}
  */
-export function spritePlan(doc, { clips = [], ids = [], fps = SPRITE_FPS, scale = 1, padding = SPRITE_PADDING, pivot, switches = {}, tint = [] }) {
+export function spritePlan(doc, { clips = [], ids = [], fps = drawingsOf(doc) || SPRITE_FPS, scale = 1, padding = SPRITE_PADDING, pivot, switches = {}, tint = [] }) {
   if (!Number.isInteger(fps) || fps < 1 || fps > FPS_MAX) return { problem: `The fps is a whole number from 1 to ${FPS_MAX}` };
   if (!Number.isFinite(scale) || scale <= 0) return { problem: 'The scale is a number above 0' };
   if (!Number.isInteger(padding) || padding < 0 || padding > PADDING_MAX) return { problem: `The padding is a whole number of px from 0 to ${PADDING_MAX}` };
@@ -168,7 +178,7 @@ export function spritePlan(doc, { clips = [], ids = [], fps = SPRITE_FPS, scale 
   // A whole turn ends where it starts, though it leaves a transform that does nothing.
   const looks = (/** @type {Doc} */ posed) => toSvg(posed, { only }).replaceAll(' transform="matrix(1 0 0 1 0 0)"', '');
   for (const { id, clip } of films) {
-    const { times, ms } = spriteTimes(clip, fps);
+    const { times, ms } = spriteTimes(clip, fps, drawingsOf(doc));
     const at = (/** @type {number} */ t) => posedDoc(clear, evaluate(clear, { clip: id, t }));
     const from = drawn.length;
     times.forEach((t, i) => drawn.push({ name: `${id} ${i}`, doc: at(t), ms: ms[i] }));

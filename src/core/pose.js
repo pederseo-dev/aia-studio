@@ -22,6 +22,7 @@
 // with them, the bones moving what is bound to them.
 
 import { findObject } from './document.js';
+import { drawingAt, drawingsOf, endOf, isEnd, nearestDrawing, snappedKeys } from './drawings.js';
 import { pointOf, POINT_REF } from './points.js';
 
 /**
@@ -37,9 +38,11 @@ import { pointOf, POINT_REF } from './points.js';
  * @typedef {{ x: number, y: number }} PadValue a pad's point: x from -1 (left) to 1 (right), y from -1 (down) to 1 (up)
  * @typedef {{ mix: Record<string, number> }} Mix how much of each option an enum shows, going from one to another
  * @typedef {Record<string, number | string | PadValue>} Params
- * @typedef {{ clip: string, t: number, weight: number }} Layer a clip playing live: t from its start, weight 0 to 1
- * @typedef {{ clip?: string | null, t?: number, layers?: Layer[], params?: Params, poses?: boolean }} Moment one clip at t,
- *   or live layers (bottom first); poses false: the params' poses are not blended in (a pose being edited shows alone)
+ * @typedef {{ clip: string, t: number, weight: number, before?: number, still?: boolean }} Layer a clip playing live: t inside it (a
+ *   loop's, from its start), weight 0 to 1; before: the seconds its rounds took until this one (a hold); still: it stays at t
+ * @typedef {{ clip?: string | null, t?: number, layers?: Layer[], params?: Params, poses?: boolean, exact?: boolean }} Moment one clip at t,
+ *   or live layers (bottom first); poses false: the params' poses are not blended in (a pose being edited shows alone);
+ *   exact: t itself, where the document's drawings would show another moment (drawings.js): to edit or measure
  */
 
 const LAYER = {
@@ -379,12 +382,13 @@ function smoothValue(keys, i, t, kind, round) {
  * A track's value at time t (inside the clip), from the setup's value at 0 when it has no key there.
  * @param {Key[]} keys in order @param {number} t @param {Kind} kind @param {unknown} setup
  * @param {Round | null} [round] what its clip goes round, for the smooth keys at its ends
+ * @param {boolean} [whole] the setup at 0 is already in the keys, if it has to be (snappedKeys)
  */
-export function trackValue(keys, t, kind, setup, round = null) {
+export function trackValue(keys, t, kind, setup, round = null, whole = false) {
   const first = keys[0];
   if (!first) return setup;
   // The setup at 0 is one more key of a movement that begins smooth.
-  if (first.ease === 'smooth' && first.t > 0) return trackValue([{ t: 0, value: setup, ease: 'smooth' }, ...keys], Math.max(0, t), kind, setup, round);
+  if (!whole && first.ease === 'smooth' && first.t > 0) return trackValue([{ t: 0, value: setup, ease: 'smooth' }, ...keys], Math.max(0, t), kind, setup, round);
   if (t >= /** @type {Key} */ (keys.at(-1)).t) return /** @type {Key} */ (keys.at(-1)).value;
   if (t < first.t) {
     // Before its first key: from the setup at 0, in a straight line.
@@ -473,17 +477,17 @@ export function poseWeights(param, value) {
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Values}
  */
-export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses = true } = {}) {
+export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses = true, exact = false } = {}) {
   const rig = rigOf(doc);
   /** @type {Values} */
   const values = {};
-  const played = playedOf(rig, clip, t, layers);
+  const played = playedOf(rig, clip, t, layers, exact ? 0 : drawingsOf(doc));
   /** @type {Set<string>} "target property" a played clip has a track on */
   const playedOwn = new Set();
-  for (const { clip: c, local, weight } of played) {
+  for (const { clip: c, local, weight, keysOf, round, whole } of played) {
     for (const track of c.tracks) {
       if (track.isParam) continue;
-      const v = trackValue(track.keys, local, track.kind, track.setup, c.round);
+      const v = trackValue(keysOf(track), local, track.kind, track.setup, round, whole);
       const own = (values[track.target] ??= {});
       own[track.property] = over(track.kind, track.property in own ? own[track.property] : track.setup, v, weight);
       // A clip under half weight leaves what is not a number or color to what is below, a pose's value too.
@@ -515,16 +519,59 @@ export function evaluate(doc, { clip = null, t = 0, layers, params = {}, poses =
 }
 
 /**
+ * @typedef {{ local: number, keysOf: (track: RigTrack) => Key[], round: Round | null, whole: boolean }} Seen a clip's time inside
+ *   it, and its tracks' keys and its round as they go with that time; whole: trackValue's
+ * @typedef {Seen & { clip: RigClip, weight: number }} Played
+ */
+
+/**
  * The clips that play: one clip at t (weight 1), or live layers; each with its time inside it.
  * @param {Rig} rig @param {string | null} clip @param {number} t @param {Layer[] | undefined} layers
- * @returns {{ clip: RigClip, local: number, weight: number }[]}
+ * @param {number} n the drawings a second, 0 on every frame
+ * @returns {Played[]}
  */
-function playedOf(rig, clip, t, layers) {
+function playedOf(rig, clip, t, layers, n) {
+  /** @type {Layer[]} */
   const list = layers ?? (clip ? [{ clip, t, weight: 1 }] : []);
   return list.flatMap((l) => {
     const c = rig.clips.get(l.clip);
-    return c && l.weight > 0 ? [{ clip: c, local: localTime(c.clip, l.t), weight: Math.min(1, l.weight) }] : [];
+    return c && l.weight > 0 ? [{ clip: c, weight: Math.min(1, l.weight), ...(n ? drawnOf(c, l, n) : exactOf(c, l.t)) }] : [];
   });
+}
+
+/** A clip at the very moment t. @param {RigClip} c @param {number} t @returns {Seen} */
+const exactOf = (c, t) => ({ local: localTime(c.clip, t), keysOf: (track) => track.keys, round: c.round, whole: false });
+
+/**
+ * A clip at the drawing that is seen at a layer's time: each key in the drawing nearest to it. The rounds of a loop need
+ * not start on a drawing, so its keys go to the drawings of the round it is in, and its pace stays.
+ * @param {RigClip} c @param {Layer} layer @param {number} n @returns {Seen}
+ */
+function drawnOf(c, { t, before = 0, still = false }, n) {
+  const { clip } = c;
+  const d = Number(clip.duration ?? 1);
+  const cycles = clip.loop === 'loop' || clip.loop === 'pingpong';
+  // What stays still is seen as it is, and so is the end of a clip, where its last keys are.
+  if (still || isPose(clip) || !(d > 0) || isEnd(clip, t)) return exactOf(c, t);
+  const at = drawingAt(before + t, n);
+  let local = at - before;
+  /** @type {number | undefined} */
+  let back;
+  if (cycles) {
+    local = localTime(clip, at);
+    before = at - local;
+    if (clip.loop === 'pingpong') {
+      before = Math.floor(at / (2 * d) + 1e-9) * 2 * d;
+      if (at - before > d) back = 2 * d;
+    }
+  }
+  const { round } = c;
+  return {
+    whole: true,
+    local: Math.round(local * 1e9) / 1e9,
+    keysOf: (track) => snappedKeys(track.keys, track.setup, n, before, endOf(clip), back),
+    round: round && { ...round, from: nearestDrawing(before + round.from, n) - before, to: nearestDrawing(before + round.to, n) - before },
+  };
 }
 
 /**
@@ -540,7 +587,7 @@ function over(kind, below, v, w) {
 
 /**
  * The params' values: each from the outside value (else its rest) toward what the played clips key, by their weight.
- * @param {Rig} rig @param {{ clip: RigClip, local: number, weight: number }[]} played @param {Params} params
+ * @param {Rig} rig @param {Played[]} played @param {Params} params
  * @returns {Params}
  */
 function paramsOf(rig, played, params) {
@@ -548,10 +595,10 @@ function paramsOf(rig, played, params) {
   const out = {};
   for (const [id, param] of rig.params) {
     let v = /** @type {unknown} */ (paramValue(param, params[id]));
-    for (const { clip, local, weight } of played) {
+    for (const { clip, local, weight, keysOf, round, whole } of played) {
       /** @type {Record<string, unknown>} */
       const keyed = {};
-      for (const track of clip.tracks) if (track.isParam && track.target === id) keyParam(keyed, track, trackValue(track.keys, local, track.kind, track.setup, clip.round));
+      for (const track of clip.tracks) if (track.isParam && track.target === id) keyParam(keyed, track, trackValue(keysOf(track), local, track.kind, track.setup, round, whole));
       if (!(id in keyed)) continue;
       const k = withKeyed(param, v, keyed[id]);
       if (param.kind === 'pad') {
@@ -602,9 +649,9 @@ function withKeyed(param, set, keyed) {
  * @param {Doc} doc @param {Moment} [moment]
  * @returns {Params}
  */
-export function paramsAt(doc, { clip = null, t = 0, layers, params = {} } = {}) {
+export function paramsAt(doc, { clip = null, t = 0, layers, params = {}, exact = false } = {}) {
   const rig = rigOf(doc);
-  const now = paramsOf(rig, playedOf(rig, clip, t, layers), params);
+  const now = paramsOf(rig, playedOf(rig, clip, t, layers, exact ? 0 : drawingsOf(doc)), params);
   // A mix of options is said as the one that shows most.
   for (const [id, v] of /** @type {[string, unknown][]} */ (Object.entries(now))) if (isMix(v)) now[id] = Object.entries(v.mix).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
   return now;

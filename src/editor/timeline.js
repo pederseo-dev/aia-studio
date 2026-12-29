@@ -12,6 +12,7 @@
 // mark at each end on the ruler to drag.
 
 import { findObject } from '../core/document.js';
+import { drawingAt, drawingsOf, endOf, keyDrawing, unseenKeys } from '../core/drawings.js';
 import { ANIMATABLE, EASES, HOLD, NOW_AND_THEN, easeError, holdOf, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
 import { scenesOf } from '../core/film.js';
 import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledHold, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
@@ -338,6 +339,8 @@ export function togglePlay() {
   const from = once && state.time >= duration - 1e-6 ? 0 : state.time;
   /** @type {number | null} */
   let start = null;
+  /** The drawing that is seen, when the document has them: until the next one, only the playhead moves. */
+  let drawing = -1;
   /** @param {number} now */
   const tick = (now) => {
     if (!state.playing) return;
@@ -345,10 +348,15 @@ export function togglePlay() {
     const raw = from + (now - start) / 1000;
     const current = /** @type {DocObject | undefined} */ (openClipObject());
     if (!current) return stop();
-    atTime(localTime(current, raw));
-    drawCanvas();
+    const n = state.saved ? drawingsOf(state.saved) : 0;
+    const ended = once && raw >= duration;
+    if (!n || ended || drawingAt(raw, n) !== drawing) {
+      drawing = drawingAt(raw, n);
+      atTime(localTime(current, raw), raw);
+      drawCanvas();
+    } else state.time = localTime(current, raw);
     moveTimeline(now);
-    if (once && raw >= duration) return stop();
+    if (ended) return stop();
     frame = requestAnimationFrame(tick);
   };
   frame = requestAnimationFrame(tick);
@@ -360,6 +368,8 @@ export function stop() {
   state.playing = false;
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
+  // Still, it is the very moment again, not its drawing.
+  if (state.saved && drawingsOf(state.saved)) atTime(state.time);
   refresh();
 }
 
@@ -635,6 +645,17 @@ export function renderTimeline() {
     tick.style.left = `${x(k * step)}px`;
     rulerLane.append(tick);
   }
+  // Each drawing, when the document has them, while they can be told apart.
+  const n = isPose(clip) ? 0 : drawingsOf(doc);
+  if (n && pps / n >= 4) {
+    for (let k = 0; k / n <= duration + 1e-9; k++) {
+      const mark = el('span', 'tl-drawing');
+      mark.style.left = `${x(k / n)}px`;
+      rulerLane.append(mark);
+    }
+  }
+  /** The keys no drawing shows: "track time". */
+  const unseen = new Map((n ? unseenKeys(doc, clip.id) : []).map((k) => [`${k.track} ${k.t}`, k.by]));
   const end = el('span', 'tl-end');
   end.style.left = `${x(duration)}px`;
   rulerLane.append(end);
@@ -697,6 +718,11 @@ export function renderTimeline() {
       key.title = channel
         ? `${short(k.t)} s (${[...new Set(k.eases)].join(', ')}). Click to pick it; drag to move it.`
         : `Keys at ${short(k.t)} s. Click to go there; drag to move them all.`;
+      if (channel && n) {
+        const by = namesOf(channel).map((name) => unseen.get(`${name} ${k.t}`)).find((t) => t !== undefined);
+        key.classList.toggle('unseen', by !== undefined);
+        key.title += by !== undefined ? ` Not seen: the key at ${short(by)} s falls in the same drawing.` : ` Shows in the drawing at ${short(keyDrawing(k.t, n, endOf(clip)))} s.`;
+      }
       key.addEventListener('pointerdown', (event) => dragKey(event, clip, channel ?? null, which, k.t, key, pps));
       lane.append(key);
     }

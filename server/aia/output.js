@@ -10,6 +10,7 @@ import { apply as applyMatrix, IDENTITY, verticesOf } from '../../src/core/geome
 import { measure, outOf, unionBox } from '../../src/core/measure.js';
 import { contractOf } from '../../src/core/contract.js';
 import { voiceOf } from '../../src/core/voice.js';
+import { framesNote } from '../../src/core/drawings.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
@@ -193,7 +194,8 @@ export function outputCommands(ctx) {
           ...sheet,
           ...(out?.ext === '.js' && out.name ? { name: out.name } : {}),
         });
-        if (file.sprites && file.files) return { ok: true, text: sheetText(file.sprites, file.files), files: file.files };
+        const uneven = file.sprites && number(args, 'fps') !== undefined ? framesNote(document, Number(number(args, 'fps'))) : '';
+        if (file.sprites && file.files) return { ok: true, text: `${sheetText(file.sprites, file.files)}${uneven && `\nNote: ${uneven}`}`, files: file.files };
         const { x, y, width, height } = file.box;
         const main = file.files?.[0] ?? file;
         const size = typeof main.data === 'string' ? main.data.length : main.data.byteLength;
@@ -203,7 +205,7 @@ export function outputCommands(ctx) {
         const driven = Object.values(contractOf(document));
         const still = format !== 'component' ? '' : !driven.length ? '\nNothing to drive: it has no param nor puppet clip, so a script moves nothing (aia guide animation).' : !driven.some((e) => e.type === 'lipsync') ? '\nIts mouth does not move with what it says: no param is the lipsync (aia param <doc> viseme --lipsync).' : '';
         const text = v
-          ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.`
+          ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.${framesNote(document, v.fps) && `\nNote: ${framesNote(document, v.fps)}`}`
           : format === 'component'
             ? `${kb}, the character as a component: import { ${createName(id)}, contract, instructions } (how to use it is at its top; --format test-page tries it).` +
               (voiceOf(document) ? `\nIt speaks with its own voice (${voiceOf(document)?.kind}).${file.files ? ` The voice is ${file.files[1].name} (${(file.files[1].data.length / 1e6).toFixed(1)} MB): keep it beside the .js.` : ''}` : '') +

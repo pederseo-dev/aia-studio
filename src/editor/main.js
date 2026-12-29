@@ -69,10 +69,11 @@ onChange(() => {
   renderTimeline();
 });
 // A frame of Live. The timeline and the Inspector are not seen in it.
-onFrame(() => {
+onFrame((drawn) => {
+  movePuppetPanels();
+  if (!drawn) return;
   if (state.selection.length) renderOptions();
   renderLayers();
-  movePuppetPanels();
   renderCanvas();
 });
 

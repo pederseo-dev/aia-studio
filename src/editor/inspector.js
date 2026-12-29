@@ -14,6 +14,7 @@
 // stroke join share one row. In Design the last section is Export (exportSection.js), for what is selected.
 
 import { findObject } from '../core/document.js';
+import { unseenText } from '../core/drawings.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
 import { VOICE_PROPS } from '../core/voice.js';
 import { boneLayerOf, bonesOf, reparentManyOps, targetTurning } from '../core/skeleton.js';
@@ -76,10 +77,12 @@ function preview(targets, props) {
 /** Saves the change on every target, as one batch. @param {Target[]} targets @param {Record<string, unknown>} props */
 function save(targets, props) {
   const names = Object.keys(props).map(labelOf).join(', ');
+  const doc = state.saved;
+  const lost = doc && 'drawingsPerSecond' in props ? unseenText({ ...doc, meta: { ...doc.meta, ...props } }) : '';
   run(
     targets.map((t) => ({ op: 'set', target: t.id, props })),
     { note: `${names}${targets.length > 1 ? ` of ${targets.length} parts` : ''}` },
-  ).finally(() => showPreview(null));
+  ).then(() => lost && state.saved?.meta.drawingsPerSecond === props.drawingsPerSecond && notify(lost)).finally(() => showPreview(null));
 }
 
 /**
@@ -199,7 +202,7 @@ function choiceControl(key, spec, value, onChange) {
 function choiceSelect(spec, value, onChange) {
   const choose = document.createElement('select');
   if (value === MIXED) choose.append(new Option('mixed', '', true, true));
-  for (const v of spec.values ?? []) choose.append(new Option(v[0].toUpperCase() + v.slice(1), v, false, v === value));
+  for (const v of spec.values ?? []) choose.append(new Option((v[0].toUpperCase() + v.slice(1)).replaceAll('-', ' '), v, false, v === value));
   choose.title = spec.help;
   choose.addEventListener('change', () => {
     if (choose.value) onChange(choose.value);

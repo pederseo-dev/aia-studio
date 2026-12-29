@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { renderVoicePanel, setupVoicePanel } from './voicePanel.js';
 import { renderScriptView, setupScriptView } from './scriptView.js';
 import { stepOf } from '../core/live.js';
-import { cancelScrub, liveClick, livePlaying, liveScript, liveStopAll, liveTick, liveWaiting, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
+import { cancelScrub, liveClick, liveGoes, livePlaying, liveScript, liveStopAll, liveTick, liveWaiting, newPuppetClip, notify, openClip, paramsMode, resetParams, run, scrubParam, select, setLive, setParam, shownParam, state } from './state.js';
 import { togglePlay } from './timeline.js';
 
 /**
@@ -84,6 +84,8 @@ export function renderPuppetPanels(force = false) {
   document.body.dataset.lead = inCharge();
   renderScriptView();
   renderVoicePanel();
+  // What is tried by hand in Live may show only in the next of its drawings per second.
+  if (liveGoes()) runLive();
   if (state.mode !== 'puppet' || !doc) {
     builtFrom = paramsFrom = '';
     return;
