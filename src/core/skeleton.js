@@ -11,7 +11,8 @@
 // the runtime.
 
 import { childrenOf, findObject, subtree } from './document.js';
-import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, rotate, round2, translate, verticesOf } from './geometry.js';
+import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, round2, verticesOf } from './geometry.js';
+import { bendOf, chainsOf, nearAngle, ownFrame, sideOf, solved, targetsError, turnsTo } from './ik.js';
 import { pointOf, storedVertex } from './points.js';
 import { BONE_DELTA, contentBounds, invert, isLayer, isTransformed, layerMatrix, pivotOf, worldOf } from './transform.js';
 
@@ -64,8 +65,7 @@ export function boneFrames(doc, layer) {
   const frames = new Map();
   for (const bone of bonesOf(doc, layer)) {
     const parent = bone.parent ? frames.get(bone.parent) : undefined;
-    const own = multiply(translate(Number(bone.x ?? 0), Number(bone.y ?? 0)), rotate(Number(bone.rotation ?? 0)));
-    frames.set(bone.id, parent ? multiply(parent, own) : own);
+    frames.set(bone.id, parent ? multiply(parent, ownFrame(bone)) : ownFrame(bone));
   }
   return frames;
 }
@@ -99,13 +99,14 @@ export function boneOnArtboard(doc, bone) {
 
 /**
  * The document as some animated values pose it (evaluate in pose.js gives them; turnValues turns a test pose into
- * them): the setup with those values (withValues), drawn as its bones move it (skinned). The same document when
- * nothing is animated. Take it before resolveDoc.
+ * them): the setup with those values (withValues), drawn as its bones move it (skinned). Without values (undefined), the
+ * setup as it is stored; with none animated ({}), the same, but for a bone with Flip, which bends as when it moves, so
+ * it does not jump when something starts to play. Take it before resolveDoc.
  * @param {Doc} doc @param {Values} [values]
  * @returns {Doc}
  */
 export function posedDoc(doc, values) {
-  if (!values || !Object.keys(values).length) return doc;
+  if (!values || (!Object.keys(values).length && !boneRigOf(doc).layers.some((l) => l.bones.some((b) => b.flip === true)))) return doc;
   return skinned(doc, withValues(doc, values));
 }
 
@@ -182,7 +183,7 @@ export function skinned(setup, working) {
 }
 
 /**
- * @typedef {{ layer: DocObject, bones: DocObject[], members: DocObject[], setupFrames: Map<string, Matrix>, setupOf: Map<string, Matrix> }} BoneLayerRig
+ * @typedef {{ layer: DocObject, bones: DocObject[], members: DocObject[], setupFrames: Map<string, Matrix>, setupOf: Map<string, Matrix>, chains: import('./ik.js').Chain[] }} BoneLayerRig
  * @typedef {{ layers: BoneLayerRig[], byId: Map<string, DocObject>, pivot: (layer: DocObject) => Point }} BoneRig
  */
 
@@ -214,7 +215,7 @@ function boneRigOf(doc) {
       const parent = setupOf.get(/** @type {string} */ (o.parent));
       if (parent && isLayer(o)) setupOf.set(o.id, multiply(parent, layerMatrix(doc, o)));
     }
-    layers.push({ layer, bones, members, setupFrames: boneFrames(doc, layer), setupOf });
+    layers.push({ layer, bones, members, setupFrames: boneFrames(doc, layer), setupOf, chains: chainsOf(bones) });
   }
   /** @type {BoneRig} */
   const rig = {
@@ -234,14 +235,18 @@ function boneRigOf(doc) {
  * @param {Doc} posed @param {Map<string, DocObject>} copies the posed objects by id @param {BoneLayerRig} layerRig @param {BoneRig} rig
  */
 function poseBoneLayer(posed, copies, layerRig, rig) {
-  const { layer, bones, members, setupFrames: setup, setupOf } = layerRig;
+  const { layer, bones, members, setupFrames: setup, setupOf, chains } = layerRig;
+  // The targets first: what follows, and whoever reads the posed document, finds their bones turned.
+  for (const [id, rotation] of solved(bones.map((b) => copies.get(b.id) ?? b), chains).rotations) {
+    const copy = copies.get(id);
+    if (copy) copy.rotation = rotation;
+  }
   /** @type {Map<string, Matrix>} */
   const now = new Map();
   for (const bone of bones) {
     const b = copies.get(bone.id) ?? bone;
     const parent = b.parent ? now.get(b.parent) : undefined;
-    const own = multiply(translate(Number(b.x ?? 0), Number(b.y ?? 0)), rotate(Number(b.rotation ?? 0)));
-    now.set(b.id, parent ? multiply(parent, own) : own);
+    now.set(b.id, parent ? multiply(parent, ownFrame(b)) : ownFrame(b));
   }
   /** @type {Map<string, Matrix | null>} */
   const deltas = new Map();
@@ -358,6 +363,10 @@ export function bonesError(doc) {
       const problem = bindingError(doc, o, v.bone, vertexLabel(o, v, i));
       if (problem) return problem;
     }
+    if (o.type === 'skeleton') {
+      const problem = targetsError(bonesOf(doc, o));
+      if (problem) return problem;
+    }
   }
   return null;
 }
@@ -371,6 +380,7 @@ export function renameBoneRefs(doc, from, to) {
   const renamed = (v) => (v.bone === from ? { ...v, bone: to } : v);
   for (const o of doc.objects) {
     if (o.bone === from) o.bone = to;
+    if (o.type === 'bone' && o.target === from) o.target = to;
     if (verticesOf(o).some((v) => v.bone === from)) o.vertices = verticesOf(o).map(renamed);
     if (holesOf(o).flat().some((v) => v.bone === from)) o.holes = holesOf(o).map((hole) => hole.map(renamed));
   }
@@ -378,8 +388,8 @@ export function renameBoneRefs(doc, from, to) {
 
 /**
  * The `set`s that mend what a batch left bound to a bone it took away: bound to that bone's nearest parent bone that
- * is still in its bone layer, or to none; and what the batch moved out of the bone layer of its bone, to none. A bone
- * the batch renamed counts by its old id. A bone id that was never a bone is not mended (a typo is refused), nor what
+ * is still in its bone layer, or to none; and what the batch moved out of the bone layer of its bone, to none. A Target
+ * that was taken away is none. A bone the batch renamed counts by its old id. A bone id that was never a bone is not mended (a typo is refused), nor what
  * the batch binds itself (a set of `bone`, or of a part's vertices or holes): a wrong bone there is refused.
  * @param {Doc} before @param {Doc} after @param {Operation[]} ops the batch
  * @returns {Operation[]}
@@ -396,9 +406,12 @@ export function mendBones(before, after, ops) {
   const setBone = new Set();
   /** @type {Set<string>} */
   const setPoints = new Set();
+  /** @type {Set<string>} */
+  const setTarget = new Set();
   for (const op of ops) {
     if (op.op !== 'set' || !op.props || typeof op.props !== 'object') continue;
     if ('bone' in op.props) setBone.add(String(op.target));
+    if ('target' in op.props) setTarget.add(String(op.target));
     if ('vertices' in op.props || 'holes' in op.props) setPoints.add(String(op.target));
   }
   /** What a binding becomes: the same, another bone, or null. @param {DocObject} o @param {string} bone */
@@ -430,6 +443,10 @@ export function mendBones(before, after, ops) {
     if (typeof o.bone === 'string' && !setBone.has(o.id)) {
       const bone = mended(o, o.bone);
       if (bone !== o.bone) props.bone = bone;
+    }
+    if (o.type === 'bone' && typeof o.target === 'string' && !setTarget.has(o.id)) {
+      const there = findObject(after, o.target);
+      if (there?.type !== 'bone' || boneLayerOf(after, there)?.id !== boneLayerOf(after, o)?.id) Object.assign(props, { target: null, flip: false });
     }
     if (!setPoints.has(o.id)) {
       const vertices = verticesOf(o).map((v) => vertex(o, v));
@@ -505,6 +522,126 @@ export function reparentManyOps(doc, ids, parentId) {
     if (props) current = { ...current, objects: current.objects.map((o) => (o.id === id ? { ...o, ...props, parent: target } : o)) };
   }
   return ops;
+}
+
+/**
+ * The Targets of a document: each bone with one, the parent that helps it, the bone it reaches for, how its knee bends
+ * in the rest pose (degrees; `flip` bends it to the other side) and how far its tip is from the target's joint there.
+ * @param {Doc} doc the setup
+ * @returns {{ bone: string, helper: string, target: string, bent: number, side: 1 | -1, apart: number }[]}
+ */
+export const targetsOf = (doc) => boneRigOf(doc).layers.flatMap((l) => l.chains.map(({ hold, ...chain }) => ({ ...chain, apart: Math.hypot(hold.x, hold.y) })));
+
+/** The Target that turns a bone (as the one that has it, or as the parent that helps), or undefined. @param {Doc} doc @param {string} id */
+export const targetTurning = (doc, id) => targetsOf(doc).find((t) => t.bone === id || t.helper === id);
+
+/**
+ * How far each bone with a Target stays from it in a posed document, in the bone layer's units: 0 when it reaches it.
+ * @param {Doc} setup @param {Doc} posed @returns {Map<string, number>} by the bone with the target
+ */
+export function shortOf(setup, posed) {
+  const byId = new Map(posed.objects.map((o) => [o.id, o]));
+  return new Map(boneRigOf(setup).layers.flatMap((l) => [...solved(l.bones.map((b) => byId.get(b.id) ?? b), l.chains).short]));
+}
+
+/**
+ * Giving a bone a Target, or taking it off (null). A target that hangs from the bones that look for it (the foot, from
+ * the calf) comes loose first, as a root bone, without moving. Throws when it cannot be.
+ * @param {Doc} doc @param {string} boneId @param {string | null} target @param {boolean} [flip] left as it is when not said
+ * @returns {{ ops: Operation[], freed: string | null }} freed: the bone it hung from
+ */
+export function targetOps(doc, boneId, target, flip) {
+  const bone = findObject(doc, boneId);
+  if (bone?.type !== 'bone') throw new Error(`${boneId} is not a bone`);
+  if (target === null) return { ops: bone.target || bone.flip ? [{ op: 'set', target: boneId, props: { target: null, flip: false } }] : [], freed: null };
+  const layer = /** @type {DocObject} */ (boneLayerOf(doc, bone));
+  const wanted = findObject(doc, target);
+  const set = { op: 'set', target: boneId, props: { target, ...(flip === undefined ? {} : { flip }) } };
+  /** @type {Operation[]} */
+  const ops = [];
+  let current = doc;
+  let freed = null;
+  if (wanted?.type === 'bone' && target !== boneId && target !== bone.parent) {
+    const line = new Set([boneId, bone.parent]);
+    for (let p = wanted.parent; p && p !== layer.id && !freed; p = findObject(doc, p)?.parent ?? null) if (line.has(p)) freed = wanted.parent;
+    if (freed) {
+      ops.push(...reparentOps(doc, target, layer.id));
+      const placed = /** @type {Operation} */ (ops.at(-1)).props;
+      current = { ...doc, objects: doc.objects.map((o) => (o === wanted ? { ...o, ...placed, parent: layer.id } : o)) };
+    }
+  }
+  current = { ...current, objects: current.objects.map((o) => (o.id === boneId ? { ...o, ...set.props } : o)) };
+  const problem = targetsError(subtree(current, layer.id).filter((o) => o.type === 'bone' && boneLayerOf(current, o)?.id === layer.id));
+  if (problem) throw new Error(problem);
+  if (bone.target !== target || (flip !== undefined && (bone.flip === true) !== flip)) ops.push(set);
+  return { ops, freed };
+}
+
+/**
+ * Reach: takes a bone's joint to a place by turning the two bones above it (one, if there is only one), as they are
+ * now. It ties nothing: these are plain rotations. A bone with none above it, or that is some bone's Target, moves there
+ * itself, and what reaches for it follows. Throws when a Target already turns the bones it would turn.
+ * @param {Doc} doc the setup @param {Doc} posed as the bones are now (skinned) @param {string} boneId @param {Point} goal in the bone layer's coordinates
+ * @param {{ side?: 1 | -1, flip?: boolean }} [options] side: where the middle joint bends (else as it bends now, or in the rest pose when it is
+ *   straight); flip: to the other side
+ * @returns {{ values: Record<string, Record<string, number>>, short: number, side: 1 | -1 }} values: what each bone is
+ *   set to; short: how far from the goal it stays, in the bone layer's units
+ */
+export function reachOf(doc, posed, boneId, goal, { side, flip = false } = {}) {
+  const bone = findObject(posed, boneId);
+  const layer = bone ? boneLayerOf(posed, bone) : undefined;
+  if (bone?.type !== 'bone' || !layer) throw new Error(`${boneId} is not a bone`);
+  const frames = boneFrames(posed, layer);
+  /** @param {DocObject} b */
+  const above = (b) => (b.parent && frames.has(b.parent) ? findObject(posed, b.parent) : undefined);
+  /** The goal in the frame a bone hangs from. @param {DocObject} b */
+  const inside = (b) => (above(b) ? apply(invert(/** @type {Matrix} */ (frames.get(/** @type {string} */ (b.parent)))), goal) : goal);
+  const second = above(bone);
+  const own = targetsOf(doc).find((t) => t.bone === boneId);
+  if (own && targetsOf(doc).some((t) => t.target === boneId)) throw new Error(`${boneId} is a Target and turns to reach its own, ${own.target}, so it cannot be taken anywhere by itself: move ${own.target} instead`);
+  if (!second || targetsOf(doc).some((t) => t.target === boneId)) {
+    const at = inside(bone);
+    return { values: { [boneId]: { x: round2(at.x), y: round2(at.y) } }, short: 0, side: 1 };
+  }
+  /** @param {string} id */
+  const taken = (id) => targetTurning(doc, id);
+  const held = taken(second.id);
+  if (held) throw new Error(`${second.id} already turns to reach its Target, so it cannot take ${boneId} anywhere: move ${held.target} instead`);
+  const point = { x: Number(bone.x ?? 0), y: Number(bone.y ?? 0) };
+  const first = above(second);
+  if (!first || taken(first.id)) {
+    const to = inside(second);
+    const from = { x: Number(second.x ?? 0), y: Number(second.y ?? 0) };
+    const [far, long] = [Math.hypot(to.x - from.x, to.y - from.y), Math.hypot(point.x, point.y)];
+    const angle = far < 1e-6 ? null : ((Math.atan2(to.y - from.y, to.x - from.x) - Math.atan2(point.y, point.x)) * 180) / Math.PI;
+    const now = Number(second.rotation ?? 0);
+    return { values: { [second.id]: { rotation: round2(angle === null ? now : nearAngle(angle, now)) } }, short: Math.abs(far - long), side: 1 };
+  }
+  const now = bendOf(second, point);
+  const rest = findObject(doc, second.id);
+  const chosen = side ?? /** @type {1 | -1} */ (sideOf(Math.abs(now) > 1 || !rest ? now : bendOf(rest, point)) * (flip ? -1 : 1));
+  const turns = turnsTo(first, second, point, inside(first), chosen);
+  return { values: { [first.id]: { rotation: round2(turns.first) }, [second.id]: { rotation: round2(turns.second) } }, short: turns.short, side: chosen };
+}
+
+/**
+ * What else a change of the setup turns for the legs to stay on their Targets, where they were at rest: moving a foot in
+ * Design moves its leg too. Without it the tip would stay behind, and that gap would be its rest from then on.
+ * @param {Doc} doc the setup before @param {Record<string, Record<string, number>>} values what the change sets on some bones
+ * @returns {Record<string, Record<string, number>>} the values, and the rotations that follow
+ */
+export function followed(doc, values) {
+  const out = { ...values };
+  for (const { bones, chains } of boneRigOf(doc).layers) {
+    if (!bones.some((b) => values[b.id])) continue;
+    // By the side of the rest pose: Flip is for posing, the setup keeps its own.
+    const { rotations } = solved(bones.map((b) => ({ ...b, ...values[b.id] })), chains.map((c) => ({ ...c, side: sideOf(c.bent) })));
+    for (const [id, rotation] of rotations) {
+      const was = Number(bones.find((b) => b.id === id)?.rotation ?? 0);
+      if (Math.abs(rotation - was) > 0.005) out[id] = { ...out[id], rotation: round2(rotation) };
+    }
+  }
+  return out;
 }
 
 /**

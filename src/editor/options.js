@@ -156,6 +156,19 @@ function toggle(name, text, title, on, onClick) {
   return b;
 }
 
+/** An option of a tool, as Moho's: a named checkbox. @param {string} text @param {string} title @param {boolean} on @param {() => void} onChange */
+function checkbox(text, title, on, onChange) {
+  const label = document.createElement('label');
+  label.className = 'bar-check';
+  label.title = title;
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = on;
+  box.addEventListener('change', onChange);
+  label.append(box, text);
+  return label;
+}
+
 /** @type {string | null} the id the field is showing */
 let showing = null;
 
@@ -196,7 +209,7 @@ export function renderOptions() {
       actions.append(note);
     }
     for (const a of bones.actions) {
-      actions.append(a.on === undefined ? button(a.icon, a.text, a.title, a.onClick, { disabled: a.disabled, main: a.main }) : toggle(a.icon, a.text, a.title, a.on, a.onClick));
+      actions.append(a.check !== undefined ? checkbox(a.text, a.title, a.check, a.onClick) : a.on === undefined ? button(a.icon, a.text, a.title, a.onClick, { disabled: a.disabled, main: a.main }) : toggle(a.icon, a.text, a.title, a.on, a.onClick));
     }
   }
   if (selection.length !== 1) {

@@ -340,7 +340,10 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 #canvas .edit-outline.main { opacity: 1; stroke-width: 1.5; }
 #canvas .edit-outline.knob-hover { opacity: 1; stroke-width: 2.5; }
 #bar > .bar-end { border-left: 1px solid var(--border); height: 100%; }
-.options .actions { display: flex; align-items: center; gap: 4px; }
+.options .actions { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.options .action { flex: none; }
+.bar-check { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; padding: 0 6px; }
+.bar-check input { margin: 0; }
 .options .action { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; height: 24px; padding: 0 8px 0 5px; }
 .options .action .ico { width: 15px; height: 15px; }
 .options .count { color: var(--faint); margin-right: 4px; white-space: nowrap; }
@@ -451,6 +454,7 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 #canvas .overlay .bone.faint { opacity: 0.4; }
 #canvas .overlay .bone-layer-pick { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
 #canvas .overlay .bone-union { stroke: #9a98a8; stroke-width: 1; stroke-dasharray: 2 3; }
+#canvas .overlay .bone-target { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 2 3; }
 #canvas .overlay .bone-hierarchy { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 3; opacity: 0.8; }
 #canvas .overlay .bone-handle.chain { fill: var(--accent); }
 #canvas .overlay .bone-bound { fill: none; stroke: var(--c); stroke-width: 1.5; stroke-dasharray: 6 3; }

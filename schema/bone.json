@@ -28,6 +28,19 @@
       "min": 0,
       "description": "Length in px, from the joint to the tip: to show it and to find the nearest bone when binding points.",
       "help": "Length in px, from the joint to the tip."
+    },
+    "target": {
+      "type": "bone",
+      "default": null,
+      "nullable": true,
+      "description": "Target, as in Moho: another bone of the same bone layer that this bone's tip reaches for, its parent bone helping (two bones: a calf whose target is the foot, helped by the thigh). It is solved last, over clips, poses and params, so whatever moves the hips the foot stays; the rotation of these two bones is then not used. The tip keeps the place it has on the target in the rest pose (its joint, when they touch). Out of reach, the two bones go straight. It cannot hang from the two bones that look for it. null = none.",
+      "help": "The bone its tip reaches for; its parent bone helps it. Whatever moves the body, the tip stays on it (a planted foot)."
+    },
+    "flip": {
+      "type": "boolean",
+      "default": false,
+      "description": "Only with a target: the joint between the two bones (the knee) bends to the side opposite to the one it bends to in the rest pose.",
+      "help": "Bends the knee to the other side than the rest pose's."
     }
   }
 }

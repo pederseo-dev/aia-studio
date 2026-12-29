@@ -242,8 +242,10 @@ function liveAt(doc, moment, t) {
  * The animated values at one time of a moment, with a test pose's turns added on top.
  * @param {Doc} doc @param {Omit<MomentFlags, 'times'> | undefined} moment @param {number} t
  * @param {Record<string, number> | undefined} turns
+ * @returns {import('../../src/core/pose.js').Values | undefined} undefined: the setup, as it is stored
  */
 export function momentValues(doc, moment, t, turns) {
+  if (!moment && !turns) return undefined;
   const values = moment?.say !== undefined ? evaluate(doc, momentOf(sayAt(doc, moment, t).live, doc)) : moment?.live ? evaluate(doc, momentOf(liveAt(doc, moment, t), doc)) : moment ? evaluate(doc, { clip: moment.clip, t, params: moment.params }) : {};
   return turnValues(doc, turns, values) ?? values;
 }

@@ -124,7 +124,7 @@ function worksOn({ args }, doc) {
       return [];
     }
   });
-  const flags = ['id', 'in', 'to', 'on', 'bone', 'parent'].flatMap((name) => (typeof args.flags[name] === 'string' ? args.flags[name].split(',') : []));
+  const flags = ['id', 'in', 'to', 'on', 'bone', 'parent', 'target'].flatMap((name) => (typeof args.flags[name] === 'string' ? args.flags[name].split(',') : []));
   const ids = [...words, ...flags].filter((word) => typeof word === 'string' && /^[a-z][a-z0-9_]*$/.test(word));
   return new Set([...ids, ...ids.flatMap((o) => (doc && findObject(doc, o)?.parent) || [])]);
 }

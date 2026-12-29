@@ -255,9 +255,25 @@ Rig in this order:
        aia bind puppet sleeve_l --near                     (each point to the bone nearest to it; the answer lists them)
        aia bind puppet sleeve_l.4 sleeve_l.5 --bone elbow_l   (fix single points; --none unbinds)
      A point right at a joint goes to the parent bone; a point that shares another one follows that one's bone.
-  4. Try it, bone by bone, and look at the joints:
+  4. Feet that stay on the ground: give the calf the foot as its Target. Its tip then reaches for the foot, the thigh
+     helping, whatever clips, poses and params do to the body. The leg, from the hips:
+       aia bone puppet body thigh_l --parent hips --from 460,1000 --to 458,1105
+       aia bone puppet body calf_l --parent thigh_l --to 448,1212
+       aia bone puppet body foot_l --parent calf_l --to 360,1245      (it starts at the ankle, the calf's tip)
+       aia bone puppet body calf_l --target foot_l                    (the foot comes loose from the calf, in its place)
+     Now key only the hips and the feet: thigh and calf turn by themselves, and the foot keeps its own turn. Draw the
+     rest pose with the knee a little bent to the side it bends to: that is the side it takes. If it goes the other way,
+     aia bone puppet body calf_l --flip. A leg is as long as its bones: hips that rise too much leave the foot behind
+     (aia bounds puppet calf_l --clip walk --at 0.4 says how far).
+  5. Try it, bone by bone, and look at the joints:
        aia render puppet --turn elbow_l=60 --bones --crop arm_upper_l,arm_lower_l
      A piece that stays behind is not bound; a joint that pinches has a point bound to the wrong bone.
+
+Limbs that bend clean (a knee, an elbow): cut the piece at the joint instead of bending one shape, above all when it is
+wide. Put the joint in the middle of its width; end both pieces in a round end, an arc of a radius of half the width around
+the joint; let them overlap about a third of the width (30 px on a leg 100 wide); and give the lower one its line, the
+upper one covering it. Bind each piece whole to its bone and look at it bent as far as it will go. Hands with several
+shapes (fist, open) go in a switch.
 
 What the store keeps right for you: renaming a bone renames what is bound to it; deleting a bone binds what
 followed it to its parent bone; moving a layer out of its bone layer unbinds it. Bones are not drawn in renders or
@@ -293,6 +309,11 @@ Keys (aia key; the clip is made if it is not there: a scene, or a puppet clip wi
   A point is x,y in its layer's coordinates; a point without a name gets one when keyed.
 - A child bone's x, y are along and across its parent bone, not the artboard's: over an upright spine, neck.x moves the
   head up or down and neck.y sideways. Try it with a render.
+- To take a hand somewhere, do not work out angles: aia reach puppet eat --at 0.5 wrist_r=420,310 takes that joint to that
+  place of the artboard, keys the two bones above it, and says whether it got there. Reach or Target? Reach is for a place
+  at a moment (a hand to the mouth, a point in the air): plain keys, nothing tied. Target is for what must stay put, or go
+  its own way, while the body moves (planted feet, a hand on a table): set once in the rig, held in every frame. A foot
+  with a Target takes its steps by aia reach too: aia reach puppet walk --at 0.4 foot_l=520,1212 keys its x, y.
 - What can be animated: a bone's x, y, rotation; a layer's x, y, rotation, scaleX, scaleY, opacity, visible; a
   switch's active (its variant, changing at the key); a part's fill, stroke, fillOpacity, strokeOpacity,
   strokeWidth, visible; a named point's x, y. Colors blend per channel.

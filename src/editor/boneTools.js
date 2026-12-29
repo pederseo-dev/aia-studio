@@ -8,7 +8,9 @@
 //   together); the joint handle moves it, the tip handle changes its direction and length (Shift: 15° steps). That
 //   changes the setup, so what is bound stays. Shift + click picks several, and so does a box dragged from an empty
 //   place. With Try on, dragging turns bones in a test pose that is never saved (state.turns), to see what is bound
-//   follow them; Reset (Esc) puts them back.
+//   follow them; Reset (Esc) puts them back. With Reach on, dragging a bone takes its joint to the pointer and turns the
+//   two bones above it (a hand, with its shoulder and elbow). A bone with a Target (Inspector) shows a dotted line to it:
+//   while posing (Try, Animate, Puppet) its rotation is not its own, and the Target is dragged by its joint, ringed.
 // - Reparent Bone: a click picks a bone (Ctrl adds or takes out, a box picks several); Shift + click on another bone
 //   hangs the picked ones from it. «Clear parent» makes them root bones. They do not move. The hierarchy is drawn.
 // - Bind Layer (L): a click on a bone picks it; a click on the drawing (or on its row in Layers) binds its layer to it
@@ -21,7 +23,8 @@
 
 import { findObject, idFromName } from '../core/document.js';
 import { apply, holesOf, multiply, round2, verticesOf } from '../core/geometry.js';
-import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, ownPointsOf, reparentManyOps, turnsTogether, unbindOps } from '../core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneColor, boneFrames, boneFromTo, boneLayerOf, boneOfPoint, bonesOf, bonesOnArtboard, followed, ownPointsOf, reachOf, reparentManyOps, targetsOf, targetTurning, turnsTogether, unbindOps } from '../core/skeleton.js';
+import { apartNotes } from '../core/targetNotes.js';
 import { contentBounds, invert, isLayer, worldOf } from '../core/transform.js';
 import { addPainter, onToolDown, paintOverlay, render, showPreview } from './canvas.js';
 import { newLayerPlace } from './layers.js';
@@ -35,7 +38,7 @@ import { drag, element, screen, toDoc } from './view.js';
  * @typedef {import('../core/geometry.js').Matrix} Matrix
  * @typedef {import('../core/skeleton.js').PointAt} PointAt
  * @typedef {{ bone: DocObject, layer: DocObject, joint: Point, tip: Point }} PlacedBone
- * @typedef {{ icon: keyof typeof import('./icons.js').ICONS, text: string, title: string, onClick: () => void, disabled?: boolean, main?: boolean, on?: boolean }} BarAction
+ * @typedef {{ icon: keyof typeof import('./icons.js').ICONS, text: string, title: string, onClick: () => void, disabled?: boolean, main?: boolean, on?: boolean, check?: boolean }} BarAction check: it is a checkbox
  */
 
 /** The tools of the bone group. */
@@ -92,11 +95,20 @@ function boneAt(doc, p) {
   return shownBones(doc).reverse().find((b) => !isLocked(b.layer.id) && fromStretch(p, b.joint, b.tip) <= screen(BONE_HIT)) ?? null;
 }
 
-/** The handle of the main picked bone at a place ('joint' or 'tip'), or null. @param {Doc} doc @param {Point} p */
+/** Whether bones are being posed (Try, Animate, Puppet), not the setup adjusted: their Targets hold. */
+const posing = () => state.trying || state.mode !== 'design';
+
+/** The handle at a place ('joint' or 'tip'): of the main picked bone or, while posing, of a Target; or null. @param {Doc} doc @param {Point} p */
 function handleAt(doc, p) {
-  const main = shownBones(doc).find((b) => b.bone.id === state.selected);
+  const shown = shownBones(doc);
+  if (posing()) {
+    const targets = new Set(targetsOf(doc).map((t) => t.target));
+    const held = shown.reverse().find((b) => targets.has(b.bone.id) && !isLocked(b.layer.id) && Math.hypot(p.x - b.joint.x, p.y - b.joint.y) <= screen(HANDLE_HIT));
+    if (held) return { placed: held, handle: /** @type {'joint'} */ ('joint') };
+  }
+  const main = shown.find((b) => b.bone.id === state.selected);
   if (!main || isLocked(main.layer.id)) return null;
-  if (Math.hypot(p.x - main.tip.x, p.y - main.tip.y) <= screen(HANDLE_HIT)) return { placed: main, handle: /** @type {'tip'} */ ('tip') };
+  if (!state.trying && Math.hypot(p.x - main.tip.x, p.y - main.tip.y) <= screen(HANDLE_HIT)) return { placed: main, handle: /** @type {'tip'} */ ('tip') };
   if (Math.hypot(p.x - main.joint.x, p.y - main.joint.y) <= screen(HANDLE_HIT)) return { placed: main, handle: /** @type {'joint'} */ ('joint') };
   return null;
 }
@@ -173,15 +185,22 @@ function addDown(event, at) {
 function manipulateDown(event, at) {
   const doc = state.document;
   if (!doc) return;
-  const handle = state.trying ? null : handleAt(doc, at);
+  const handle = handleAt(doc, at);
   const hit = handle?.placed ?? boneAt(doc, at);
   if (!hit) return boxBones(event, at, () => state.trying || select(activeBoneLayer(doc)?.id ?? null));
   const { bone, layer, joint } = hit;
   const ids = pickedBones(doc).map((b) => /** @type {DocObject} */ (b).id);
   // Shift + click adds a bone to the picked ones or takes it out.
   if (event.shiftKey && !handle) return selectMany(ids.includes(bone.id) ? ids.filter((id) => id !== bone.id) : [...ids, bone.id]);
+  if (state.reach && handle?.handle !== 'tip') return reachDown(event, doc, hit);
+  // A bone a Target turns has no rotation of its own while posing.
+  const held = posing() && handle?.handle !== 'joint' ? targetTurning(doc, bone.id) : undefined;
+  if (held) {
+    select(bone.id);
+    return notify(`${bone.id} turns by itself to reach ${held.target}, ${held.bone === bone.id ? 'its Target' : `the Target of ${held.bone}`}: turning it has no effect. Drag the joint of ${held.target} instead.`);
+  }
   // Dragging one of several picked bones turns them all by the same angle; another bone is picked alone.
-  const turning = ids.includes(bone.id) && !handle ? [...ids.filter((id) => id !== bone.id && !isLocked(id)), bone.id] : [bone.id];
+  const turning = ids.includes(bone.id) && !handle ? [...ids.filter((id) => id !== bone.id && !isLocked(id) && !(posing() && targetTurning(doc, id))), bone.id] : [bone.id];
   if (state.selected !== bone.id || turning.length !== ids.length) selectMany(turning);
   /** How much each turning bone turns when the grabbed one turns by `delta`. @param {number} delta */
   const deltas = (delta) => turnsTogether(doc, turning, bone.id, delta);
@@ -192,6 +211,19 @@ function manipulateDown(event, at) {
   const from = angle(at);
   /** @param {number} delta @param {boolean} snap */
   const step = (delta, snap) => (snap ? Math.round(delta / 15) * 15 : delta);
+  const shown = shownDoc(doc);
+  const back = invert(parentFrameOf(shown, layer, parent));
+  if (state.trying && handle) {
+    return drag(
+      event,
+      (p) => {
+        const local = apply(back, p);
+        state.places = { ...state.places, [bone.id]: { x: round2(local.x), y: round2(local.y), inside: bone.parent } };
+        render();
+      },
+      () => select(bone.id),
+    );
+  }
   if (state.trying) {
     const before = Object.fromEntries(turning.map((id) => [id, state.turns[id] ?? 0]));
     return drag(
@@ -206,7 +238,6 @@ function manipulateDown(event, at) {
   }
   /** @type {Map<string, Record<string, number>> | null} */
   let changes = null;
-  const back = invert(parentFrameOf(doc, layer, parent));
   drag(
     event,
     (p, e) => {
@@ -214,7 +245,7 @@ function manipulateDown(event, at) {
         const local = apply(back, p);
         changes = new Map([[bone.id, { x: round2(local.x), y: round2(local.y) }]]);
       } else if (handle?.handle === 'tip') {
-        const turned = boneFromTo(doc, layer, parent, apply(toLayer, joint), apply(toLayer, p));
+        const turned = boneFromTo(shown, layer, parent, apply(toLayer, joint), apply(toLayer, p));
         changes = new Map([[bone.id, { rotation: e.shiftKey ? Math.round(turned.rotation / 15) * 15 : turned.rotation, length: turned.length }]]);
       } else {
         const each = deltas(step(((angle(p) - from + 540) % 360) - 180, e.shiftKey));
@@ -227,7 +258,66 @@ function manipulateDown(event, at) {
       if (!changes) return showPreview(null);
       const verb = handle?.handle === 'joint' ? 'Move' : handle?.handle === 'tip' ? 'Adjust' : 'Turn';
       // The preview stays until the saved document arrives, so the bones never jump back for a moment.
-      run([...changes].map(([target, props]) => ({ op: 'set', target, props })), { select: turning, note: `${verb} ${turning.join(', ')}` }).finally(() => showPreview(null));
+      run([...changes].map(([target, props]) => ({ op: 'set', target, props })), { select: turning, note: `${verb} ${turning.join(', ')}` })
+        .then(() => sayApart(doc))
+        .finally(() => showPreview(null));
+    },
+  );
+}
+
+/** In Design, says which bones a change of the setup took away from their Targets. @param {Doc} before */
+function sayApart(before) {
+  if (state.mode !== 'design' || state.notice || !state.document) return;
+  const apart = apartNotes(before, state.document);
+  if (apart.length) notify(`${apart.map((n) => n.text).join(' ')} With Reach on, dragging ${apart[0].target} moves the leg with it.`);
+}
+
+/**
+ * Reach: the grabbed bone's joint goes to the pointer, the two bones above it turning (reachOf). It gives plain
+ * rotations: in the test pose while trying, in the setup in Design, keyed in Animate and Puppet.
+ * @param {PointerEvent} event @param {Doc} doc @param {PlacedBone} hit
+ */
+function reachDown(event, doc, { bone, layer }) {
+  select(bone.id);
+  const setup = state.mode === 'design' ? doc : (state.saved ?? doc);
+  const posed = shownDoc(doc);
+  const toLayer = invert(worldOf(posed, layer.id));
+  /** @type {1 | -1 | undefined} the side the elbow bends to, the same for the whole drag */
+  let side;
+  /** @type {Record<string, Record<string, number>> | null} */
+  let values = null;
+  let short = 0;
+  drag(
+    event,
+    (p) => {
+      try {
+        ({ values, short, side } = reachOf(setup, posed, bone.id, apply(toLayer, p), { side }));
+        // In the setup nothing holds the legs to their Targets: they are turned and saved with them.
+        if (state.mode === 'design' && !state.trying) values = followed(doc, values);
+      } catch (e) {
+        if (state.notice !== e.message) notify(e.message);
+        return;
+      }
+      if (state.trying) {
+        for (const [id, set] of Object.entries(values)) {
+          if ('rotation' in set) state.turns = { ...state.turns, [id]: round2(set.rotation - Number(findObject(doc, id)?.rotation ?? 0)) };
+          else state.places = { ...state.places, [id]: { x: set.x, y: set.y, inside: findObject(doc, id)?.parent } };
+        }
+        return render();
+      }
+      const now = values;
+      showPreview({ ...doc, objects: doc.objects.map((o) => (now[o.id] ? { ...o, ...now[o.id] } : o)) });
+    },
+    () => {
+      if (!values) return showPreview(null);
+      const far = short > 0.5 ? `${bone.id} stays ${Math.round(short)} px short: the bones above it do not reach further.` : '';
+      if (state.trying) {
+        select(bone.id);
+        return far && notify(far);
+      }
+      run(Object.entries(values).map(([target, props]) => ({ op: 'set', target, props })), { select: bone.id, note: `Reach with ${bone.id}` })
+        .then(() => (far && !state.notice ? notify(far) : sayApart(doc)))
+        .finally(() => showPreview(null));
     },
   );
 }
@@ -280,14 +370,21 @@ function parentFrameOf(doc, layer, parent) {
 /** Try on or off: Manipulate Bones turns bones in a test pose that is never saved. */
 export function toggleTrying() {
   state.trying = !state.trying;
-  if (!state.trying) state.turns = {};
+  if (!state.trying) {
+    state.turns = {};
+    state.places = {};
+  }
   select(state.selected);
 }
 
+/** Whether the test pose has any bone out of its place. */
+const hasTestPose = () => Object.keys(state.turns).length + Object.keys(state.places).length > 0;
+
 /** Puts the test pose's bones back where the setup has them. @returns {boolean} whether there was a pose */
 export function resetPose() {
-  if (!Object.keys(state.turns).length) return false;
+  if (!hasTestPose()) return false;
   state.turns = {};
+  state.places = {};
   select(state.selected);
   return true;
 }
@@ -567,8 +664,19 @@ export function boneOptions() {
     /** @type {BarAction[]} */
     // Try is Design's: in Animate and Puppet turning a bone keys it.
     const actions = state.mode === 'design' ? [{ icon: 'manipulate', text: 'Try', title: 'On: dragging turns bones in a test pose that is never saved, to see what is bound follow them. Off: dragging adjusts the setup', onClick: toggleTrying, on: state.trying }] : [];
-    if (state.trying) actions.push({ icon: 'rotate', text: 'Reset', title: 'Put every bone back where the setup has it (Esc)', onClick: () => void resetPose(), disabled: !Object.keys(state.turns).length });
-    return { hint: state.trying ? 'Test pose: not saved.' : 'Drag a bone to turn it; its joint to move it; its tip for direction and length.', actions: [...actions, ...proximity] };
+    if (state.trying) actions.push({ icon: 'rotate', text: 'Reset', title: 'Put every bone back where the setup has it (Esc)', onClick: () => void resetPose(), disabled: !hasTestPose() });
+    actions.push({
+      icon: 'bone',
+      text: 'Reach',
+      title: 'On: dragging a bone takes its joint to the pointer and turns the two bones above it (a hand, with its shoulder and elbow). Off: dragging a bone turns it',
+      onClick: () => {
+        state.reach = !state.reach;
+        refresh();
+      },
+      check: state.reach,
+    });
+    const how = state.reach ? 'Drag a bone: its joint goes to the pointer and the two bones above it follow.' : 'Drag a bone to turn it; its joint to move it; its tip for direction and length.';
+    return { hint: state.trying ? `Test pose: not saved. ${state.reach ? how : 'Drag a bone to turn it, or its joint to move it.'}` : how, actions: [...actions, ...proximity] };
   }
   if (state.tool === 'reparent') {
     const plan = clearPlan(doc);
@@ -668,11 +776,20 @@ function paint(overlay, doc) {
     const kind = `${picked.has(bone.id) ? 'picked' : bound.has(bone.id) ? 'bound' : layer.id === active?.id || boneTool() ? '' : 'faint'}${kinship}`;
     overlay.append(boneShape(joint, tip, kind, boneColor(doc, bone.id)));
   }
+  // Each Target: a dotted line from the bone to it, and a ring on its joint, by which it is dragged while posing.
+  for (const { bone, target } of targetsOf(doc)) {
+    const [from, to] = [byId.get(bone), byId.get(target)];
+    if (!from || !to) continue;
+    overlay.append(
+      element('line', { x1: (from.joint.x + from.tip.x) / 2, y1: (from.joint.y + from.tip.y) / 2, x2: to.joint.x, y2: to.joint.y, class: 'bone-target' }),
+      element('circle', { cx: to.joint.x, cy: to.joint.y, r: screen(7), class: 'bone-target' }),
+    );
+  }
   // The handles of the main picked bone: with Manipulate, joint and tip; with Add Bone, the tip to chain.
   const handled = main?.type === 'bone' ? byId.get(main.id) : undefined;
-  if (handled && !isLocked(handled.layer.id) && ((state.tool === 'manipulate' && !state.trying) || state.tool === 'addBone')) {
+  if (handled && !isLocked(handled.layer.id) && (state.tool === 'manipulate' || state.tool === 'addBone')) {
     if (state.tool === 'manipulate') overlay.append(element('circle', { cx: handled.joint.x, cy: handled.joint.y, r: screen(5), class: 'handle bone-handle' }));
-    overlay.append(element('circle', { cx: handled.tip.x, cy: handled.tip.y, r: screen(5), class: `handle bone-handle${state.tool === 'addBone' ? ' chain' : ''}` }));
+    if (!state.trying) overlay.append(element('circle', { cx: handled.tip.x, cy: handled.tip.y, r: screen(5), class: `handle bone-handle${state.tool === 'addBone' ? ' chain' : ''}` }));
   }
   // Bind Layer: what the picked bone moves, outlined in its color; the picked layers, dashed.
   const posed = shownDoc(doc);
@@ -739,6 +856,9 @@ export function setupBoneTools() {
       bindTarget = null;
     }
     if (!doc) return;
+    // Neither a place of a bone that is gone or hangs from something else now (it was a place in there).
+    const places = Object.entries(state.places).filter(([id, at]) => findObject(doc, id)?.type === 'bone' && findObject(doc, id)?.parent === at.inside);
+    if (places.length !== Object.keys(state.places).length) state.places = Object.fromEntries(places);
     // A test pose is for trying: a bone it turned that is gone is forgotten.
     if (Object.keys(state.turns).length) {
       const kept = Object.fromEntries(Object.entries(state.turns).filter(([id]) => findObject(doc, id)?.type === 'bone'));

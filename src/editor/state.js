@@ -58,6 +58,10 @@ export const state = {
   trying: false,
   /** @type {Record<string, number>} the test pose: degrees some bones turn from the setup (never saved) */
   turns: {},
+  /** @type {Record<string, { x: number, y: number, inside: unknown }>} the test pose: where some bones' joints are, as x, y in what each hangs from (inside; never saved) */
+  places: {},
+  /** @type {boolean} Manipulate Bones' Reach: dragging a bone takes its joint to the pointer, turning the two bones above it */
+  reach: false,
   /** @type {string[]} the points Bind Points picked, as "part:index" (or "part:index:hole") */
   bindPicked: [],
   /**
@@ -191,6 +195,7 @@ export function open(id) {
 /** Another document comes: the test pose, the picked points, the open clip and Live belong to the one they were in. */
 function leaveDocument() {
   state.turns = {};
+  state.places = {};
   state.bindPicked = [];
   state.clip = null;
   state.time = 0;
@@ -384,7 +389,12 @@ export function pickPoints(keys, main) {
  * The test pose the canvas shows, as animated values: while Manipulate Bones tries, else none (the setup).
  * @param {import('../core/document.js').Doc} doc
  */
-export const testPose = (doc) => (state.tool === 'manipulate' && state.trying ? turnValues(doc, state.turns) : undefined);
+export function testPose(doc) {
+  if (state.tool !== 'manipulate' || !state.trying) return undefined;
+  const values = turnValues(doc, state.turns) ?? {};
+  for (const [id, { x, y, inside }] of Object.entries(state.places)) if (findObject(doc, id)?.parent === inside) values[id] = { ...values[id], x, y };
+  return values;
+}
 
 /**
  * What the params' controls do in Puppet now: `blend` (nothing open, or Live: they blend their poses on top), `key`

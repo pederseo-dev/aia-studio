@@ -16,13 +16,14 @@
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
 import { VOICE_PROPS } from '../core/voice.js';
-import { boneLayerOf, bonesOf } from '../core/skeleton.js';
+import { boneLayerOf, bonesOf, reparentManyOps, targetOps, targetTurning } from '../core/skeleton.js';
+import { targetNotes } from '../core/targetNotes.js';
 import { showPreview } from './canvas.js';
 import { colorSwatch } from './colorSwatch.js';
 import { flipPoints } from './pointEdit.js';
 import { orderObjects, orderSelected } from './layers.js';
 import { flipSelection } from './selectTool.js';
-import { drawStyle, isDrawTool, isLocked, run, select, setDrawStyle, state } from './state.js';
+import { drawStyle, isDrawTool, isLocked, notify, run, select, setDrawStyle, state } from './state.js';
 import { elementOf, shapesOf } from '../core/shapes.js';
 import { isPart, schema } from './schema.js';
 import { icon } from './icons.js';
@@ -325,6 +326,76 @@ function propertyRow(key, spec, targets, { bean = true, extra = [] } = {}) {
   return row(labelOf(key), spec.help, input);
 }
 
+/**
+ * What a bone hangs from and what it reaches for: Parent (as Reparent Bone, without it moving), and Target with Flip
+ * beside it. They are the rig: changed in Design only.
+ * @param {Doc} doc @param {DocObject} bone @returns {HTMLElement[]}
+ */
+function boneRows(doc, bone) {
+  const layer = boneLayerOf(doc, bone);
+  const spec = /** @type {import('../core/schema.js').ResolvedType} */ (schema.get('bone'));
+  if (!layer) return [];
+  const fixed = state.mode !== 'design' || isLocked(bone.id);
+  const others = bonesOf(doc, layer).filter((b) => b.id !== bone.id);
+  /** @param {string} none @param {string} value @param {(id: string) => void} onChange */
+  const list = (none, value, onChange) => {
+    const pick = document.createElement('select');
+    pick.append(new Option(none, ''), ...others.map((b) => new Option(b.id, b.id)));
+    pick.value = value;
+    pick.disabled = fixed;
+    pick.addEventListener('change', () => onChange(pick.value));
+    return pick;
+  };
+  /** Runs what a change needs, or says why it cannot be and shows what there was. @param {() => { ops: import('../core/operations.js').Operation[], note: string, freed?: string | null }} make */
+  const change = (make) => {
+    try {
+      const { ops, note, freed = null } = make();
+      if (!ops.length) return;
+      run(ops, { select: bone.id, note }).then(() => {
+        if (state.notice) {
+          // Refused: the list goes back to what there is.
+          builtFrom = '';
+          renderInspector();
+          return;
+        }
+        const notes = state.document ? targetNotes(state.document, bone.id, freed) : [];
+        if (notes.length) notify(notes.join(' '));
+      });
+    } catch (e) {
+      builtFrom = '';
+      notify(e.message);
+    }
+  };
+  const target = typeof bone.target === 'string' ? bone.target : '';
+  const why = state.mode === 'design' ? '' : ' (changed in Design)';
+  const rows = [
+    row('Parent', `The bone it hangs from. Changing it does not move the bone.${why}`, list('None (root bone)', others.some((b) => b.id === bone.parent) ? String(bone.parent) : '', (id) => change(() => ({ ops: reparentManyOps(doc, [bone.id], id || null), note: id ? `Parent ${bone.id} to ${id}` : `Clear the parent of ${bone.id}` })))),
+  ];
+  /** @type {HTMLElement[]} */
+  const controls = [list('None', target, (id) => change(() => ({ ...targetOps(doc, bone.id, id || null), note: id ? `Target of ${bone.id}: ${id}` : `No Target for ${bone.id}` })))];
+  if (target) {
+    const flip = document.createElement('label');
+    flip.className = 'bar-check';
+    flip.title = spec.properties.flip.help;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = bone.flip === true;
+    box.disabled = fixed;
+    box.addEventListener('change', () => change(() => ({ ops: [{ op: 'set', target: bone.id, props: { flip: box.checked } }], note: `Flip ${bone.id}` })));
+    flip.append(box, 'Flip');
+    controls.push(flip);
+  }
+  rows.push(row('Target', `${spec.properties.target.help}${why}`, ...controls));
+  const held = state.mode === 'design' ? undefined : targetTurning(doc, bone.id);
+  if (held) {
+    const p = document.createElement('p');
+    p.className = 'type-help';
+    p.textContent = `It turns by itself to reach ${held.target}, ${held.bone === bone.id ? 'its Target' : `the Target of ${held.bone}`}: its rotation is not used.`;
+    rows.push(p);
+  }
+  return rows;
+}
+
 /** Apply transform: the layer's transform goes into its parts' vertices. @param {import('../core/document.js').DocObject} layer */
 function applyTransformRow(layer) {
   const button = document.createElement('button');
@@ -567,7 +638,9 @@ export function renderInspector() {
   const single = objects.length === 1 && objects[0].type === 'path' && !state.editing ? objects[0] : null;
   const element = single ? elementOf(doc, single) : null;
   const related = element ? [element, ...shapesOf(doc, element).flatMap((sh) => [sh.fill, sh.stroke])] : [];
-  const key = JSON.stringify([state.active, state.mode, targets, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
+  // A bone's lists name the bones of its layer, and what turns it.
+  const bones = objects.length === 1 && objects[0].type === 'bone' ? doc.objects.filter((o) => o.type === 'bone').map((o) => [o.id, o.target]) : [];
+  const key = JSON.stringify([state.active, state.mode, targets, bones, drawing && drawStyle, state.editing, state.points, related, element && chosenShape.get(element.id)]);
   if (key === builtFrom) return;
   builtFrom = key;
   title.textContent = heading;
@@ -594,8 +667,10 @@ export function renderInspector() {
         const unlocked = objects.every((o) => !isLocked(o.id));
         parts.push(flipRow(unlocked), orderRow(unlocked));
       }
+      if (objects.length === 1 && objects[0].type === 'bone') parts.push(...boneRows(doc, objects[0]));
       // A param is set on its row in Parameters (its kind, an enum's options), not here.
       for (const [name, property] of typeOf(targets) === 'param' ? [] : Object.entries(spec.properties)) {
+        if (typeOf(targets) === 'bone' && (name === 'target' || name === 'flip')) continue; // boneRows
         // The document's voice is set in Puppet's Voice panel.
         if (VOICE_PROPS.has(name) || SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
         parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));

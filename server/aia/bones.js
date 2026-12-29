@@ -7,7 +7,8 @@ import { findObject, subtree } from '../../src/core/document.js';
 import { apply, holesOf, verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { pointsNamed } from '../../src/core/points.js';
-import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps, unbindOps } from '../../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFrames, boneFromTo, boneLayerOf, boneOnArtboard, bonesOf, lengthOf, ownPointsOf, reparentOps, shortOf, targetOps, targetsOf, targetTurning, unbindOps } from '../../src/core/skeleton.js';
+import { apartNotes, targetNotes } from '../../src/core/targetNotes.js';
 import { holdsLayers, isLayer, worldOf } from '../../src/core/transform.js';
 import { AiaError, ok } from './common.js';
 
@@ -29,6 +30,27 @@ export function boneText(doc, bone) {
   const at = boneOnArtboard(doc, bone);
   if (!at) return `${bone.id}: not in a bone layer`;
   return `${bone.id}: joint ${round(at.joint.x)},${round(at.joint.y)} → tip ${round(at.tip.x)},${round(at.tip.y)}`;
+}
+
+/** Whether a frame mirrors what is in it. @param {Matrix} m */
+const turnedOver = (m) => m[0] * m[3] - m[1] * m[2] < 0;
+
+/**
+ * How far from its Target each bone that has one stays in a posed document, on the artboard, for an answer: "knee_l stays 12
+ * px short of ankle_l"; the ones that reach it are left out.
+ * @param {Doc} setup @param {Doc} posed @returns {Map<string, string>} by the bone with the Target
+ */
+export function shortTexts(setup, posed) {
+  const short = shortOf(setup, posed);
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const { bone, helper, target } of targetsOf(setup)) {
+    const layer = boneLayerOf(posed, /** @type {DocObject} */ (findObject(posed, bone)));
+    const m = worldOf(posed, /** @type {DocObject} */ (layer).id);
+    const px = Number(short.get(bone) ?? 0) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+    if (px > 0.5) out.set(bone, `${bone} stays ${round(px)} px short of its Target, ${target}: ${helper} and ${bone} reach no further`);
+  }
+  return out;
 }
 
 /** A bone's parent bone, or null for a root bone. @param {Doc} doc @param {DocObject} bone */
@@ -54,6 +76,29 @@ export function bonesCommands(ctx) {
    */
   const changeBone = async (args, id, doc, layer, bone) => {
     if (args.flags.in !== undefined) throw new AiaError(`${bone.id} already is a bone: --in only says where a new bone layer goes`);
+    if (args.flags.target !== undefined || args.flags.flip || args.flags['no-flip']) {
+      const others = ['from', 'to', 'parent', 'root', 'delete'].filter((f) => args.flags[f] !== undefined);
+      if (others.length) throw new AiaError(`--target and --flip go by themselves: do --${others[0]} in another command`);
+      if (args.flags.flip && args.flags['no-flip']) throw new AiaError('Say --flip or --no-flip, not both');
+      const target = args.flags.target === undefined ? bone.target : args.flags.target;
+      if (typeof target !== 'string') throw new AiaError(args.flags.target === undefined ? `${bone.id} has no Target, and --flip says which side a bone with one bends to: aia bone ${id} ${layer.id} ${bone.id} --target <bone>` : '--target names a bone of the same bone layer, or none');
+      const flip = args.flags.flip ? true : args.flags['no-flip'] ? false : undefined;
+      if (target === 'none' && flip !== undefined) throw new AiaError('--flip goes with a Target, not with --target none');
+      let change;
+      try {
+        change = targetOps(doc, bone.id, target === 'none' ? null : target, flip);
+      } catch (e) {
+        throw new AiaError(e.message);
+      }
+      if (!change.ops.length) return ok(target === 'none' ? `${bone.id} has no Target.` : `${bone.id} already reaches for ${target}.`);
+      const { document: after } = await store.apply(id, change.ops, { origin: ORIGIN, note: target === 'none' ? `No Target for ${bone.id}` : `Target of ${bone.id}: ${target}` });
+      if (target === 'none') return ok(`${bone.id} has no Target now: it turns by its own keys again. ${bone.target} stays where it is; to hang it again: aia bone ${id} ${layer.id} ${bone.target} --parent <bone>.`);
+      const chain = targetsOf(after).find((t) => t.bone === bone.id);
+      const notes = targetNotes(after, bone.id, change.freed);
+      const mirrored = turnedOver(worldOf(after, layer.id));
+      const bends = `Its knee, the joint of ${bone.id}, bends ${(chain?.side === 1) !== mirrored ? 'clockwise' : 'counterclockwise'}${findObject(after, bone.id)?.flip ? ' (flipped)' : ''}.`;
+      return ok(`The tip of ${bone.id} reaches for ${target} now, ${chain?.helper} helping: whatever moves the body, it stays on ${target}. ${bends} Move it by keying ${target} (aia reach puts it at an artboard place).${notes.map((n) => `\n${n}`).join('')}`, notes);
+    }
     if (args.flags.delete) {
       const others = ['from', 'to', 'parent', 'root'].filter((f) => args.flags[f] !== undefined);
       if (others.length) throw new AiaError(`--delete takes nothing else (not --${others[0]})`);
@@ -104,17 +149,21 @@ export function bonesCommands(ctx) {
     }
     if (!ops.length) {
       if (hangTo !== undefined) return ok(`${bone.id} already hangs from ${hangTo}. ${boneText(doc, bone)}.`);
-      throw new AiaError(`${bone.id} is already a bone: to change it, say --from x,y (its joint), --to x,y (its tip), --parent <bone> or --root`);
+      throw new AiaError(`${bone.id} is already a bone: to change it, say --from x,y (its joint), --to x,y (its tip), --parent <bone>, --root or --target <bone>`);
     }
     const what = [hangTo !== undefined ? (parent ? `hangs from ${parent}` : 'is a root bone') : '', from || to ? 'moved' : ''].filter(Boolean).join(' and ');
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `${bone.id} ${what}` });
+    for (const { bone: held, target, text } of apartNotes(doc, after)) {
+      const at = /** @type {{ joint: import('../../src/core/geometry.js').Point }} */ (boneOnArtboard(after, /** @type {DocObject} */ (findObject(after, target)))).joint;
+      notes.push(`${text} aia bone ${id} ${layer.id} ${held} --to ${round(at.x)},${round(at.y)}.`);
+    }
     return ok(`${bone.id} ${what}: ${boneText(after, /** @type {DocObject} */ (findObject(after, bone.id))).slice(bone.id.length + 2)} on the artboard. It changes the setup: what is bound to it does not move.${notes.map((n) => `\n${n}`).join('')}`, notes);
   };
 
   return {
     bone: {
-      usage: 'aia bone <doc> <bone layer> [<bone> [--to x,y] [--from x,y] [--parent <bone> | --root] [--in group|switch|mask|bone layer] | <bone> --delete]',
-      summary: 'Makes a bone layer, or a bone in it (from its joint to its tip); moves or reparents a bone that is there',
+      usage: 'aia bone <doc> <bone layer> [<bone> [--to x,y] [--from x,y] [--parent <bone> | --root] [--in group|switch|mask|bone layer] | <bone> --target <bone>|none [--flip | --no-flip] | <bone> --delete]',
+      summary: 'Makes a bone layer, or a bone in it (from its joint to its tip); moves or reparents a bone that is there, or gives it a Target',
       details:
         'A bone layer (Moho’s) holds the bones and the drawing they move; aia bind binds the drawing to them.\n' +
         'With the bone layer alone, it makes it (on top of the root; --in: of a group, a switch, a mask or another bone layer),\n' +
@@ -125,6 +174,10 @@ export function bonesCommands(ctx) {
         'without it moving. Its child bones go with it. That changes the setup: what is bound does not move. A child\n' +
         'bone does not drag its parent: moving its joint off its parent’s tip leaves a gap (the answer says how to\n' +
         'close it). --delete deletes a bone (and the bones in it); what followed it follows its parent bone.\n' +
+        '--target <bone>: its tip reaches for that other bone, its parent helping (a calf whose target is the foot, helped by the\n' +
+        'thigh), so the foot stays wherever clips, poses and params take the body; those two bones turn by themselves. A\n' +
+        'target that hangs from them comes loose (a root bone), without moving. The knee bends to the side of the rest pose;\n' +
+        '--flip bends it to the other, --no-flip back. --target none takes it off. aia guide bones says when to use it.\n' +
         'Name a bone after its joint (shoulder_l, elbow_l): layers, parts and bones share one set of ids.\n' +
         'Bones are not drawn in renders unless asked (render --bones); aia bounds lists them; render --turn tries.\n' +
         'Example: aia bone puppet body; aia bone puppet body shoulder_l --from 300,200 --to 300,280;\n' +
@@ -155,6 +208,7 @@ export function bonesCommands(ctx) {
           return changeBone(args, id, doc, layer, existing);
         }
         if (existing) throw new AiaError(`"${boneId}" is already ${takenBy(existing)} (layers, parts and bones share one set of ids): pick another name`);
+        if (args.flags.target !== undefined || args.flags.flip || args.flags['no-flip']) throw new AiaError(`make ${boneId} first, and then give it its Target in another command (aia run takes both in one call)`);
         if (args.flags.root !== undefined) throw new AiaError('--root is for a bone that is there; a new bone without --parent is a root bone');
         const parentId = typeof args.flags.parent === 'string' ? args.flags.parent : null;
         if (args.flags.parent !== undefined && parentId === null) throw new AiaError('--parent names a bone');
@@ -309,6 +363,8 @@ export function turnsFlag(doc, value) {
     const n = Number(degrees);
     if (rest.length || !bone || degrees === undefined || degrees.trim() === '' || !Number.isFinite(n)) throw new AiaError(`"${item}": ${example}`);
     if (findObject(doc, bone.trim())?.type !== 'bone') throw new AiaError(`there is no bone "${bone.trim()}" (--turn)`);
+    const held = targetTurning(doc, bone.trim());
+    if (held) throw new AiaError(`${bone.trim()} turns by itself to reach ${held.target}, ${held.bone === bone.trim() ? 'its Target' : `the Target of ${held.bone}`}: --turn has no effect on it. Move ${held.target} instead (aia reach)`);
     turns[bone.trim()] = n;
   }
   return turns;

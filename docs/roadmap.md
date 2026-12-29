@@ -380,6 +380,35 @@ hand the handles of each curve. It had got around both with scripts of its own; 
 - Not done, noted: `render --silhouette`, a stroke of varying width, a guide of character design, making a mask or a group
   without `ops`.
 
+## Bones that reach: Target and Reach (decision 25, 2026-12-29)
+
+Arming Rita, the feet sank 10.6 px between two poses: angles do not advance at the hips' pace, and in Puppet clips and params
+blend live, so no stored angle can keep a foot still.
+
+- **Target, a bone's property (as in Moho).** The bone's tip reaches for another bone of its bone layer and its parent bone helps:
+  two bones. It is solved last, over clips, poses and params, in one place (`src/core/ik.js`, from `skinned`), so the editor,
+  renders, video, sprites, the runtime and the component have it. The target moves and turns as any bone.
+- **At rest nothing moves**: a tip that does not touch the target's joint keeps the place it has at rest on it.
+- **The side it bends to is the rest pose's**, always, so an almost straight leg does not jump; **Flip** gives the other. Too
+  far, it goes straight and stays short: bones keep their length.
+- **A target that hangs from the bones that look for it** (a foot) comes loose by itself, in its place, and it is said. Other
+  circles, a bone in two Targets and a bone with no parent are refused.
+- **Reach** only computes: it takes a joint to a place and saves plain rotations of the two bones above. In the editor, a
+  checkbox of Manipulate Bones; by command, `aia reach puppet eat --at 0.5 wrist_r=420,310`, on the artboard.
+- **In Design** the setup is what it is: moving a foot there leaves a gap from its leg, which is said; with Reach on, the leg is
+  turned and saved with it.
+- **By command**: `aia bone … --target foot_l | none`, `--flip`, `--no-flip`. Answers say whether it got there or how much it
+  stayed short. The guide has the leg, Target or Reach, and how to cut a joint.
+- **On Rita** (`prueba_rita_ik`): crouching with one key of the hips, the feet move 0.01 px (before: 10.6 with one key, 1.5
+  with three and 35 values computed outside aia); the same with a breathing that sways the hips over it. Her legs are almost
+  straight at rest, so hips that rise 6 px leave the feet 6 px short.
+- Out, on purpose: chains of more than two bones, a bone that looks at another, weights between bones, bones that stretch, an
+  animated Target.
+- **Noted while arming Rita, not built**: a copy of a document with its own id (`aia copy`, or `import --id`); `aia edge` taking
+  the points alone when the part is given; smooth points very close to each other make waves; moving a bone leaves the keys
+  of poses out of date and nothing says so; the note about `--near` shows when `--near` was not used; an animated drawing order
+  (an arm that goes from behind to the front); `--out` inside `aia run`.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -502,6 +531,8 @@ Each links to its full text in rebuild.md.
 22. [Puppet's gestures](#puppets-gestures-decision-22-2026-12-29): clips that hold, one gesture at a time.
 23. [The Mask layer](#drawing-the-mask-layer-decision-23-2026-12-29): the layer at the back cuts the ones over it.
 24. [Several commands in one call, and drawing by points](#several-commands-in-one-call-and-drawing-by-points-decision-24-2026-12-29).
+25. [Target and Reach](#bones-that-reach-target-and-reach-decision-25-2026-12-29): two bones that follow another one, solved
+    live; and taking a joint to a place with plain keys.
 
 ## How we work
 

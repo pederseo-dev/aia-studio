@@ -14,12 +14,15 @@ import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { worldOf } from '../../src/core/transform.js';
 import { resolveDoc } from '../../src/core/points.js';
 import { kindOf } from '../../src/core/shapes.js';
-import { boneColor, bonesOnArtboard, posedDoc } from '../../src/core/skeleton.js';
+import { boneColor, bonesOnArtboard, posedDoc, targetsOf } from '../../src/core/skeleton.js';
 import { isLive, momentFlags, momentText, momentValues, sayText } from './moment.js';
-import { boneText, turnsFlag } from './bones.js';
+import { boneText, shortTexts, turnsFlag } from './bones.js';
 import { svgToPng } from '../png.js';
 import { EXPORT_FORMATS, exportFile } from '../export.js';
 import { AiaError, boxLine, ok, short } from './common.js';
+
+/** What bounds says of a Target its bone reaches. @param {ReturnType<typeof targetsOf>[number] | undefined} t @param {boolean} posed */
+const targetText = (t, posed) => `Target ${t?.target}${posed ? ', reached' : ''}${t && t.apart > 0.5 ? ` (its tip keeps ${short(Math.round(t.apart * 10) / 10)} px from that joint, as at rest)` : ''}`;
 
 /**
  * @typedef {import('./common.js').Command} Command
@@ -318,7 +321,7 @@ export function outputCommands(ctx) {
         'measured where they would be, and marked. The commands that take a place take\n' +
         'these. Only the vertices that aia ops and aia show give are in the layer’s own coordinates: a layer where they\n' +
         'differ says so.\n' +
-        'A bone says where its joint and tip are. --turn measures with bones turned, as render --turn draws them;\n' +
+        'A bone says where its joint and tip are, and whether it reaches its Target at that moment. --turn measures with bones turned, as render --turn draws them;\n' +
         '--clip, --at, --live, --say and --param measure a moment of the animation, as render draws it.\n' +
         'Example: aia bounds face head eye_l eye_r',
       run: async (args) => {
@@ -337,10 +340,12 @@ export function outputCommands(ctx) {
           for (let p = o.parent; p; p = findObject(document, p)?.parent ?? null) d++;
           return d;
         };
+        const targets = new Map(targetsOf(stored).map((t) => [t.bone, t]));
+        const short = moment || turns ? shortTexts(stored, document) : new Map();
         const lines = measure(document, ids.length ? ids : undefined).map((m) => {
           const object = /** @type {DocObject} */ (findObject(resolvedDoc, m.id));
           const indent = ids.length ? '' : '  '.repeat(depth(object));
-          if (object.type === 'bone') return `${indent}${boneText(document, object)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})`;
+          if (object.type === 'bone') return `${indent}${boneText(document, object)} (bone${object.parent && findObject(stored, object.parent)?.type === 'bone' ? `, inside ${object.parent}` : ''})${targets.has(object.id) ? `; ${short.get(object.id) ?? targetText(targets.get(object.id), !!(moment || turns))}` : ''}`;
           const kind = object.type === 'path' ? kindOf(object) : object.type === 'skeleton' ? 'bone' : object.type;
           const what =
             kind === 'element' ? '' : kind === 'fill' || kind === 'stroke' ? ` (a shape’s ${kind})` : ` (${kind} layer${worldOf(stored, m.id).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9) ? ', transformed, or in one that is: the vertices in show and ops are in its own coordinates' : ''})`;
@@ -369,7 +374,11 @@ function boneMarks(doc, unit) {
   const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   for (const layer of doc.objects) {
     if (layer.type !== 'skeleton' || !isDrawn(doc, layer)) continue;
-    for (const { bone, joint, tip } of bonesOnArtboard(doc, layer)) {
+    const placed = bonesOnArtboard(doc, layer);
+    for (const { bone, joint, tip } of placed) {
+      // Its Target: a dotted line to it.
+      const to = placed.find((b) => b.bone.id === bone.target);
+      if (to) marks.push(`<path d="M${(joint.x + tip.x) / 2} ${(joint.y + tip.y) / 2}L${to.joint.x} ${to.joint.y}" fill="none" stroke="#f0a23a" stroke-width="${1.6 * unit}" stroke-dasharray="${3 * unit}"/><circle cx="${to.joint.x}" cy="${to.joint.y}" r="${7 * unit}" fill="none" stroke="#f0a23a" stroke-width="${1.6 * unit}" stroke-dasharray="${3 * unit}"/>`);
       const color = boneColor(doc, bone.id);
       const dx = tip.x - joint.x;
       const dy = tip.y - joint.y;

@@ -132,6 +132,7 @@ export function copyLayerOps(doc, layer, name) {
     const { id: _id, type, parent: _parent, ...props } = structuredClone(o);
     // Bound to a bone that is copied too: to its copy.
     if (typeof props.bone === 'string') props.bone = ids.get(props.bone) ?? props.bone;
+    if (typeof props.target === 'string') props.target = ids.get(props.target) ?? props.target;
     if (type === 'switch' && typeof props.active === 'string') props.active = ids.get(props.active) ?? null;
     if (props.pointGroups && typeof props.pointGroups === 'object') {
       props.pointGroups = Object.fromEntries(

@@ -4,7 +4,7 @@
 // --times and --param (output.js), through the same evaluator as the editor and the runtime.
 
 import { findObject, newDocument } from '../../src/core/document.js';
-import { verticesOf } from '../../src/core/geometry.js';
+import { apply, verticesOf } from '../../src/core/geometry.js';
 import { takenBy } from '../../src/core/operations.js';
 import { nextPointName, pointsNamed } from '../../src/core/points.js';
 import { channelError, easedKeys, holdJumps, keyTimes, keyValueError, movedKeys, poseEntries, roundTime, scaledHold, scaledTracks, setupEntries, stopError, withKeys, withStop, withoutKeys } from '../../src/core/clips.js';
@@ -15,6 +15,9 @@ import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
 import { lipsyncOf } from '../../src/core/lipsync.js';
 import { voiceOf } from '../../src/core/voice.js';
 import { FADE, fadeOf } from '../../src/core/live.js';
+import { boneOnArtboard, posedDoc, reachOf, targetTurning, boneLayerOf } from '../../src/core/skeleton.js';
+import { nearAngle } from '../../src/core/ik.js';
+import { shortTexts } from './bones.js';
 import { AiaError, compactJson, ok, said, short, timeFlag } from './common.js';
 
 /**
@@ -40,6 +43,9 @@ function easeFlag(value) {
   if (problem) throw new AiaError(`--ease ${problem}`);
   return /** @type {Ease} */ (ease);
 }
+
+/** @param {number} angle */
+const roundAngle = (angle) => Math.round(angle * 100) / 100 || 0;
 
 /** What a clip is, in a line: "wave (puppet clip): 1.2 s, loop; keys at 0, 0.6, 1.2; animates arm.rotation". @param {DocObject} clip */
 function clipLine(clip) {
@@ -223,7 +229,10 @@ function findPoint(changes, ref) {
 
 /** @param {ReturnType<typeof import('./common.js').createContext>} ctx */
 export function animationCommands(ctx) {
-  const { store, ORIGIN, need, resolved } = ctx;
+  const { store, ORIGIN, need, resolved, inside } = ctx;
+
+  /** A clip by itself at a moment (no param's pose on top), as posed. @param {Doc} doc @param {string | null} clip @param {number} t */
+  const alone = (doc, clip, t) => posedDoc(doc, evaluate(doc, { clip, t, poses: false })) ?? doc;
 
   /** A clip by id, or an error that lists them. @param {Doc} doc @param {string} id @param {string} clipId */
   const needClip = (doc, id, clipId) => {
@@ -233,7 +242,8 @@ export function animationCommands(ctx) {
     throw new AiaError(`${id} has no clip "${clipId}"${clip ? ` (it is ${takenBy(clip)})` : ''}; clips: ${clips.join(', ') || 'none yet (aia clip <doc> <id> makes one)'}`);
   };
 
-  return {
+  /** @type {Record<string, import('./common.js').Command>} */
+  const commands = {
     contract: {
       usage: 'aia contract <doc>',
       words: 1,
@@ -460,10 +470,94 @@ export function animationCommands(ctx) {
           existing ? '' : `Made the ${args.flags.puppet ? 'puppet clip' : 'scene'} ${clipId}${args.flags.puppet ? '' : ' (Animate, to export; --puppet makes a puppet clip)'}.`,
           props.duration !== undefined ? `${clipId} is ${short(t)} s long now (the key was past its end).` : '',
           named.length ? `Named ${named.join(', ')} (keys follow points by name).` : '',
+          ...entries.flatMap((e) => {
+            const held = e.property === 'rotation' ? targetTurning(after, e.target) : undefined;
+            return held ? [`${e.target}.rotation has no effect: ${e.target} turns by itself to reach ${held.target}, ${held.bone === e.target ? 'its Target' : `the Target of ${held.bone}`}. Key ${held.target} instead.`] : [];
+          }),
+          ...[...shortTexts(after, alone(after, clipId, t)).values()].map((text) => `At ${short(t)} s ${text}.`),
         ].filter(Boolean);
         const clip = /** @type {DocObject} */ (findObject(after, clipId));
         const times = [0, 0.25, 0.5, 0.75, 1].map((f) => short(f * Number(clip.duration ?? 1)));
         return ok(`Keyed at ${short(t)} s: ${keyed}.${notes.map((n) => `\n${n}`).join('')}\n${clipLine(clip)}\nSee it: aia render ${id} --clip ${clipId} --times ${[...new Set(times)].join(',')}`, notes.slice(existing ? 0 : 1));
+      },
+    },
+
+    reach: {
+      usage: 'aia reach <doc> <clip> --at t <bone=x,y>… [--flip] [--ease curve] [--puppet]',
+      summary: 'Keys a bone’s joint at a place of the artboard, turning the two bones above it (a hand to the mouth)',
+      details:
+        'Takes the joint of each bone to x,y on the artboard at time t of the clip, turning the two bones above it (a wrist: its\n' +
+        'elbow’s and shoulder’s bones), and keys their rotations, as aia key would. It ties nothing: between keys the hand goes\n' +
+        'by its angles. For a foot that stays put while the body moves, use a Target (aia bone … --target).\n' +
+        'A bone that is a Target, or a root bone, moves there itself (its x, y are keyed), and what reaches for it follows.\n' +
+        'The elbow bends to the side it bends to at that moment; --flip bends it to the other. The bones keep their length:\n' +
+        'the answer says whether it got there or how far it stayed. The clip is made if it is not there, as in aia key.\n' +
+        'The hand turns with the forearm: turn it after (aia key puppet wave --at 0.5 wrist_r.rotation=20).\n' +
+        'Example: aia reach puppet eat --at 0.5 wrist_r=420,310 --ease ease-out',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const clipId = need(args, 1, 'the clip');
+        const doc = await resolved(id);
+        const existing = findObject(doc, clipId);
+        if (existing && existing.type !== 'clip') throw new AiaError(`"${clipId}" is ${takenBy(existing)}, not a clip (ids are shared): pick another name for the clip`);
+        if (args.flags.at === undefined) throw new AiaError('--at says when, in seconds: aia reach <doc> <clip> --at 0.5 wrist_r=420,310');
+        const t = timeFlag(args.flags.at, '--at');
+        const words = args.positional.slice(2);
+        if (!words.length) throw new AiaError('Say which bone goes where, on the artboard: wrist_r=420,310');
+        /** The clip's values at t, as long as the key past its end makes it (a loop would give another moment). @param {Tracks} tracks */
+        const valuesWith = (tracks) =>
+          existing ? evaluate({ ...doc, objects: doc.objects.map((o) => (o === existing ? { ...o, tracks, duration: Math.max(t, Number(o.duration ?? 1)) } : o)) }, { clip: clipId, t, poses: false }) : evaluate(doc, { clip: null, t, poses: false });
+        const values = valuesWith(existing ? tracksOf(existing) : {});
+        const around = existing ? valuesWith(withoutKeys(tracksOf(existing), t, []).tracks) : {};
+        /** @type {{ bone: string, x: number, y: number }[]} */
+        const goals = [];
+        /** @type {Map<string, Record<string, number>>} */
+        const set = new Map();
+        for (const word of words) {
+          const [bone, place = '', ...rest] = word.split('=');
+          const [x, y, ...more] = place.split(',').map((s) => (s.trim() === '' ? NaN : Number(s)));
+          if (rest.length || more.length || !Number.isFinite(x) || !Number.isFinite(y)) throw new AiaError(`"${word}": say a bone and a place of the artboard, like wrist_r=420,310`);
+          const object = findObject(doc, bone);
+          if (object?.type !== 'bone') throw new AiaError(`${id} has no bone "${bone}"${object ? ` (it is ${takenBy(object)})` : ''}`);
+          goals.push({ bone, x, y });
+        }
+        /** How many bones a bone hangs from. @param {string} bone @returns {number} */
+        const depth = (bone) => {
+          const above = findObject(doc, String(findObject(doc, bone)?.parent));
+          return above?.type === 'bone' ? 1 + depth(above.id) : 0;
+        };
+        /** @type {string[]} */
+        const unflipped = [];
+        // The body before the hand that hangs from it, in any order they are said.
+        for (const { bone, x, y } of [...goals].sort((a, b) => depth(a.bone) - depth(b.bone))) {
+          const posed = posedDoc(doc, values) ?? doc;
+          const object = /** @type {DocObject} */ (findObject(doc, bone));
+          const layer = /** @type {DocObject} */ (boneLayerOf(posed, object));
+          let reached;
+          try {
+            reached = reachOf(doc, posed, bone, apply(inside(posed, layer.id), { x, y }), { flip: args.flags.flip === true });
+          } catch (e) {
+            throw new AiaError(e.message);
+          }
+          for (const [target, props] of Object.entries(reached.values)) {
+            // The turn nearest to what the clip has around t, not to a key of before that this one replaces: it goes the short way.
+            if ('rotation' in props) props.rotation = roundAngle(nearAngle(props.rotation, Number(around[target]?.rotation ?? findObject(doc, target)?.rotation ?? 0)));
+            values[target] = { ...values[target], ...props };
+            set.set(target, { ...set.get(target), ...props });
+          }
+          if (args.flags.flip && Object.keys(reached.values).length < 2) unflipped.push(`--flip does nothing for ${bone}: ${bone in reached.values ? 'it moves there itself' : 'only one bone turns to take it there'}.`);
+        }
+        const keyed = [...set].flatMap(([target, props]) => Object.entries(props).map(([property, value]) => `${target}.${property}=${value}`));
+        const { flip: _flip, ...flags } = args.flags;
+        const result = await commands.key.run({ ...args, positional: [id, clipId, ...keyed], flags });
+        const after = await resolved(id);
+        const posed = alone(after, clipId, t);
+        const lines = goals.map(({ bone, x, y }) => {
+          const joint = /** @type {{ joint: import('../../src/core/geometry.js').Point }} */ (boneOnArtboard(posed, /** @type {DocObject} */ (findObject(posed, bone)))).joint;
+          const far = Math.hypot(joint.x - x, joint.y - y);
+          return far > 0.5 ? `${bone} stays ${short(Math.round(far * 10) / 10)} px short of ${short(x)},${short(y)}, at ${short(Math.round(joint.x * 10) / 10)},${short(Math.round(joint.y * 10) / 10)}.` : `${bone} got to ${short(x)},${short(y)}.`;
+        });
+        return ok(`${[...lines, ...unflipped].join('\n')}\n${result.text}`, [...lines.filter((l) => l.includes(' short of ')), ...unflipped, ...(result.notes ?? [])]);
       },
     },
 
@@ -644,4 +738,5 @@ export function animationCommands(ctx) {
       },
     },
   };
+  return commands;
 }

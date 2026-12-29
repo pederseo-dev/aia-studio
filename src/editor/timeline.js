@@ -16,6 +16,7 @@ import { ANIMATABLE, EASES, HOLD, NOW_AND_THEN, easeError, holdOf, isPose, isSce
 import { scenesOf } from '../core/film.js';
 import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledHold, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
 import { FADE } from '../core/live.js';
+import { targetsOf } from '../core/skeleton.js';
 import { icon } from './icons.js';
 import { atTime, newPuppetClip, newScene, notify, openClip, refresh, run, select, setTime, shownParam, state } from './state.js';
 import { renameInline } from './rename.js';
@@ -128,17 +129,19 @@ function channelEntries(clip, channel) {
   return channel.props.map((property) => ({ target: channel.target, property, value: ownValue(doc, clip, channel.target, property, state.time) }));
 }
 
-/** ◆ Key: the selection at the playhead, what each already animates or, when nothing yet, a bone's rotation and a layer's position and rotation. @param {DocObject} clip */
+/** ◆ Key: the selection at the playhead, what each already animates or, when nothing yet, a bone's rotation (and position, of a Target) and a layer's position and rotation. @param {DocObject} clip */
 function keySelection(clip) {
   const doc = state.saved;
   if (!doc) return;
   const tracks = tracksOf(clip);
+  // What a foot others reach for has to say is where it is.
+  const targets = new Set(targetsOf(doc).map((t) => t.target));
   const objects = state.selection.map((id) => findObject(doc, id)).filter((o) => !!o && ANIMATABLE[o.type] && (o.type !== 'param' || isPuppet(clip)));
   if (!objects.length) return notify('Pick what to key (on the canvas or in Layers), then ◆ Key');
   const entries = /** @type {DocObject[]} */ (objects).flatMap((object) => {
     const channels = channelsOf(object, tracks);
     const keyed = channels.filter((c) => c.props.some((p) => tracks[c.target]?.[p]));
-    const basic = channels.filter((c) => (object.type === 'bone' ? c.label === 'Rotation' : object.type === 'param' ? true : object.type === 'path' ? false : c.label === 'Position' || c.label === 'Rotation'));
+    const basic = channels.filter((c) => (object.type === 'bone' ? c.label === 'Rotation' || (targets.has(object.id) && c.label === 'Position') : object.type === 'param' ? true : object.type === 'path' ? false : c.label === 'Position' || c.label === 'Rotation'));
     return (keyed.length ? keyed : basic).flatMap((c) => channelEntries(clip, c));
   });
   if (!entries.length) return notify(`${objects.map((o) => o?.id).join(', ')}: nothing to key yet; change a value (Inspector or a tool) to key it`);
