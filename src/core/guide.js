@@ -57,15 +57,19 @@ the artboard.
 Undo: aia undo takes back your own steps only. It is refused when it would take away or overwrite what the person
 did after that step (it says what); aia undo --skip then leaves that step as it is and goes on with older ones.
 
-Drawing by name, without writing vertices (the layer is made if it is not there):
-  aia rect face mouth_box --box 100,80,200,60 --radius 8 --fill #e05555
-  aia ellipse face head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
+Drawing without writing vertices (the layer is made if it is not there):
+  aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --fill #3a2a20
+    any shape with curves (hair, a hand, a nose), from SVG path data; without Z, an open line. --redraw draws a part
+    that is there again, to correct it, keeping what hangs from its points
+  aia rect face ink mouth --box 100,80,200,60 --radius 8 --fill #e05555
+  aia ellipse face ink head --box 200,100,400,400 --points 8 --names top,tr,right,br,bottom,bl,left,tl
   aia copy face ear_l --move 300,0 · aia copy face ear_l --id ear_r --mirror 400 (the other side, across x = 400)
   aia rename face ear_l_2 ear_r (layers and parts share one set of ids; what names it follows)
   aia transform face eye_l eye_r --scale 1.2 (together, around their center)
   aia order face mouth --top (inside a layer, a part higher in the order is drawn over the ones below; --up, --down,
   --top, --bottom)
   aia at face 120,80 (what is drawn there, from the top down: elements, shapes' fills and strokes)
+  Several parts at once: one aia ops batch draws them all in one step, with their vertices (aia guide ops, paths)
   aia style face mouth --fill #c04040 --stroke-cap butt (restyle parts already drawn; the same flags as aia rect)
 
 Topics: aia guide ops · aia guide paths · aia guide points · aia guide bones · aia guide animation · aia guide types ·
@@ -98,6 +102,16 @@ The properties of each type: aia guide types, then aia guide <type>.`,
     text: `A path is { vertices, closed, holes?, hiddenEdges? } plus the part's style (fill, stroke, strokeWidth,
 fillOpacity, strokeOpacity, strokeCap, strokeJoin, visible). holes are closed outlines cut out of its fill (a donut); shapes made by aia fill / aia shape
 get them by themselves.
+Without writing vertices, from SVG path data (M L H V C S Q T A Z, lowercase from the last point):
+  aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --names root_l,tip,root_r
+  aia path face lines smile --d "M150,200 Q200,240 250,200"        (no Z: an open line, with no fill)
+  aia path face props ring --d "M0,0 H90 V90 H0 Z M30,30 H60 V60 H30 Z"   (an outline inside: a hole)
+  aia path face hair tuft --d "…" --redraw                         (corrects it: names, welds, bones and keys go on)
+Organic shapes: few points, where the outline turns most (tips, valleys, the widest places), and long curves between
+them. A curve goes on smoothly through a point when the control before it, the point and the control after it are in
+line (S does it by itself); a tip or a valley is where they are not. Look at it, and --redraw what is off.
+Several parts in one step go in one aia ops batch, with the vertices below.
+
 A vertex is { "x": 10, "y": 20 } (a corner). A curve vertex adds tangent handles relative to it:
   "in"  { x, y }  toward the previous vertex
   "out" { x, y }  toward the next one

@@ -30,7 +30,7 @@ const OPTIONAL_NUMBER_FLAGS = new Set(['grid']);
 /** Flags whose value may be left out (aia clip … --pose, or aia key … --pose <clip>): they take the next word unless it is a flag. */
 const OPTIONAL_WORD_FLAGS = new Set(['pose']);
 
-const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup', 'pad', 'lipsync', 'enum']);
+const BOOLEAN_FLAGS = new Set(['yes', 'all', 'join', 'long', 'off', 'none', 'add', 'remove', 'delete', 'resolved', 'apply', 'skip', 'labels', 'up', 'down', 'top', 'bottom', 'hide', 'show', 'context', 'first', 'near', 'root', 'bones', 'stretch', 'scene', 'puppet', 'setup', 'pad', 'lipsync', 'enum', 'redraw']);
 
 /**
  * Splits one command line as a shell would (quotes group words), except that an unquoted [ or { starts a JSON value
@@ -351,12 +351,21 @@ export function createContext({ store, schema }) {
     return props;
   };
 
+  /** --names: the names of a new outline's points, in order ('' = none). @param {Args} args @param {number} count */
+  const namesFor = (args, count) => {
+    const names = typeof args.flags.names === 'string' ? args.flags.names.split(',').map((n) => n.trim()) : [];
+    if (names.length > count) throw new AiaError(`--names has ${names.length} names for ${count} points`);
+    return names;
+  };
+
   /**
    * Draws a shape's vertices as a new part of a vector layer (made if there is none: on top of the root, or with --in
    * of a group or a switch).
    * @param {Args} args @param {string} id @param {import('../../src/core/geometry.js').Vertex[]} vertices @param {string} kind
+   * @param {{ props?: Record<string, unknown>, flag?: string, taken?: string }} [options] props: the part's, besides its
+   *   vertices and style; flag: where its places were given; taken: what else to do when the id is a part of that layer
    */
-  const drawShape = async (args, id, vertices, kind) => {
+  const drawShape = async (args, id, vertices, kind, { props = {}, flag = '--box', taken: orElse = '' } = {}) => {
     const layer = need(args, 1, 'the vector layer');
     const partId = need(args, 2, 'the new part’s id');
     const doc = (await store.get(id, ORIGIN)).document;
@@ -374,20 +383,19 @@ export function createContext({ store, schema }) {
     // Layers and parts share one set of ids: say it here, not as a failed operation the AI never wrote.
     if (partId === layer) throw new AiaError(`the part cannot be called ${layer} like its layer (layers and parts share one set of ids): name it, for example, ${partId}_shape`);
     const taken = findObject(doc, partId);
-    if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name`);
-    const names = typeof args.flags.names === 'string' ? args.flags.names.split(',').map((n) => n.trim()) : [];
-    if (names.length > vertices.length) throw new AiaError(`--names has ${names.length} names for ${vertices.length} points`);
+    if (taken) throw new AiaError(`"${partId}" is already ${taken.type === 'path' ? `a part in ${taken.parent}` : takenBy(taken)} (layers, parts and bones share one set of ids): pick another name${taken.type === 'path' && taken.parent === layer ? orElse : ''}`);
+    const names = namesFor(args, vertices.length);
     const shaped = vertices.map((v, i) => roundVertex(names[i] ? { ...v, name: names[i] } : v));
     /** @type {import('../../src/core/operations.js').Operation[]} */
     const ops = [
       ...(holder ? [] : [{ op: 'create', type: 'vector', id: layer, ...(typeof into === 'string' ? { parent: into } : {}) }]),
-      { op: 'create', type: 'path', id: partId, parent: layer, props: { vertices: shaped, ...styleFlags(args) } },
+      { op: 'create', type: 'path', id: partId, parent: layer, props: { vertices: shaped, ...props, ...styleFlags(args) } },
     ];
     const { document: after } = await store.apply(id, ops, { origin: ORIGIN, note: `Draw ${kind} ${partId}` });
     const named = names.filter(Boolean).length ? `, named ${names.filter(Boolean).map((n) => `${partId}.${n}`).join(', ')}` : '';
-    // In a moved, turned or scaled layer, --box is in the layer's own coordinates, so the artboard box differs.
+    // In a moved, turned or scaled layer, what was given is in the layer's own coordinates, so the artboard box differs.
     const moved = worldOf(after, partId).some((v, i) => Math.abs(v - IDENTITY[i]) > 1e-9);
-    const note = moved ? `\n${layer} is transformed: --box is in its own coordinates, so on the artboard the ${kind} is elsewhere.` : '';
+    const note = moved ? `\n${layer} is transformed: ${flag} is in its own coordinates, so on the artboard the ${kind} is elsewhere.` : '';
     // A new layer in a switch is one more of its layers: say which one it shows.
     const sw = typeof into === 'string' && !holder ? findObject(after, into) : undefined;
     const shows = sw?.type === 'switch' ? variantOf(after, sw) : null;
@@ -424,5 +432,5 @@ export function createContext({ store, schema }) {
   };
 
 
-  return { store, schema, ORIGIN, need, number, resolved, points, onePoint, welding, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, shapeCommand, pair };
+  return { store, schema, ORIGIN, need, number, resolved, points, onePoint, welding, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, shapeCommand, pair };
 }

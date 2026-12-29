@@ -312,8 +312,21 @@ gesture in line says "waits"), `aia clip --hold from,to`, `--ease smooth`, the g
 after: gestures no longer blend into each other, and the holds come in and go out. A gesture turned off while it waits still
 plays, one round. Making a character's holds is by hand: they need their way in and out keyed.
 
-Next stages, in the order proposed, not debated in detail: drawing (`aia path`, SVG import, masks), rig (IK to make
+Next stages, in the order proposed, not debated in detail: drawing (`aia path`, done, below; masks, being defined; SVG import), rig (IK to make
 poses), a reference character of whole body, and pieces reused between documents.
+
+## Drawing: `aia path` (2026-12-29)
+
+The first step of the drawing stage: free shapes with curves, without writing vertices.
+
+- `aia path <doc> <layer> <id> --d "M… C… Z"` reads all of SVG's path data (absolute, relative, arcs) and saves editable
+  points with handles. With Z, closed; without, an open line with no fill.
+- **One part per path.** Closed outlines inside the biggest are its holes. Outlines apart, holes that overlap, and open lines
+  together are refused, with the reason. A leaf or a drop gets points until it has 3 (2 do not close), with the same shape.
+- **`--redraw`** corrects a part that is there. Its names, welds and bones go on: with as many points, in order; else to the
+  nearest new point (up to a quarter of its size). The answer says where each went and what was lost. A weld stays where its
+  point is. A shape that follows lines is not redrawn: its line is.
+- Several parts in one step is `aia ops`, which takes vertices, not `--d`.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -332,8 +345,8 @@ find, so the first fix there is how the help leads to them.
 
 | # | What it said | What there is today | To do |
 | --- | --- | --- | --- |
-| 1 | Curved shapes are hard. With `rect` and `ellipse` the character looks made of boxes. Hair, a hand or a nose profile has no direct way. It asked for a `path` command with Bézier curves, or importing an SVG stroke as editable parts. | Paths with curves exist, through `aia ops` and `aia guide paths`. There is no `aia path` command, so the help never offers it beside `rect` and `ellipse`. The 2026-11-25 test and the Pip trial (open topic 7) hit the same wall. | **First.** An `aia path` command, for example `--d "M… C…"` (SVG path data → editable vertices with handles), listed with `rect` and `ellipse`. Then importing an SVG as editable parts. |
-| 2 | One part per call: about 25 calls just to draw. It asked to make several rects or ellipses in one command. | `aia ops` takes a batch of any size as one step. `rect` and `ellipse` make one each, and `guide start` does not say to batch. | Say it where it is read: in `guide start`, in the help of `rect`/`ellipse` ("several: one `aia ops` batch") and maybe in their answer. Possibly `--many` on the sugar commands. |
+| 1 | Curved shapes are hard. With `rect` and `ellipse` the character looks made of boxes. Hair, a hand or a nose profile has no direct way. It asked for a `path` command with Bézier curves, or importing an SVG stroke as editable parts. | Paths with curves exist, through `aia ops` and `aia guide paths`. There is no `aia path` command, so the help never offers it beside `rect` and `ellipse`. The 2026-11-25 test and the Pip trial (open topic 7) hit the same wall. | **First.** **Done:** `aia path` (below). Next: importing an SVG as editable parts. |
+| 2 | One part per call: about 25 calls just to draw. It asked to make several rects or ellipses in one command. | `aia ops` takes a batch of any size as one step. `rect` and `ellipse` make one each, and `guide start` does not say to batch. | **Said** in `guide start` and in the help of `path`, `rect` and `ellipse` (2026-12-29). Possibly `--many` on the sugar commands. |
 | 3 | Rotation is confusing. An arm pointing down is stored as -179°, and the sign is not intuitive. `+=` and `-=` save it. It asked for a "pose test" showing the direction. | `transform`'s help says a positive turn is clockwise. Bones keep the angle of their own direction. | The bones guide says what an angle means for a bone (0 = pointing right, 90 = down, on a y-down artboard). `render` could draw each bone's direction (an arrow) with `--labels`. |
 | 4 | No rig template. For a humanoid, something like `bone --template humanoid` that proposes the bones from the layers. | Bones are made one by one, in the order the guide gives. | A template command that proposes a skeleton from the layers' names and boxes, and creates it only when asked. Decide its scope before building it. |
 | 5 | Missing in 3/4: no help for a head turn and no onion skin. A blink needs point groups or switches made by hand. | `aia guide motion` has recipes for a head turn, a blink and visemes, but the AI did not open it. There is no onion skin. | Name `guide motion` in `guide start` and in `animation`. An onion skin in `render` (earlier frames faded under the moment). The blink ties to open topic 7 (`auto` clips). |
@@ -372,8 +385,7 @@ The "left for later" notes spread through rebuild.md, in one place. Each says wh
   stretch, marking stretches with the Fill tool, and a freehand lasso for picking points.
 - A shape around two lines welded only at their two ends (a lens) is drawn with one side only. Unwelding an end of a
   hidden edge shows the stretch again.
-- A closed line of 2 points is not drawn closed. Open lines are only made through `aia ops` (there is no
-  `aia line`; see feedback 1).
+- A closed line of 2 points is not drawn closed. Open lines are made with `aia path`, without Z.
 - Layer opacity for layers other than images, pasting a picture from the clipboard, deleting assets no layer uses.
 
 **Animation and Puppet**

@@ -1,4 +1,4 @@
-// The `aia` commands of one topic. Shapes: rectangles and ellipses, copies, Create Shape (shape, fill, crossings),
+// The `aia` commands of one topic. Shapes: rectangles, ellipses and free paths, copies, Create Shape (shape, fill, crossings),
 // what is at a place, style, order and transform.
 
 import { childrenOf, findObject } from '../../src/core/document.js';
@@ -7,12 +7,14 @@ import { copyLayerOps, copyOps } from '../../src/core/copy.js';
 import { ORDER_MOVES, orderOps } from '../../src/core/order.js';
 import { fillOps, nodeKeys, shapeFromPointsOps } from '../../src/core/fill.js';
 import { elementOf, partsToMove } from '../../src/core/shapes.js';
+import { PathDataError, partFromPath } from '../../src/core/pathData.js';
+import { alsoLost, hangsFrom, redrawError, redrawn } from '../../src/core/redraw.js';
 import { partsAt } from '../../src/core/pick.js';
 import { crossingsOf, weldCrossingOps } from '../../src/core/crossings.js';
 import { applyTransformOps, isLayer as isLayerObject, transformOf, transformProps } from '../../src/core/transform.js';
 import { followedLines, resolveDoc, settleOps } from '../../src/core/points.js';
 import { applyOps, takenBy } from '../../src/core/operations.js';
-import { AiaError, ok, placedText } from './common.js';
+import { AiaError, ok, placedText, short } from './common.js';
 import { variantOf } from '../../src/core/switches.js';
 
 /**
@@ -35,7 +37,7 @@ const SHAPE_PARTS =
 
 /** @param {Context} ctx @returns {Record<string, Command>} */
 export function shapesCommands(ctx) {
-  const { store, schema, ORIGIN, need, number, resolved, points, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, pair } = ctx;
+  const { store, schema, ORIGIN, need, number, resolved, points, transformParts, round, boxFlag, shapeName, madeShape, styleFlags, drawShape, namesFor, pair } = ctx;
 
   /**
    * `aia copy` of a layer: a copy of it, whole, right above it.
@@ -59,14 +61,94 @@ export function shapesCommands(ctx) {
     const shows = holder?.type === 'switch' ? `\n${holder.id} still shows ${variantOf(after, holder)}: aia switch ${id} ${holder.id} ${copy} to show the copy.` : '';
     return ok(`Made ${copy}, a copy of ${layer.id}, right above it in ${layer.parent ?? 'the root'}${inside.length ? `; inside it: ${inside.join(', ')}` : ''}.\n${placedText(after, [copy])}${shows}`);
   };
+  /**
+   * `aia path --redraw`: a part drawn again, with what hangs from its points.
+   * @param {import('./common.js').Args} args @param {string} id @param {ReturnType<typeof partFromPath>} drawn
+   */
+  const redraw = async (args, id, drawn) => {
+    const [layer, partId] = [need(args, 1, 'the vector layer'), need(args, 2, 'the part’s id')];
+    const doc = await resolved(id);
+    const part = findObject(doc, partId);
+    if (part?.type !== 'path') throw new AiaError(`--redraw draws again a part that is there, and there is no part "${partId}"${part ? ` (it is ${takenBy(part)})` : ': leave it out to draw a new one'}`);
+    if (part.parent !== layer) throw new AiaError(`${partId} is in ${part.parent}, not in ${layer}`);
+    if (args.flags.in !== undefined) throw new AiaError('--in says where a new layer goes: it does not go with --redraw');
+    const problem = redrawError(part);
+    if (problem) throw new AiaError(problem);
+    const names = namesFor(args, drawn.vertices.length);
+    const { vertices, kept, welds, lost, unwelded, unbound } = redrawn(doc, part, drawn, names);
+    const props = { vertices, closed: drawn.closed, holes: drawn.holes, ...styleFlags(args) };
+    const { document: after } = await store.apply(id, [{ op: 'set', target: partId, props }], { origin: ORIGIN, note: `Redraw ${partId}` });
+    /** What goes along with a point, or is left without it. @param {string} point @param {boolean} gone */
+    const hangs = (point, gone) => {
+      const { sharing, groups, clips } = hangsFrom(doc, point);
+      return [
+        sharing.length ? `${sharing.join(', ')} ${gone ? 'shared it: unwelded, where it was' : `share${sharing.length > 1 ? '' : 's'} it and go${sharing.length > 1 ? '' : 'es'} along`}` : '',
+        gone && groups.length ? `it left ${groups.join(', ')}` : '',
+        clips.length ? (gone ? `its keys in ${clips.join(', ')} are gone` : `its keys in ${clips.join(', ')} keep their old places`) : '',
+      ].filter(Boolean);
+    };
+    /** @param {string[]} notes */
+    const noted = (notes) => (notes.length ? ` (${notes.join('; ')})` : '');
+    const lines = [`Redrew ${partId} in ${layer}: ${vertices.length} points (it had ${/** @type {unknown[]} */ (part.vertices ?? []).length}).`];
+    for (const k of kept) {
+      const moved = k.moved > 0.05;
+      const notes = moved ? hangs(`${partId}.${k.point}`, false) : [];
+      lines.push(`  ${partId}.${k.point} is point ${k.index}${moved ? `, ${short(round(k.moved))} from where it was` : ''}${noted(notes)}`);
+    }
+    for (const w of welds) lines.push(`  point ${w.index} still shares ${w.point}${w.moved > 0.05 ? `, so it stays there, ${short(round(w.moved))} from where you drew it (aia unweld ${id} ${partId}.${w.index} frees it)` : ''}`);
+    const gone = [
+      ...lost.map((n) => `${partId}.${n}${noted(hangs(`${partId}.${n}`, true))}`),
+      ...unwelded.map((p) => `its weld to ${p}`),
+      ...alsoLost(doc, after, partId),
+    ];
+    if (gone.length) lines.push(`Lost: ${gone.join('; ')}. --names gives a new point an old name, and then it keeps what hangs from it; aia undo ${id} takes this back.`);
+    if (unbound.length) lines.push(`Points that follow no bone of their own: ${unbound.join(', ')} (aia bind).`);
+    return ok(`${lines.join('\n')}\n${placedText(after, [partId])}`);
+  };
+
   return {
+    path: {
+      usage: 'aia path <doc> <layer> <id> --d "M x,y C … Z" [--redraw] [--in group|switch] [--names a,b,…] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
+      words: 3,
+      summary: 'Draws any outline or line, with curves, from SVG path data into a vector layer; or draws a part again',
+      details:
+        'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). --d is SVG\n' +
+        'path data in quotes, in the layer’s coordinates (x right, y down): M start, L H V lines, C S Q T curves, A arcs, Z\n' +
+        'closes; lowercase counts from the last point. It is saved as editable points with their curve handles.\n' +
+        'With Z it is a closed shape; without, an open line (no fill unless --fill is given). Closed outlines inside the\n' +
+        'biggest one are its holes; outlines apart are parts of their own. A leaf or a drop (1 or 2 curves and Z) gets the\n' +
+        'points it lacks to be 3, without changing its shape. --names names its points in order, from the start.\n' +
+        'Several parts at once: one aia ops batch, with their vertices (aia guide paths).\n' +
+        '--redraw draws again a part that is there, to correct it: its style, its place in the order, its bone and its keys\n' +
+        'stay. Its named points, welds and bound points go on: with as many points as before, in order; else to the nearest\n' +
+        'new point. The answer says where each went, and what was lost.\n' +
+        'Example, a tuft of hair: aia path face hair tuft --d "M200,120 C190,60 240,30 290,40 C260,55 255,90 260,120 Z" --fill #3a2a20',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const d = args.flags.d;
+        if (typeof d !== 'string') throw new AiaError('Missing --d: the outline as SVG path data, for example --d "M100,100 C120,60 180,60 200,100 Z"');
+        let drawn;
+        try {
+          drawn = partFromPath(d);
+        } catch (e) {
+          if (e instanceof PathDataError) throw new AiaError(`--d: ${e.message}`);
+          throw e;
+        }
+        if (args.flags.redraw) return redraw(args, id, drawn);
+        const { vertices, closed, holes } = drawn;
+        const props = { ...(closed ? {} : { closed: false, fill: null }), ...(holes.length ? { holes } : {}) };
+        return drawShape(args, id, vertices, 'path', { props, flag: '--d', taken: ', or draw that part again with --redraw' });
+      },
+    },
+
     rect: {
       usage: 'aia rect <doc> <layer> <id> --box x,y,w,h [--in group|switch] [--radius r] [--names a,b,c,d] [--fill c|none] [--stroke c|none] [--stroke-width n] [--fill-opacity 0-1] [--stroke-opacity 0-1] [--stroke-cap round|square|butt] [--stroke-join round|miter|bevel]',
       summary: 'Draws a rectangle (a path of 4 corners, or 8 points with rounded corners) into a vector layer',
       details:
         'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
         'in the layer’s coordinates. --names names its\n' +
-        'points in order, clockwise from the top-left one. Without --fill or --stroke it gets the schema’s defaults.',
+        'points in order, clockwise from the top-left one. Without --fill or --stroke it gets the schema’s defaults.\n' +
+        'A free shape, with curves: aia path. Several parts at once: one aia ops batch (aia guide ops).',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const box = boxFlag(args);
@@ -82,7 +164,8 @@ export function shapesCommands(ctx) {
       details:
         'The layer is made if there is none with that id (on top of the root; --in: of a group or a switch). The box is\n' +
         'in the layer’s coordinates. --points gives more\n' +
-        'points to weld or bind to (8, 12…); the first is at the top, then clockwise. --names names them in that order.',
+        'points to weld or bind to (8, 12…); the first is at the top, then clockwise. --names names them in that order.\n' +
+        'A free shape, with curves: aia path. Several parts at once: one aia ops batch (aia guide ops).',
       run: async (args) => {
         const id = need(args, 0, 'the document id');
         const box = boxFlag(args);
