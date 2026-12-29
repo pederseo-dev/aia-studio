@@ -95,7 +95,7 @@ live character, `.aia` + runtime, computes bones and vectors each frame). Built 
 
 ## The puppet as a component (decision 21, 2026-12-27)
 
-**The three steps are built and tried with Claude (2026-12-27).** Work goes on the branch `puppet-component`; it joins `main` when a real character works
+**The three steps are built and tried with Claude (2026-12-27).** In `main` since 2026-12-29; still to try: a real character
 from end to end. It settles most of open topic 7.
 
 A puppet is a function: everything is inside it, and from outside it only takes instructions. Today an app gets a
