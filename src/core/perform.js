@@ -15,6 +15,7 @@ import { findObject } from './document.js';
 import { advance, glide, play, playError, stop } from './live.js';
 import { actionOf, createReader, read } from './script.js';
 import { lipsyncOf, mouthShapes } from './lipsync.js';
+import { mouthAt, mouthTrack } from './mouthTrack.js';
 import { isGesture } from './pose.js';
 
 /**
@@ -23,10 +24,14 @@ import { isGesture } from './pose.js';
  * @typedef {{ mark: string, at: number, t: number, action?: import('./script.js').Action, problem?: string }} ScriptMark
  *   at: the letter of the clean text it is before; t: its time in the script; problem: why it does nothing
  * @typedef {{ text: string, starts: number[], length: number, marks: ScriptMark[], now: number, delay: number,
- *   duration: number | null, spent: number, pace: number, done: number, ended: boolean, led: boolean, held: boolean, mouth: string | null, reader: import('./script.js').Reader }} Acting
+ *   duration: number | null, spent: number, pace: number, done: number, ended: boolean, led: boolean, held: boolean, mouth: string | null,
+ *   heard: Heard | null, track: { of: unknown[], shown: import('./mouthTrack.js').Shown[] } | null, reader: import('./script.js').Reader }} Acting
  *   starts: the time each letter of the text starts; length: the seconds of it all; now: where it is, in seconds of
  *   the script; spent: the seconds acted, after the delay; pace: script seconds for each second; done: how many marks were reached; ended: no more text comes; led: the
- *   character's own voice moves it, until it lets go; held: that voice is about to speak and is not heard yet; mouth: the shape set last
+ *   character's own voice moves it, until it lets go; held: that voice is about to speak and is not heard yet; mouth: the shape set last;
+ *   heard: the piece that voice is saying; track: the mouths of it (or of the text, with no voice), and what they were made of
+ * @typedef {{ letters: [number, number][], quiet: [number, number][], seconds: number, at: number }} Heard a piece as it is
+ *   heard, in seconds from its start: letters: when each letter of the clean text sounds (Infinity: it ended); quiet: when nothing does; at: now
  */
 
 /** Letters a second, as a calm voice speaks. */
@@ -48,7 +53,7 @@ const GENERIC = ['a', 'e', 'o'];
 export const createActing = ({ delay = 0, duration = null, led = false } = {}) => ({
   text: '', starts: [], length: 0, marks: [], now: 0, delay: Number.isFinite(delay) ? Math.max(0, delay) : 0,
   // An <audio> not loaded yet says NaN, and one that streams, Infinity: neither is a length to fit.
-  duration: duration && Number.isFinite(duration) && duration > 0 ? duration : null, spent: 0, pace: 1, done: 0, ended: false, led, held: led, mouth: null, reader: createReader(),
+  duration: duration && Number.isFinite(duration) && duration > 0 ? duration : null, spent: 0, pace: 1, done: 0, ended: false, led, held: led, mouth: null, heard: null, track: null, reader: createReader(),
 });
 
 /** The punctuation of alphabets that write no space after it: the pause is its own. */
@@ -144,12 +149,14 @@ export function syncTo(acting, letter) {
   acting.now = letter >= acting.starts.length ? acting.length : (acting.starts[Math.max(0, Math.floor(letter))] ?? 0);
 }
 
-/** The mouth's shape at a letter, or undefined to leave it as it is. @param {Acting} acting @param {ReturnType<typeof mouthShapes>} shapes */
-function shapeNow(acting, shapes) {
-  const i = letterAt(acting);
-  if (i >= acting.text.length || (acting.led && acting.held)) return shapes.rest;
+/**
+ * The mouth's shape at a letter, or undefined to leave it as it is.
+ * @param {Acting} acting @param {ReturnType<typeof mouthShapes>} shapes @param {number} i
+ * @param {number} spent seconds of the script since the letter started
+ */
+function shapeOf(acting, shapes, i, spent) {
+  if (i >= acting.text.length) return shapes.rest;
   const char = String.fromCodePoint(acting.text.codePointAt(i) ?? 32);
-  const spent = acting.now - acting.starts[i];
   // A pause closes it: a stop between sentences or a wait, not the space between two words.
   if (/\s/.test(char)) return lengthOf(char, lastOf(acting.text.slice(Math.max(0, i - 8), i))) > LETTER ? shapes.rest : undefined;
   // A voice may stay at the sign itself, as before a wait.
@@ -162,14 +169,58 @@ function shapeNow(acting, shapes) {
   return shapes.letters[vowel] ?? shapes.letters[shapes.borrowed[vowel]];
 }
 
+/** The letter a shape is for, with no accent ('' for silence, a digit or another alphabet). @param {string} char */
+const plain = (char) => /^[a-z]/.exec(char.normalize('NFD').toLowerCase())?.[0] ?? '';
+
+/**
+ * The mouths of the piece that is heard, by its sound; or, with no voice, of the text, by its letters.
+ * @param {Acting} acting @param {import('./document.js').DocObject} param the lipsync @param {string} rest
+ */
+function trackOf(acting, param, rest) {
+  const { heard, text, starts, length, pace } = acting;
+  const of = [param, heard?.letters, text, length, pace];
+  if (acting.track?.of.every((x, i) => x === of[i])) return acting.track.shown;
+  const shapes = mouthShapes(param);
+  /** @type {import('./mouthTrack.js').Cue[]} */
+  let cues = [];
+  if (heard) {
+    cues = heard.letters.map(([t, letter]) => {
+      const i = Math.floor(letter);
+      // Part of a number: how far into it, without the {wait} that may follow.
+      const spent = letter > i ? (letter - i) * Math.min((starts[i + 1] ?? length) - starts[i], lengthOf(text[i], '')) : 0;
+      return { t, shape: shapeOf(acting, shapes, i, spent), letter: plain(text[i] ?? '') };
+    });
+  } else {
+    for (let i = 0; i < starts.length; i++) {
+      const takes = (starts[i + 1] ?? length) - starts[i];
+      const own = /\s/.test(text[i]) ? takes : Math.min(takes, lengthOf(String.fromCodePoint(text.codePointAt(i) ?? 32), ''));
+      // A digit, or a letter said longer, goes through several shapes.
+      for (let spent = 0; spent < own - 1e-9; spent += LETTER) {
+        cues.push({ t: (starts[i] + spent) / pace, shape: shapeOf(acting, shapes, i, spent), letter: plain(text[i]) });
+        if (/\s/.test(text[i])) break;
+      }
+      // What is left of its time is a {wait}.
+      if (takes > own + 1e-9) cues.push({ t: (starts[i] + own) / pace, shape: rest, letter: '' });
+    }
+  }
+  const shown = mouthTrack(cues, heard ? heard.seconds : length / pace, rest, heard?.quiet);
+  acting.track = { of, shown };
+  return shown;
+}
+
 /** @param {Acting} acting @param {Live} live @param {Doc} doc */
 function moveMouth(acting, live, doc) {
   const param = lipsyncOf(doc);
-  if (!param) return;
-  const shape = shapeNow(acting, mouthShapes(param));
-  if (shape === undefined || shape === null || shape === acting.mouth) return;
+  const rest = param && mouthShapes(param).rest;
+  if (!param || typeof rest !== 'string') return;
+  // Between two pieces of its voice nothing is heard.
+  const at = acting.heard ? acting.heard.at : acting.led ? null : acting.now / acting.pace;
+  const shown = at === null ? undefined : mouthAt(trackOf(acting, param, rest), at);
+  const shape = shown?.shape ?? rest;
+  if (shape === acting.mouth) return;
   acting.mouth = shape;
-  glide(live, doc, { [param.id]: shape }, MOUTH_GLIDE);
+  // From its own moment, not the frame's: so it lasts what it has to, whatever the frames.
+  glide(live, doc, { [param.id]: shape }, MOUTH_GLIDE, shown && at !== null ? at - shown.from : 0);
 }
 
 /** @param {Live} live @param {Doc} doc @param {import('./script.js').Action} action */

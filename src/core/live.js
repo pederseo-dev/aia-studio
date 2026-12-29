@@ -39,9 +39,16 @@ export const FADE = 0.2;
 
 /**
  * The longest step a frame moves the live layer on, in seconds: after a pause (a page in the background) it goes on
- * from where it was instead of jumping. The editor's ▶ Live and the runtime both cap their frames with it.
+ * from where it was instead of jumping. The editor's ▶ Live and the runtime both cap their frames with it (stepOf).
  */
 export const FRAME_MAX = 0.1;
+
+/**
+ * How far a frame moves the live layer on. While a voice is heard, all the time that passed: the sound does not wait for a
+ * slow page, and the gestures would be left behind it.
+ * @param {number} seconds since the last frame @param {boolean} heard
+ */
+export const stepOf = (seconds, heard) => (heard ? seconds : Math.min(FRAME_MAX, seconds));
 
 /** @param {() => number} [random] from 0 to 1, for the clips that play now and then @returns {Live} */
 export const createLive = (random = Math.random) => ({ now: 0, playing: [], queue: [], params: {}, glides: {}, random });
@@ -207,14 +214,15 @@ export function set(live, values) {
  * Sets params as `set` does, but each goes to its value over some seconds: a number and a point slide, an option
  * blends into the next.
  * @param {Live} live @param {Doc} doc @param {Params} values @param {number} seconds
+ * @param {number} [ago] when it began, in seconds before now: a moment between two frames
  */
-export function glide(live, doc, values, seconds) {
+export function glide(live, doc, values, seconds, ago = 0) {
   for (const [id, v] of Object.entries(values)) {
     const param = findObject(doc, id);
     if (!param) continue;
     const from = glided(live, param);
     set(live, { [id]: v });
-    if (from !== null && seconds > 0 && JSON.stringify(from) !== JSON.stringify(v)) live.glides[id] = { from, start: live.now, seconds };
+    if (from !== null && seconds > 0 && ago < seconds && JSON.stringify(from) !== JSON.stringify(v)) live.glides[id] = { from, start: live.now - ago, seconds };
   }
 }
 

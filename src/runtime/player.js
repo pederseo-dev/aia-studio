@@ -30,7 +30,7 @@
 
 import { drawDocument } from '../core/draw.js';
 import { evaluate, isScene } from '../core/pose.js';
-import { FRAME_MAX, advance, clear, createLive, endGestures, isBusy, momentOf, play, set, setError, shownOf, stop } from '../core/live.js';
+import { advance, clear, createLive, endGestures, isBusy, momentOf, play, set, setError, shownOf, stepOf, stop } from '../core/live.js';
 import { act, createActing, finish, hush, isOver, letterAt, say, syncTo } from '../core/perform.js';
 import { contractOf } from '../core/contract.js';
 import { readAiaFile } from '../core/aiaFile.js';
@@ -134,7 +134,7 @@ export function createPlayer(svg, doc, { assets = {}, speaker } = {}) {
         script?.settle(false);
         return;
       }
-      dt = last === null ? 0 : Math.min(FRAME_MAX, (now - last) / 1000);
+      dt = last === null ? 0 : stepOf((now - last) / 1000, !clip && !!script?.acting.heard);
       last = now;
       const going = step();
       if (dirty || !still?.()) draw();

@@ -10,7 +10,9 @@
 // sound (no file, a page that lets none), the script goes on by itself, silent, and says why once.
 
 import { babble, syllablesOf } from '../core/babble.js';
+import { FRAME_MAX } from '../core/live.js';
 import { STYLE, idsOf, soundOf, styleAt } from '../core/normalVoice.js';
+import { quietOf } from '../core/mouthTrack.js';
 import { SAMPLE_RATE, nextPiece, timeOf } from '../core/voice.js';
 import { unpackVoice } from '../core/voicePack.js';
 
@@ -171,6 +173,8 @@ export function createSpeaker(load) {
     let making = Promise.resolve();
     /** What is heard now. @type {{ piece: Piece, sound: Sound, node: AudioBufferSourceNode, start: number, mark: number, ended: boolean } | null} */
     let playing = null;
+    /** The same, for the mouth. @type {import('../core/perform.js').Heard | null} */
+    let hears = null;
     /** The seconds left of a {wait}. */
     let pause = 0;
     let silent = 0;
@@ -213,6 +217,14 @@ export function createSpeaker(load) {
       const mine = { piece, sound, node, start, mark: -1, ended: false };
       node.onended = () => (mine.ended = true);
       playing = mine;
+      // As it is heard: from where it is played, and as fast.
+      const heardAt = (/** @type {number} */ t) => Math.max(0, (t - sound.from) / sound.rate);
+      hears = {
+        letters: sound.marks.map(([t, letter]) => [heardAt(t), letter >= piece.text.length ? Infinity : piece.from + letter]),
+        quiet: quietOf(sound.wav, SAMPLE_RATE).map(([a, b]) => [heardAt(a), heardAt(b)]),
+        seconds: sound.seconds / sound.rate,
+        at: 0,
+      };
       silent = 0;
       state = 'speaking';
     };
@@ -220,9 +232,11 @@ export function createSpeaker(load) {
     /** Puts the script where the sound is. @param {NonNullable<typeof playing>} now */
     const follow = ({ piece, sound, start, mark }) => {
       const { context } = /** @type {NonNullable<typeof to>} */ (to);
-      const at = (context.currentTime - start - (context.outputLatency || 0) + AHEAD) * sound.rate + sound.from;
-      if (at < sound.from) return;
+      const since = context.currentTime - start - (context.outputLatency || 0) + AHEAD;
+      if (since < 0) return;
+      const at = since * sound.rate + sound.from;
       acting.held = false;
+      acting.heard = Object.assign(/** @type {import('../core/perform.js').Heard} */ (hears), { at: since });
       while (sound.marks[mark + 1]?.[0] <= at) mark++;
       if (playing) playing.mark = mark;
       if (mark >= 0) goTo(Math.min(piece.end, timeOf(acting, piece.from + sound.marks[mark][1])));
@@ -259,13 +273,14 @@ export function createSpeaker(load) {
             if (to.context.state === 'running') silent = 0;
             else {
               void to.context.resume();
-              silent += dt;
+              silent += Math.min(FRAME_MAX, dt);
               if (silent > CUT) return giveUp('the browser stopped the sound');
             }
             if (!playing.ended) return follow(playing);
             goTo(playing.piece.end);
             pause = playing.piece.wait;
             playing = null;
+            acting.heard = null;
           }
           if (pause > 0) {
             acting.held = false;
@@ -293,7 +308,7 @@ export function createSpeaker(load) {
           }
           if (to.context.state !== 'running') {
             void to.context.resume();
-            silent += dt;
+            silent += Math.min(FRAME_MAX, dt);
             if (silent > PATIENCE) giveUp('the browser lets a page sound only after a click or a key in it');
             return;
           }
@@ -304,6 +319,7 @@ export function createSpeaker(load) {
       stop() {
         state = 'over';
         acting.led = acting.held = false;
+        acting.heard = null;
         queue.length = 0;
         try {
           playing?.node.stop();
