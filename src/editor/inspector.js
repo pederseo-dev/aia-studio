@@ -22,7 +22,7 @@ import { colorSwatch } from './colorSwatch.js';
 import { flipPoints } from './pointEdit.js';
 import { orderObjects, orderSelected } from './layers.js';
 import { flipSelection } from './selectTool.js';
-import { drawStyle, isDrawTool, isLocked, notify, run, select, setDrawStyle, state } from './state.js';
+import { drawStyle, isDrawTool, isLocked, run, select, setDrawStyle, state } from './state.js';
 import { elementOf, shapesOf } from '../core/shapes.js';
 import { isPart, schema, valueText } from './schema.js';
 import { icon } from './icons.js';

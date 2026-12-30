@@ -423,10 +423,10 @@ export function paramsMode() {
   return clip && isPuppet(clip) ? 'key' : 'off';
 }
 
-/** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
 /** Playing, the seconds since the clip's start: the playhead's, and the rounds it went. */
 let played = 0;
 
+/** The moment the working document shows: Animate, the scene; Puppet, the clip (or none), with the params only when they blend. */
 const moment = () => {
   if (state.live && state.saved) return liveMoment(liveLayer, state.saved);
   const mode = paramsMode();

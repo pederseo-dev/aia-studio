@@ -4,24 +4,45 @@
 > The full history of the rebuild (each decision in detail, each step and review) is in [rebuild.md](rebuild.md),
 > closed on 2026-12-21; this file links to it instead of repeating it.
 
-## Where it stands (2026-12-21)
+## Where it stands (2026-12-29)
+
+**Paused here** by the user, after cleaning up. To go on, read [What to pick up](#what-to-pick-up-2026-12-29).
 
 - **Released: 0.8.0**, the first release of the rebuild. It is a Windows installer, unsigned, on GitHub Releases.
   `main` is the rebuild; v1 stays in the tag `v1-final`.
 - **Built:**
   - the desktop app and its local server;
-  - Design (vector and image layers, named and shared points, Create Shape, switches, bones and binding);
+  - Design (vector and image layers, named and shared points, Create Shape, switches, masks, bones and binding, Target and Reach);
   - Animate (scenes on a timeline, video);
-  - Puppet (clips, poses, params, the live layer);
+  - Puppet (clips, poses, params, gestures, the live layer, a script of text with marks, a voice of its own);
   - the `aia` language with its CLI and a thin MCP (`aia` + `render`);
-  - Export (images, the `.aia` file with its runtime, video; sprite sheets, added after 0.8.0: decision 20);
+  - Export (images, the `.aia` file with its runtime, video; since 0.8.0, sprite sheets and the puppet as a component);
   - Connect AI;
   - About, and the notice when a new version is out.
+- **Not released yet:** decisions 20 to 28, all in `main` after 0.8.0.
 - **Part 8 is not closed yet.** Left:
   1. Write down the installed-app trial (decision 18, step 4). The user tried most of the checklist on
      2026-12-21 and found nothing blocking. The AI's feedback from that trial is below.
   2. The closing reviews: `architecture`, `auditor` and `ai-tester`.
   3. The fixes they bring, released as 0.8.1. That also tries the update notice from an installed 0.8.0.
+
+## What to pick up (2026-12-29)
+
+**Compared with 2026-12-26** (`ab9d494`, before decision 21): the drawing of characters made before did not change (two of them,
+at rest and in a clip, the same pixels), 412 tests pass, and the web version opened Rita and acted her script with voice at
+about 60 fps. The cost: the core went from 8,400 to 12,300 lines and the web's main file from 111 to 150 KB gzipped.
+
+**The trial with Rita** (local documents, in no commit). What it taught:
+- Her setup was drawn already posing (a mate up, a fist on her hip), so each gesture begins by undoing it, and the second view of her
+  head was made to fit the first. `aia guide design` came after her and asks for a setup at rest.
+- Next is a character **from zero**, in stages the user approves: silhouette, drawing, every joint bent, and only then animation.
+  Its views are drawn together. To debate: 3/4 as the main view for who talks (the guide says the front first).
+- The guides do not say how to draw clean vectors: few points, smooth curves, one line width, drawing to spare under a joint.
+- What worked: a turn of the head as a switch hidden by a blink, one part at most going past, the mouths reused in both views.
+
+**To debate**: squash and stretch (a bone's scale, with a checkbox to pass it on, as in Moho).
+
+**To fix**: the bar's notice is red also when all went well ("Opened …").
 
 ## Now: the web version (decision 19, 2026-12-21)
 
@@ -89,7 +110,6 @@ live character, `.aia` + runtime, computes bones and vectors each frame). Built 
   frames falling just before a key, a miter at a repeated point cut off, a false jump in a whole turn, flags without a
   value ignored, odd `--out` names, and from before this, a PNG or SVG of some parts whose thick stroke in a scaled
   layer, or sharp corner, came out cut (one box for both, `drawnBox` in `measure.js`). **Left, from before this:**
-  - `aia render` ignores flags it does not know (`--switch` draws the usual variant and says nothing).
   - Keying a planted foot needs the angles worked out by hand: a key that makes a foot reach a point.
   - The editor's sheet is always of the whole drawing; only `aia export` takes ids.
 
@@ -515,7 +535,7 @@ find, so the first fix there is how the help leads to them.
 
 | # | What it said | What there is today | To do |
 | --- | --- | --- | --- |
-| 1 | Curved shapes are hard. With `rect` and `ellipse` the character looks made of boxes. Hair, a hand or a nose profile has no direct way. It asked for a `path` command with Bézier curves, or importing an SVG stroke as editable parts. | Paths with curves exist, through `aia ops` and `aia guide paths`. There is no `aia path` command, so the help never offers it beside `rect` and `ellipse`. The 2026-11-25 test and the Pip trial (open topic 7) hit the same wall. | **First.** **Done:** `aia path` (below). Next: importing an SVG as editable parts. |
+| 1 | Curved shapes are hard. With `rect` and `ellipse` the character looks made of boxes. Hair, a hand or a nose profile has no direct way. It asked for a `path` command with Bézier curves, or importing an SVG stroke as editable parts. | Paths with curves exist, through `aia ops` and `aia guide paths`. There was no `aia path` command then, so the help never offered it beside `rect` and `ellipse`. The 2026-11-25 test and the Pip trial (open topic 7) hit the same wall. | **First.** **Done:** `aia path`. Next: importing an SVG as editable parts. |
 | 2 | One part per call: about 25 calls just to draw. It asked to make several rects or ellipses in one command. | `aia ops` takes a batch of any size as one step. `rect` and `ellipse` make one each, and `guide start` does not say to batch. | **Said** in `guide start` and in the help of `path`, `rect` and `ellipse` (2026-12-29). Possibly `--many` on the sugar commands. |
 | 3 | Rotation is confusing. An arm pointing down is stored as -179°, and the sign is not intuitive. `+=` and `-=` save it. It asked for a "pose test" showing the direction. | `transform`'s help says a positive turn is clockwise. Bones keep the angle of their own direction. | The bones guide says what an angle means for a bone (0 = pointing right, 90 = down, on a y-down artboard). `render` could draw each bone's direction (an arrow) with `--labels`. |
 | 4 | No rig template. For a humanoid, something like `bone --template humanoid` that proposes the bones from the layers. | Bones are made one by one, in the order the guide gives. | A template command that proposes a skeleton from the layers' names and boxes, and creates it only when asked. Decide its scope before building it. |
@@ -533,10 +553,7 @@ Full text in [rebuild.md, Open topics](rebuild.md#open-topics).
 - **7. An AI-ready character** (mostly settled by [decision 21](#the-puppet-as-a-component-decision-21-2026-12-27)):
   what comes with the `.aia` and what each app has to write. It came from the Pip
   trial (2026-12-18). Candidates:
-  - `auto` clips;
   - `set()` with a duration;
-  - a role and a description per param in the manifest;
-  - `player.speak(text)`;
   - a "ready for AI" check;
   - better drawing by commands.
 
@@ -562,7 +579,7 @@ The "left for later" notes spread through rebuild.md, in one place. Each says wh
 - In Animate and Puppet, tool handles show points where the setup leaves them, not where bones move them.
 - v1's Poses list in Puppet (poses are puppet clips for now).
 - A strip over a param's values in `render`.
-- Lottie export, `auto` clips and gestures (decision 17); see open topic 7.
+- Lottie export (decision 17).
 
 **Editor**
 - The console panel: the commands the AI runs, with their results, where the person can type the same commands.
@@ -576,7 +593,9 @@ The "left for later" notes spread through rebuild.md, in one place. Each says wh
 - `aia open`, to open the editor from the AI's side.
 
 **Code (split when a part touches them again)**
-- `src/editor/state.js` (about 800 lines) and `renderTimeline` (about 300).
+- `src/editor/state.js` (968 lines; Live and its script can leave it) and `renderTimeline` (378); `boneTools.js` (882), a file per tool.
+- Said more than once: `short` (five copies: `contract.js`, `scriptEdit.js`, `puppetPanels.js`, `scriptView.js`, `timeline.js`), `parentBone`
+  (editor and server), the HTML `escape` (four), and the list of voices (the schema, `normalVoice.js` and `voicePanel.js`).
 - `clips.js` and `pose.js` into a `params.js`.
 - The schema marking editor-only properties instead of `EDITOR_ONLY` in `aiaFile.js`.
 - The remaining `meta.width ?? 800` places move to `artboardOf`.

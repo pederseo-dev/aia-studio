@@ -11,9 +11,6 @@
  * @typedef {import('./pose.js').Key} Key
  */
 
-/** The value of the document's `drawingsPerSecond` that draws on every frame. */
-export const EVERY_FRAME = 'every-frame';
-
 /** What float noise may move a time, in drawings: far less than a frame. */
 const NOISE = 1e-6;
 

@@ -192,6 +192,3 @@ export function colorSwatch(options) {
   swatch.addEventListener('click', () => (open?.anchor === swatch ? close(true) : openFor(swatch, options)));
   return swatch;
 }
-
-/** Whether the popover is open (keys go to it, not to the editor). */
-export const pickingColor = () => !!open;

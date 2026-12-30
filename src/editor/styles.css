@@ -287,7 +287,6 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 #canvas .edge-trail { fill: none; stroke: var(--accent); stroke-width: 1; opacity: 0.6; }
 #canvas .pen-point { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
 #canvas .pen-start { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
-#canvas .pen-handle { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 2; }
 
 /* Tool groups: the group's tool and an arrow for its menu. */
 .tools-group { display: flex; align-items: center; border-radius: 5px; }

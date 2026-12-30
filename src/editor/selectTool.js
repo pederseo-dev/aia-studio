@@ -20,7 +20,6 @@ import {
   invert,
   isLayer,
   isTransformed,
-  layerMatrix,
   mapBox,
   moveLayerOrigin,
   parentWorldOf,
