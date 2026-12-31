@@ -5,7 +5,7 @@
 // The folder has Tiny-TTS (https://huggingface.co/Scicom-intl/Tiny-TTS, Apache 2.0) as para-aia-studio/codigo/modelos has it:
 // tiny/am-1.bin and am-2.bin (its am.int8.onnx, which also gives the lengths, cut in two), tiny/voc.bin (its voc.int8.onnx),
 // tiny/voz.json (its symbols, speakers and styles); and ONNX Runtime Web 1.31.1 (MIT), ort.mjs and ort.wasm.
-// The files are not in the repo: their terms are to be checked before they are given to anyone.
+// What is known of where its voices come from: decision 29.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,8 +50,12 @@ const WAYS = {
   breathless: { directions: ['running, breathing hard'], emotions: ['fatigue/exhaustion', 'weariness'] },
 };
 
-/** The model's own names. */
-const NAMES = { man: 'malay_male', woman: 'malay_female' };
+/** The model's own names. Its 21 have the ones of Gemini's voices, which are Google's: here they have ours. @type {Record<string, string>} */
+const NAMES = {
+  man: 'malay_male', woman: 'malay_female',
+  alma: 'Achernar', bruna: 'Aoede', carla: 'Autonoe', dana: 'Callirrhoe', emma: 'Despina', flora: 'Erinome', gala: 'Kore', ines: 'Laomedeia', julia: 'Leda', lola: 'Zephyr',
+  adrian: 'Algenib', bruno: 'Algieba', ciro: 'Alnilam', dario: 'Charon', esteban: 'Enceladus', felix: 'Fenrir', gael: 'Iapetus', hugo: 'Orus', ivan: 'Puck', leo: 'Rasalgethi', marco: 'Umbriel',
+};
 /** The woman's voice goes too high at full strength, and its words are lost (measured: at 0.75 all of 36 sentences were understood). */
 const CALM = { woman: 0.75 };
 
@@ -65,7 +69,7 @@ const keep = (style, name) => styles.push(style.map((x, i) => (i === human ? x |
 /** @type {import('../src/core/expressiveVoice.js').Info} */
 const info = { symbols: data.simbolos, language: data.idiomas.indexOf('es'), voices: {} };
 for (const speaker of [...ACTORS, ...VOICES]) {
-  const name = NAMES[speaker] ?? speaker[0].toUpperCase() + speaker.slice(1);
+  const name = NAMES[speaker];
   const known = { ...data.emociones[name] };
   /** @type {Record<string, import('../src/core/expressiveVoice.js').Way>} */
   const ways = { [NORMAL]: { at: keep(Array(123).fill(0), name), guide: null, opens: [] } };
@@ -84,10 +88,7 @@ for (const speaker of [...ACTORS, ...VOICES]) {
 
 const speech = withPace(Buffer.concat([read('tiny/am-1.bin'), read('tiny/am-2.bin')]), '/Round_output_0');
 const code = `${fs.readFileSync(new URL('../src/core/tinyEngine.js', import.meta.url), 'utf8').replace(/^export /gm, '')}\nserve(self);\n`;
-const licences = Buffer.concat([
-  Buffer.from('The expressive voice is Tiny-TTS (xl, ONNX int8), by Scicom-intl (https://huggingface.co/Scicom-intl/Tiny-TTS), under the Apache License\n2.0, below. Changed: its first half also gives how long each sound lasts, and takes how fast it speaks. Its 21 voices with the name\nof a star learned from synthetic voices of Google’s Gemini.\n\n'),
-  fs.readFileSync(new URL('NOTICE.txt', OUT)),
-]);
+const licences = fs.readFileSync(new URL('NOTICE.txt', OUT));
 // About as big each, compressed.
 const cut = 14 * 2 ** 20;
 for (const [name, what, parts] of /** @type {[string, Record<string, unknown>, Record<string, Uint8Array>][]} */ ([

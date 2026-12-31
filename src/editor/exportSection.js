@@ -642,9 +642,10 @@ function puppetControls(box, format) {
   const tell = () => {
     const voice = state.saved && voiceOf(state.saved);
     voiceNote.textContent = !voice || format === 'runtime' ? ''
-      : voice.kind === 'expressive' && format !== 'aia' ? 'The expressive voice is not exported yet: pick another in the Voice panel.'
       : format === 'aia' ? 'Its voice goes only in the component: the runtime plays it silent.'
-      : format === 'component' && voice.kind === 'normal' ? 'Two files in a .zip: the component and its voice (14 MB), that go side by side.' : 'Its voice goes inside.';
+      : format === 'component' && voice.kind === 'normal' ? 'Two files in a .zip: the component and its voice (14 MB), that go side by side.'
+      : format === 'component' && voice.kind === 'expressive' ? 'Three files in a .zip: the component and its voice in two (60 MB), that go side by side.'
+      : voice.kind === 'expressive' ? 'Its voice goes inside: the page weighs about 80 MB.' : 'Its voice goes inside.';
     voiceNote.hidden = !voiceNote.textContent;
     const lacking = state.saved && format !== 'runtime' ? undescribedIn(state.saved) : [];
     note.textContent = lacking.length ? `⚠ No description: ${lacking.join(', ')}. The app’s AI chooses by it: write it in Puppet.` : '';

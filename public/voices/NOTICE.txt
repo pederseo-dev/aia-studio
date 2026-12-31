@@ -1,9 +1,16 @@
-The voices of aia-studio (normal.voice and babble.voice), and what they are made of.
+The voices of aia-studio (normal.voice, babble.voice, expressive.voice and expressive-2.voice), and what they are made of.
 
 - The normal voice is Kitten TTS 2 Nano, Spanish, by KittenML (https://huggingface.co/KittenML/kitten-tts-2-nano),
   under the Apache License 2.0, below. Its files are packed together, not changed.
 - The babble's syllables were recorded from that same voice.
-- The engine that runs it is ONNX Runtime Web 1.31.1, by Microsoft (https://onnxruntime.ai), under the MIT License, below.
+- The expressive voice is Tiny-TTS (xl, ONNX int8), by Scicom-intl (https://huggingface.co/Scicom-intl/Tiny-TTS), under the
+  Apache License 2.0, below. Changed: its first half also gives how long each sound lasts and takes how fast it speaks, and
+  is cut in two; its 21 voices named after stars have other names here. Those 21 learned from synthetic voices made with
+  Google's Gemini. aia-studio is not made, sponsored nor endorsed by Google or Scicom.
+- That synthetic speech seems to be "Gemini 2.5 Pro TTS Voice Profiles", by LAION
+  (https://huggingface.co/datasets/laion/gemini-2.5-pro-tts-voice-profiles), under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Tiny-TTS does not say it; it is credited here because what both publish matches.
+- The engine that runs them is ONNX Runtime Web 1.31.1, by Microsoft (https://onnxruntime.ai), under the MIT License, below.
 
 This text goes inside each .voice file too, so whoever gets one has it.
 

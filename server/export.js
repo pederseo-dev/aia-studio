@@ -16,9 +16,9 @@ export { EXPORT_FORMATS } from '../src/core/export.js';
  * @typedef {import('../src/core/export.js').ExportFile} ExportFile
  */
 
-/** A voice's file: in the repo, or in the installed app, which has only the built editor. @param {string} kind */
-async function voice(kind) {
-  const places = ['../public/voices/', '../dist/voices/'].map((folder) => new URL(`${folder}${kind}.voice`, import.meta.url));
+/** A voice's file: in the repo, or in the installed app, which has only the built editor. @param {string} kind @param {string} part */
+async function voice(kind, part) {
+  const places = ['../public/voices/', '../dist/voices/'].map((folder) => new URL(`${folder}${kind}${part}.voice`, import.meta.url));
   return new Uint8Array(await fs.promises.readFile(places.find((file) => fs.existsSync(file)) ?? places[0]));
 }
 

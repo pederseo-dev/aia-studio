@@ -470,7 +470,7 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   syllables, for any language). Then perform is heard, in the editor's Live and in the component: the mouth and the marks
   go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any. The expressive one (Spanish
   too) also acts: {voice: scared} is how it speaks from there on, apart from the face, which its own marks change; aia help
-  voice lists the manners. It is heard in the editor's Live, and not exported yet.
+  voice lists the manners.
 - The app's AI drives the character from its contract (aia contract puppet; contract in its component): every
   param and puppet clip by its name, with the values it takes and its description. Describe each one the AI
   chooses: "0 serious, 100 laughing out loud" says more than its name. The contract says how long each gesture is.

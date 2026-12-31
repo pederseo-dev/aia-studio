@@ -60,7 +60,8 @@ pip.perform('Hello {mood: happy} good to see you! {wave}'); // the mouth follows
 ```
 
 Give it a voice in Puppet (or `aia voice pip normal`) and `perform` is heard, in the browser and with no service behind: **normal**
-speaks Spanish, in a second file that goes beside the `.js` (14 MB), and **babble** says made-up syllables, from inside the
+speaks Spanish, in a second file that goes beside the `.js` (14 MB); **expressive** speaks Spanish and acts how each part is said
+(`{voice: scared}`), in two files (60 MB); and **babble** says made-up syllables, from inside the
 `.js`. Without one, the app gives the sound.
 
 The MCP server for chats without a terminal is `node mcp/server.js` (stdio, two tools: `aia` and `render`); the

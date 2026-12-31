@@ -1,7 +1,7 @@
 // A character's voice heard (decision 21 in docs/roadmap.md): the script's pieces (src/core/voice.js) made into sound,
 // played with Web Audio, and the script led by what is heard. The editor's Live and the exported component use it alike.
 //
-//   const speaker = createSpeaker((kind) => bytesOfItsVoiceFile);
+//   const speaker = createSpeaker((kind, part) => bytesOfItsVoiceFile);
 //   const line = speaker.speak(acting, voice);     // acting: made with `led`, src/core/perform.js
 //   line.step(dt);                                 // each frame, before act(acting, …)
 //   line.stop();
@@ -14,7 +14,7 @@ import { askedOf, expressiveSound } from '../core/expressiveVoice.js';
 import { FRAME_MAX } from '../core/live.js';
 import { STYLE, idsOf, soundOf, styleAt } from '../core/normalVoice.js';
 import { quietOf } from '../core/mouthTrack.js';
-import { SAMPLE_RATE, nextPiece, timeOf } from '../core/voice.js';
+import { SAMPLE_RATE, nextPiece, partsOf, timeOf } from '../core/voice.js';
 import { unpackVoice } from '../core/voicePack.js';
 
 /**
@@ -162,10 +162,7 @@ const AHEAD = 0.04;
 /** Seconds a short sentence waits for the next one, when nothing is heard meanwhile. */
 const HOLD_ON = 0.3;
 
-/** The files of a voice: the expressive one is cut in two, as some places take no file over 32 MB. @param {VoiceKind} kind */
-export const filesOf = (kind) => (kind === 'expressive' ? [kind, `${kind}-2`] : [kind]);
-
-/** @param {(file: string) => Uint8Array | Promise<Uint8Array>} load the bytes of a voice's file, by its name (filesOf) */
+/** @param {(kind: VoiceKind, part: string) => Uint8Array | Promise<Uint8Array>} load the bytes of a voice's file; part: what its name ends with (partsOf) */
 export function createSpeaker(load) {
   /** @type {Map<VoiceKind, Promise<Say>>} */
   const says = new Map();
@@ -177,7 +174,7 @@ export function createSpeaker(load) {
       let started = false;
       const again = () => says.get(kind) === say && says.delete(kind);
       say = (async () => {
-        const pack = await Promise.all(filesOf(kind).map(async (file) => unpackVoice(await load(file)))).catch((e) => {
+        const pack = await Promise.all(partsOf(kind).map(async (part) => unpackVoice(await load(kind, part)))).catch((e) => {
           // Its file may come the next time.
           again();
           throw e;

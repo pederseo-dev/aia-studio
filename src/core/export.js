@@ -26,7 +26,7 @@ import { StoreError } from './store.js';
 import { VIDEO_FORMATS, artboardOf, scenesOf, videoPlan } from './film.js';
 import { PROJECT_EXTENSION } from './project.js';
 import { sheetJson, sheetSvg, spritePlan, tintSvg } from './sprites.js';
-import { voiceOf } from './voice.js';
+import { isSpoken, partsOf, voiceOf } from './voice.js';
 import { toBase64 } from './voicePack.js';
 import { zip } from './zip.js';
 
@@ -52,7 +52,7 @@ import { zip } from './zip.js';
  *   tint(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   film(doc: Doc, assets: Record<string, string>, plan: VideoPlan): Promise<Film>,
  *   runtime(entry?: import('./runtimeBundle.js').Entry): string | Promise<string>,
- *   voice(kind: import('./voice.js').VoiceKind): Promise<Uint8Array>,
+ *   voice(kind: import('./voice.js').VoiceKind, part: string): Promise<Uint8Array>,
  *   videoFormats: import('./film.js').VideoFormat[],
  *   noVideo?: string,
  * }} ExportTools
@@ -129,14 +129,14 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
   if (format === 'component' || format === 'test-page') {
     const voice = voiceOf(document);
-    if (voice?.kind === 'expressive') throw refuse('The expressive voice is not exported yet: it is only heard in the editor. Export with another one (aia voice <doc> normal, babble or none)');
-    const sound = voice && (await tools.voice(voice.kind));
-    // The normal voice weighs 40 times the character: it goes beside the component. The page to try it is one file.
-    const beside = voice?.kind === 'normal' && format === 'component';
+    const parts = voice ? partsOf(voice.kind) : [];
+    const sounds = voice ? await Promise.all(parts.map((part) => tools.voice(voice.kind, part))) : [];
+    // A voice that speaks weighs 40 times the character, or more: it goes beside the component. The page to try it is one file.
+    const beside = isSpoken(voice) && format === 'component';
     const base = name ?? id;
-    const component = componentModule(id, document, assets, await tools.runtime('component'), sound && (beside ? { file: `${base}.voice` } : { data: toBase64(sound) }), format === 'component' ? `${base}.js` : `${id}.js`);
-    if (beside && sound) {
-      const files = [{ name: `${base}.js`, data: component }, { name: `${base}.voice`, data: sound }];
+    const component = componentModule(id, document, assets, await tools.runtime('component'), voice && (beside ? { files: parts.map((part) => `${base}${part}.voice`) } : { data: sounds.map(toBase64) }), format === 'component' ? `${base}.js` : `${id}.js`);
+    if (beside) {
+      const files = [{ name: `${base}.js`, data: component }, ...sounds.map((data, i) => ({ name: `${base}${parts[i]}.voice`, data }))];
       return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: artboard, files };
     }
     if (format === 'component') return { name: `${base}.js`, mime: 'text/javascript', data: component, box: artboard };

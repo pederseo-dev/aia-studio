@@ -16,16 +16,19 @@ const SAMPLE = '¡Hola! Así suena mi voz. ¿Te gusta?';
 const KINDS = [
   ['none', 'None', 'Its scripts are silent: the app gives the sound, if any'],
   ['normal', 'Normal', 'It speaks, in Spanish. It adds a file of 14 MB to the exported character'],
-  ['expressive', 'Expressive', 'It speaks, in Spanish, and acts what the script asks: {voice: scared}. It weighs 60 MB, and is not exported yet'],
+  ['expressive', 'Expressive', 'It speaks, in Spanish, and acts what the script asks: {voice: scared}. It weighs 60 MB'],
   ['babble', 'Babble', 'Made-up syllables, one for each of the text’s, whatever its language. It adds 0.5 MB'],
 ];
 /** The speakers whose voice is high; the other ones' is low. */
-const HIGH = new Set(['sofia', 'elena', 'woman', 'achernar', 'aoede', 'autonoe', 'callirrhoe', 'despina', 'erinome', 'kore', 'laomedeia', 'leda', 'zephyr']);
+const HIGH = new Set(['sofia', 'elena', 'woman', 'alma', 'bruna', 'carla', 'dana', 'emma', 'flora', 'gala', 'ines', 'julia', 'lola']);
+
+/** The names written with an accent. @type {Record<string, string>} */
+const ACCENTED = { sofia: 'Sofía', ines: 'Inés', adrian: 'Adrián', dario: 'Darío', felix: 'Félix', ivan: 'Iván' };
 
 /** Who can speak: value, text and title. @param {import('../core/voice.js').VoiceKind} kind */
 const speakerOptions = (kind) =>
   speakersOf(kind).map((id) => {
-    const name = id === 'sofia' ? 'Sofía' : id[0].toUpperCase() + id.slice(1);
+    const name = ACCENTED[id] ?? id[0].toUpperCase() + id.slice(1);
     const about = HIGH.has(id) ? 'high' : 'low';
     return [id, kind === 'normal' ? name : ACTORS.includes(id) ? `${name} · acts best` : `${name} · ${about}`, `A ${about} voice`];
   });

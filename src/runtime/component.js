@@ -2,14 +2,14 @@
 // scripts. The file an app imports (src/core/component.js makes it) has this inside, over the runtime, and gives it the
 // character. Nothing here touches the page until it is called, so the file is also read where there is none.
 
-import { voiceOf } from '../core/voice.js';
+import { partsOf, voiceOf } from '../core/voice.js';
 import { fromBase64 } from '../core/voicePack.js';
 import { openAia } from './player.js';
 import { createSpeaker } from './speaker.js';
 
 /**
- * Where the voice's file is: inside the component, in base64, or beside it.
- * @typedef {{ data: string } | { url: () => string | URL }} VoiceSource
+ * Where the voice's files are: inside the component, in base64, or beside it (the first one; the others are named after it).
+ * @typedef {{ data: string[] } | { url: () => string | URL }} VoiceSource
  */
 
 /** @param {string | URL} url */
@@ -20,6 +20,9 @@ async function fetchVoice(url) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Where another file of a voice is: hero.voice, hero-2.voice. @param {string | URL} first @param {string} part what its name ends with */
+export const partAt = (first, part) => String(first).replace(/(\.voice)?([?#].*)?$/, (_, end = '', rest = '') => `${part}${end}${rest}`);
+
 /** The speaker of each voice's file: made again, a character uses the one there is. @type {Map<string, import('./speaker.js').Speaker>} */
 const speakers = new Map();
 
@@ -29,7 +32,7 @@ function speakerOf(source, url) {
   const key = String(from ?? '');
   let speaker = speakers.get(key);
   if (!speaker) {
-    speaker = createSpeaker(() => (from !== undefined ? fetchVoice(from) : 'data' in source ? fromBase64(source.data) : new Uint8Array()));
+    speaker = createSpeaker((kind, part) => (from !== undefined ? fetchVoice(partAt(from, part)) : 'data' in source ? fromBase64(source.data[partsOf(kind).indexOf(part)]) : new Uint8Array()));
     speakers.set(key, speaker);
   }
   return speaker;

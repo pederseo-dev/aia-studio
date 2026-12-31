@@ -619,12 +619,12 @@ export function animationCommands(ctx) {
         `expressive speaks Spanish too, and acts what a script asks with {voice: scared}, until another {voice}: ${Object.keys(MANNERS).join(', ')}.\n` +
         'It changes only the voice: the face and the body have their own marks. --speaker man or woman act best;\n' +
         `the others are ${speakersOf('expressive').slice(2).join(', ')}.\n` +
-        '--intensity 0.7 acts less (0.4 to 1.3; over 1.2 it swallows some words). It is not exported yet.\n' +
+        '--intensity 0.7 acts less (0.4 to 1.3; over 1.2 it swallows some words).\n' +
         'babble says made-up syllables, one for each of the text’s, in any language. none (by default): the scripts are\n' +
         'silent, and the app gives the sound if there is any. --pitch 1.5 is higher (0.5 to 2; a small creature is high, a\n' +
         'giant low) and --speed 0.8 slower (0.5 to 2). With a voice, the mouth and the marks go with the sound and a\n' +
         '{wait} is a real pause. It is heard in the editor and in the component, not in aia render --say, whose times are\n' +
-        'a calm voice’s. In the exported component the babble adds 0.5 MB and the normal voice a second file of 14 MB.\n' +
+        'a calm voice’s. In the exported component the babble adds 0.5 MB, the normal voice a second file of 14 MB and the expressive one two of 30 MB.\n' +
         'Without a kind or flags it says which one it has.\n' +
         'Example: aia voice puppet normal --speaker mateo --pitch 0.8',
       run: async (args) => {

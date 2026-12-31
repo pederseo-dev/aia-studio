@@ -18,10 +18,11 @@ import { idsOf, soundOf } from '../src/core/normalVoice.js';
 import { ACTORS, SPEAKERS, VOICES } from '../src/core/speakers.js';
 import { askedOf, expressiveSound } from '../src/core/expressiveVoice.js';
 import { MANNERS } from '../src/core/manners.js';
-import { nextPiece, speakersOf, voiceOf } from '../src/core/voice.js';
+import { nextPiece, partsOf, speakersOf, voiceOf } from '../src/core/voice.js';
 import { fromBase64, packVoice, toBase64, unpackVoice } from '../src/core/voicePack.js';
 import { componentModule, instructionsOf } from '../src/core/component.js';
-import { createSpeaker, filesOf } from '../src/runtime/speaker.js';
+import { partAt } from '../src/runtime/component.js';
+import { createSpeaker } from '../src/runtime/speaker.js';
 
 const schema = loadSchema();
 const file = (/** @type {string} */ kind) => new Uint8Array(fs.readFileSync(`public/voices/${kind}.voice`));
@@ -292,7 +293,7 @@ const load = async (/** @type {unknown} */ code) => import(`data:text/javascript
 test('the component has its voice: the babble inside, the normal one beside, none as before', async () => {
   const babbles = await exportFile(store, 'pip', doc, { format: 'component' });
   assert.equal(babbles.name, 'pip.js');
-  assert.match(String(babbles.data), /const voice = \{ data: '[A-Za-z0-9+/=]{100000,}' \}/);
+  assert.match(String(babbles.data), /const voice = \{ data: \['[A-Za-z0-9+/=]{100000,}'\] \}/);
   assert.match(String(babbles.data), /it babbles/);
   assert.doesNotMatch((await load(babbles.data)).instructions, /Spanish/);
 
@@ -314,11 +315,11 @@ test('the component has its voice: the babble inside, the normal one beside, non
   assert.match(silent, /With a voice, which the page plays/);
   assert.equal((await load(silent)).instructions, instructionsOf('Pip', (await load(silent)).contract));
   const page = await exportFile(store, 'pip', doc, { format: 'test-page' });
-  assert.match(String(page.data), /const voice = \{ data: '/, 'one file to try it');
+  assert.match(String(page.data), /const voice = \{ data: \['/, 'one file to try it');
 });
 
 test('the component speaks when asked to perform, unless the page has its own audio', async () => {
-  const { createPip } = await load(componentModule('pip', doc, {}, bundleRuntime('component'), { data: toBase64(file('babble')) }));
+  const { createPip } = await load(componentModule('pip', doc, {}, bundleRuntime('component'), { data: [toBase64(file('babble'))] }));
   /** @type {((now: number) => void)[]} */
   let frames = [];
   let now = 0;
@@ -457,8 +458,8 @@ test('the voice that acts: what its model is asked, and its answer with a moment
   assert.ok(gain(0.22) > gain(0.02) * 2 && gain(0.02) > 0.04, 'a whisper is softer than a shout, and is heard');
 });
 
-test('the expressive voice: every manner by every speaker, when its files are here', { skip: !fs.existsSync('public/voices/expressive.voice') }, async () => {
-  const [one, two] = await Promise.all(filesOf('expressive').map((name) => unpackVoice(file(name))));
+test('the expressive voice: every manner by every speaker', async () => {
+  const [one, two] = await Promise.all(partsOf('expressive').map((part) => unpackVoice(file(`expressive${part}`))));
   assert.deepEqual(Object.keys({ ...one.parts, ...two.parts }).sort(), ['engine', 'licences', 'sound', 'speech1', 'speech2', 'styles', 'wasm', 'worker']);
   assert.deepEqual(Object.keys(one.info.voices), speakersOf('expressive'));
   for (const who of Object.values(one.info.voices)) assert.deepEqual(Object.keys(who.ways).sort(), Object.keys(MANNERS).sort());
@@ -477,15 +478,20 @@ test('a laugh opens the mouth, with no letter of the text', () => {
   assert.deepEqual(mouth, ['a', 'rest']);
 });
 
-test('aia: the expressive voice is chosen with its own speakers, explained to the AI, and not exported yet', async () => {
+test('aia: the expressive voice is chosen with its own speakers, explained to the AI, and exported in three files', async () => {
   let saved = withVoice({ voice: 'normal', voiceSpeaker: 'mateo' });
   const aia = createAia({ store: /** @type {any} */ ({ ...store, get: async () => ({ document: saved }), apply: async (/** @type {any} */ _, /** @type {any} */ ops) => (saved = applyOps(schema, saved, ops).document) }), schema });
   const says = async (/** @type {string} */ command) => (await aia.run(command)).text;
-  assert.match(await says('voice pip expressive --speaker mateo'), /one of: man, woman, achernar/);
+  assert.match(await says('voice pip expressive --speaker mateo'), /one of: man, woman, alma/);
   assert.match(await says('voice pip --intensity 0.8'), /for the expressive voice/);
   assert.match(await says('voice pip expressive'), /expressive voice \(man,/, 'a speaker of another voice is not its own');
-  assert.match(await says('voice pip --speaker leda --intensity 0.8'), /leda, pitch 1, speed 1, intensity 0\.8/);
-  assert.match(await says('export pip --format component --out pip.js'), /not exported yet/);
+  assert.match(await says('voice pip --speaker julia --intensity 0.8'), /julia, pitch 1, speed 1, intensity 0\.8/);
+  const made = await aia.run('export pip --format component --out app/hero.js');
+  assert.deepEqual(made.files?.map((f) => f.name), ['hero.js', 'hero.voice', 'hero-2.voice']);
+  assert.match(made.text, /hero\.voice \([\d.]+ MB\) and hero-2\.voice \([\d.]+ MB\): keep them beside/);
+  assert.match(String(made.files?.[0].data), /The voice is in hero\.voice and hero-2\.voice: keep both beside/);
+  assert.equal(partAt('https://a.b/c/hero.voice?v=1', '-2'), 'https://a.b/c/hero-2.voice?v=1');
+  assert.equal(partAt('https://a.b/c/hero.voice', ''), 'https://a.b/c/hero.voice');
   assert.match(instructionsOf('Pip', {}, actor), /\{voice: happy\}.*whisper \(whispering\)/);
   assert.doesNotMatch(instructionsOf('Pip', {}, { ...actor, kind: 'normal' }), /\{voice/);
 });

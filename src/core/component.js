@@ -81,14 +81,14 @@ export function instructionsOf(name, contract, voice = null) {
   ].join('\n');
 }
 
-/** How a character that speaks is used, at the top of its file. @param {string} create @param {import('./voice.js').Voice} voice @param {string | null} file the voice's, beside it */
-const spokenHelp = (create, voice, file) =>
-  `//   It has its own voice (${voice.kind === 'normal' ? 'it speaks Spanish' : 'it babbles'}): perform says the script, the mouth and the marks go with the sound, and a {wait}
+/** How a character that speaks is used, at the top of its file. @param {string} create @param {import('./voice.js').Voice} voice @param {string[] | null} files the voice's, beside it */
+const spokenHelp = (create, voice, files) =>
+  `//   It has its own voice (${isSpoken(voice) ? 'it speaks Spanish' : 'it babbles'}): perform says the script, the mouth and the marks go with the sound, and a {wait}
 //   is a real pause. Browsers let a page sound only after a click or a key in it: before that it acts in silence.
 //   perform(script, { voice: false })  acts it in silence; with an audio of the page's, { delay, duration } in seconds
 //   fit its length, or character.sync(letter) follows it, and the character's own voice is not heard.
-${file === null ? '' : `//   The voice is in ${file}: keep it beside this file, or say where it is: ${create}(element, { voice: url }).
-`}//   The voice is Kitten TTS 2 Nano (Apache 2.0)${voice.kind === 'normal' ? ', run by ONNX Runtime Web (MIT)' : ', recorded'}: their licences are inside its file.
+${files === null ? '' : `//   The voice is in ${files.join(' and ')}: keep ${files.length > 1 ? 'both' : 'it'} beside this file, or say where ${files.length > 1 ? 'the first is, with the other next to it' : 'it is'}: ${create}(element, { voice: url }).
+`}//   The voice is ${voice.kind === 'expressive' ? 'Tiny-TTS' : 'Kitten TTS 2 Nano'} (Apache 2.0)${isSpoken(voice) ? ', run by ONNX Runtime Web (MIT)' : ', recorded'}: their licences are inside its file.
 `;
 
 /** Text inside a template literal. @param {string} text */
@@ -98,7 +98,7 @@ const literal = (text) => `\`${text.replace(/[\\`]|\$(?=\{)/g, '\\$&')}\``;
  * The component's file.
  * @param {string} id @param {Doc} doc @param {Record<string, string>} assets data URLs by name
  * @param {string} runtime the bundled component runtime, an expression (runtimeBundle.js)
- * @param {{ data: string } | { file: string } | null} [sound] its voice's file: in base64, to go inside, or its name beside
+ * @param {{ data: string[] } | { files: string[] } | null} [sound] its voice's files: in base64, to go inside, or their names beside
  *   the component
  * @param {string} [file] its own name
  */
@@ -107,7 +107,7 @@ export function componentModule(id, doc, assets, runtime, sound = null, file = `
   const voice = sound && voiceOf(doc);
   const name = characterName(id, doc);
   const create = createName(id);
-  const source = !sound ? 'null' : 'data' in sound ? `{ data: '${sound.data}' }` : `{ url: () => new URL(${JSON.stringify(`./${encodeURIComponent(sound.file)}`)}, import.meta.url) }`;
+  const source = !sound ? 'null' : 'data' in sound ? `{ data: [${sound.data.map((part) => `'${part}'`).join(', ')}] }` : `{ url: () => new URL(${JSON.stringify(`./${encodeURIComponent(sound.files[0])}`)}, import.meta.url) }`;
   const background = Object.entries(contract).flatMap(([key, { type }]) => (type === 'switch' ? [`{${key}}`] : [])).slice(0, 3).join(' ');
   const entries = Object.entries(contract).map(([key, entry]) => `  ${JSON.stringify(key)}: ${JSON.stringify(entry)},\n`);
   return `// ${name}, a character made with aia-studio, as a component with no dependencies. Made on export: change the character
@@ -123,7 +123,7 @@ export function componentModule(id, doc, assets, runtime, sound = null, file = `
 //   await talk.finished       true when it ends; false when another script or stop() took its place
 //
 //   In pieces, as an AI writes it: const talk = character.perform(); talk.add(piece) for each one; talk.end().
-${voice ? spokenHelp(create, voice, 'file' in sound ? sound.file : null) : `//   With a voice, which the page plays: perform(script, { delay, duration }), in seconds, fits the voice's length;
+${voice ? spokenHelp(create, voice, 'files' in sound ? sound.files : null) : `//   With a voice, which the page plays: perform(script, { delay, duration }), in seconds, fits the voice's length;
 //   or character.sync(letter) as the voice says at which letter of talk.text it is.
 `}//   character.set({ … })      params at once, for what moves all the time (a number, an option, or { x, y })
 //   character.stop()          it stops talking and its gestures end; the background stays on

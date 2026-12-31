@@ -9,7 +9,7 @@ import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, IDENTITY, verticesOf } from '../../src/core/geometry.js';
 import { measure, outOf, unionBox } from '../../src/core/measure.js';
 import { contractOf } from '../../src/core/contract.js';
-import { voiceOf } from '../../src/core/voice.js';
+import { isSpoken, partsOf, voiceOf } from '../../src/core/voice.js';
 import { framesNote } from '../../src/core/drawings.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { worldOf } from '../../src/core/transform.js';
@@ -127,8 +127,9 @@ export function outputCommands(ctx) {
         'component: the puppet for an app, one <doc>.js with everything inside: import { createPuppet, contract,\n' +
         'instructions } from "./puppet.js"; createPuppet(element).perform("Hello {wave}") acts a script (text with marks).\n' +
         'contract is what it takes and instructions the same as text, for the prompt of the app’s AI; its top says the rest.\n' +
-        'With a voice (aia voice <doc> babble, or normal, which speaks Spanish), perform says the script too. The\n' +
-        'normal voice is a second file, <doc>.voice (14 MB), that goes beside the .js.\n' +
+        'With a voice (aia voice <doc> babble, or normal or expressive, which speak Spanish), perform says the script too. The\n' +
+        'normal voice is a second file, <doc>.voice (14 MB), that goes beside the .js; the expressive one, two: <doc>.voice and\n' +
+        '<doc>-2.voice (60 MB).\n' +
         'test-page: one page to try that component, script box included, from a double click.\n' +
         'The advanced way, for many characters or characters loaded as data, is aia and runtime.\n' +
         'aia: the file an app loads to have the character live: the document as it plays, its pictures inside (no\n' +
@@ -179,9 +180,9 @@ export function outputCommands(ctx) {
         if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
         const sheet = format === 'sprites' ? sheetFlags(args.flags) : {};
         const { document } = await store.get(id, ORIGIN);
-        const speaks = format === 'component' && voiceOf(document)?.kind === 'normal';
+        const speaks = format === 'component' && isSpoken(voiceOf(document));
         const out = format === 'component' && typeof args.flags.out === 'string' ? path.parse(args.flags.out) : null;
-        if (speaks && out && !(out.ext === '.js' && out.name)) throw new AiaError(`--out names the component, which has its voice beside it: --out ${out.name || id}.js writes ${out.name || id}.js and ${out.name || id}.voice`);
+        if (speaks && out && !(out.ext === '.js' && out.name)) throw new AiaError(`--out names the component, which has its voice beside it: --out ${out.name || id}.js writes ${out.name || id}.js and ${partsOf(/** @type {import('../../src/core/voice.js').Voice} */ (voiceOf(document)).kind).map((part) => `${out.name || id}${part}.voice`).join(' and ')}`);
         const file = await exportFile(store, id, document, {
           format: /** @type {import('../export.js').ExportFormat} */ (format),
           ids: args.positional.slice(1),
@@ -208,7 +209,7 @@ export function outputCommands(ctx) {
           ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.${framesNote(document, v.fps) && `\nNote: ${framesNote(document, v.fps)}`}`
           : format === 'component'
             ? `${kb}, the character as a component: import { ${createName(id)}, contract, instructions } (how to use it is at its top; --format test-page tries it).` +
-              (voiceOf(document) ? `\nIt speaks with its own voice (${voiceOf(document)?.kind}).${file.files ? ` The voice is ${file.files[1].name} (${(file.files[1].data.length / 1e6).toFixed(1)} MB): keep it beside the .js.` : ''}` : '') +
+              (voiceOf(document) ? `\nIt speaks with its own voice (${voiceOf(document)?.kind}).${file.files ? ` The voice is ${file.files.slice(1).map((f) => `${f.name} (${(f.data.length / 1e6).toFixed(1)} MB)`).join(' and ')}: keep ${file.files.length > 2 ? 'them' : 'it'} beside the .js.` : ''}` : '') +
               (lacking.length ? `\nNo description: ${lacking.join(', ')}. The app’s AI chooses by it: add one with --description.` : '') +
               still
           : format === 'test-page'

@@ -47,6 +47,9 @@ export function voiceOf({ meta }) {
 /** Who can speak with each kind of voice, the first by default. @param {VoiceKind} kind @returns {string[]} */
 export const speakersOf = (kind) => (kind === 'expressive' ? [...ACTORS, ...VOICES] : kind === 'normal' ? SPEAKERS : []);
 
+/** What the name of each file of a voice ends with: the expressive one is cut in two, as some places take no file over 32 MB. @param {VoiceKind} kind */
+export const partsOf = (kind) => (kind === 'expressive' ? ['', '-2'] : ['']);
+
 /** Whether a voice says words (only in Spanish). @param {Voice | null | undefined} voice */
 export const isSpoken = (voice) => voice?.kind === 'normal' || voice?.kind === 'expressive';
 

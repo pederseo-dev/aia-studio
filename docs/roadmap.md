@@ -538,8 +538,10 @@ The user brought a study with prototypes (`para-aia-studio/`, not in the repo) a
 instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the like, named by each character, move the drawing, and
 `{voice: scared}` only the voice, from one fixed list. Turning speech into text comes later.
 
-**Built, only on this computer:** `voice: expressive`, beside the normal one until that one goes.
-- **23 speakers**: `man` and `woman` act best; 21 more have the name of a star. `voicePitch`, `voiceSpeed`, and `voiceIntensity`
+**Built, and given whole** (the user, 2026-12-30: in the repo, the web and the installer; if there is a problem, it is taken out):
+`voice: expressive`, beside the normal one until that one goes.
+- **23 speakers**: `man` and `woman` act best; 21 more, with names of ours (theirs are Gemini's; `NAMES` in
+  `tools/tinyVoice.js` pairs them). `voicePitch`, `voiceSpeed`, and `voiceIntensity`
   (0.4 to 1.3: how much it acts). It speaks Spanish. In Puppet's Voice panel, or `aia voice <doc> expressive`.
 - **`{voice: manner}`**: 23 manners (`src/core/manners.js`), the same for every speaker; it lasts until the next one. How each speaker
   does each manner is decided in `tools/tinyVoice.js`, which fails if one has no way. An unknown manner is a problem that lists them;
@@ -549,18 +551,31 @@ instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the
 - **Loudness**: a whisper keeps under half (in decibels) of its distance to a shout; whole, it is 18 dB under and is not heard.
 - **Pitch and speed apart**: the model takes a pace (`tools/onnxPace.js` adds that input to it); the pitch is how fast it is played.
 - **Files**: `expressive.voice` and `expressive-2.voice`, 60 MB, with the engine, its worker (`src/core/tinyEngine.js`) and the licences.
-  Git ignores them, and the installer and the web build leave them out. `node tools/tinyVoice.js para-aia-studio/codigo/modelos` makes them.
+  In git each new version of them adds 60 MB for good, so they are made again only when it is worth it. `node tools/tinyVoice.js para-aia-studio/codigo/modelos` makes them.
 - Checked on one sentence of 12 words, heard back by a speech recognizer (tinyasr): the 23 speakers with no manner, `man` and `woman` in all
   23, and two stars in five. All words right but in two: `man` laughing and `man` villain lose 3. On the CPU it takes 0.4 to 0.8 of
   what it lasts. In Live, with a copy of Pip: first sound 1.2 s after Act once loaded, the `{wait}` as long as asked, face and voice
   changing together. **By ear, nobody has judged it in the app yet.**
 
+- **Component**: `pip.js` with `pip.voice` and `pip-2.voice` beside it (a .zip in the editor); the test page has it inside and weighs 80 MB.
+  Tried in a browser with Rita: it loads both files and says the script to its end.
+- **To take it out**: the two files, `NOTICE.txt`, `expressive` in the schema and what uses it. The files stay in git's history, which has to be
+  written again to lose them.
+
 **Left, in order:**
 1. The user listens to it, and the manners that do not convince are changed in `tools/tinyVoice.js`.
-2. **The terms, before it is given to anyone**: the 21 stars learned from synthetic voices of Google's Gemini, and all the voices are one model.
-3. How 60 MB reach people (inside the app, or a download that is asked for), and the component's export, now refused with a message.
-4. Then Kitten goes: `normal`, its speakers and its file. The documents that use it need another voice.
-5. Later: sounds alone (`{sound: laugh}`), and speech into text.
+2. **The terms** (read 2026-12-30; not legal advice). The user knows the risk and gives it anyway.
+   - Tiny-TTS is Apache 2.0, weights too: its card says so, and its makers repeated it in the model's discussion 1. It may be shipped, changed
+     and sold, with the licence, the credit and what was changed.
+   - What is under it: 21 of its voices learned from Gemini's. Gemini API's terms (2026-03-23) forbid using it for models that compete with it, or to
+     replicate it; Google's general ones (2026-07-30), using what its AI makes to develop machine learning models. They speak to who uses Google's services,
+     not to who gets a model made by others, and say nothing of that case. Apache comes with no warranty that its makers could give it.
+   - Its data is probably LAION's `gemini-2.5-pro-tts-voice-profiles` (CC BY 4.0): the same 21 voices, 4 languages and 59 scores, and hours that
+     fit. Tiny-TTS does not name it. The recordings of `man` and `woman` are private, and it says nothing of the people's consent.
+   - Done: our own names for the 21, and credit to Scicom and LAION in `public/voices/NOTICE.txt`. Left: the user asks Scicom about both sources.
+     For something that is sold, a lawyer first.
+3. Then Kitten goes: `normal`, its speakers and its file. The documents that use it need another voice.
+4. Later: sounds alone (`{sound: laugh}`), and speech into text.
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -696,7 +711,7 @@ Each links to its full text in rebuild.md.
 28. [Drawings per second](#drawings-per-second-decision-28-2026-12-29): Every frame, 15 or 12 for the whole drawing;
     each key shows in the drawing nearest to it.
 29. [A voice that acts](#a-voice-that-acts-decision-29-2026-12-30): Tiny-TTS instead of Kitten, and `{voice: scared}` for the voice
-    apart from the marks of the drawing. In Live, only on this computer until its terms are checked.
+    apart from the marks of the drawing. In Live, and in the component.
 
 ## How we work
 

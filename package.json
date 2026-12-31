@@ -52,7 +52,6 @@
     "files": [
       "package.json",
       "dist/**",
-      "!dist/voices/expressive*.voice",
       "electron/**",
       "bin/**",
       "mcp/**",
