@@ -557,6 +557,7 @@ instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the
   what it lasts. In Live, with a copy of Pip: first sound 1.2 s after Act once loaded, the `{wait}` as long as asked, face and voice
   changing together. **By ear, nobody has judged it in the app yet.**
 
+- **What an AI is told**: the component's `instructions` and `aia contract` say the voice and, for this one, its mark and manners.
 - **Component**: `pip.js` with `pip.voice` and `pip-2.voice` beside it (a .zip in the editor); the test page has it inside and weighs 80 MB.
   Tried in a browser with Rita: it loads both files and says the script to its end.
 - **To take it out**: the two files, `NOTICE.txt`, `expressive` in the schema and what uses it. The files stay in git's history, which has to be

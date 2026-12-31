@@ -55,6 +55,9 @@ export function exampleScript(contract, voice = null) {
   return `Hello! ${action}I was waiting for you. {wait: 0.5} ${option}It is good to see you.`;
 }
 
+/** The mark of a voice that acts, for who writes its scripts. */
+export const VOICE_MARK = `- {voice: happy}: how the voice sounds from there on, until another one. It does not change the face nor the body, and what changes them does not change the voice: when the feeling changes, write both. Put it at the start of a sentence. One of: ${Object.entries(MANNERS).map(([name, about]) => `${name} (${about})`).join('; ')}.`;
+
 /**
  * The contract as text, for the prompt of the AI that writes what the character says. Who it is and how it talks is the
  * app's to add.
@@ -71,7 +74,7 @@ export function instructionsOf(name, contract, voice = null) {
     'A mark happens when the voice reaches it: put it right before the words it goes with. Marks are never shown nor spoken. What a mark sets or turns on (not a gesture) stays, in your next answers too, until another mark changes it. Use only these marks, written exactly like this:',
     '',
     `- {wait: 0.5}: a pause, in seconds (up to ${WAIT_MAX}).`,
-    ...(voice?.kind === 'expressive' ? [`- {voice: happy}: how the voice sounds from there on, until another one. It does not change the face nor the body, and what changes them does not change the voice: when the feeling changes, write both. Put it at the start of a sentence. One of: ${Object.entries(MANNERS).map(([name, about]) => `${name} (${about})`).join('; ')}.`] : []),
+    ...(voice?.kind === 'expressive' ? [VOICE_MARK] : []),
     ...marks.map(([id, e]) => `- ${markLine(id, e)} ${e.about.replace(/\s+/g, ' ')}`),
     '',
     ...(gestures ? [`Gestures go one at a time, in order, and each plays to its end; the voice does not wait for them. One that comes too soon waits for the one before, and arrives late for its words: count the seconds of each (about ${LETTERS_PER_SECOND} letters are said in a second), and leave enough words or a wait before the next.`, ''] : []),

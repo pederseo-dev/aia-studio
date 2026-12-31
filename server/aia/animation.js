@@ -14,6 +14,7 @@ import { vertexOps } from '../../src/core/weld.js';
 import { contractOf, undescribedIn } from '../../src/core/contract.js';
 import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
 import { lipsyncOf } from '../../src/core/lipsync.js';
+import { VOICE_MARK } from '../../src/core/component.js';
 import { MANNERS } from '../../src/core/manners.js';
 import { isSpoken, speakersOf, voiceOf } from '../../src/core/voice.js';
 import { FADE, fadeOf } from '../../src/core/live.js';
@@ -258,7 +259,8 @@ export function animationCommands(ctx) {
         '  hold    a clip that stays until it is turned off or another gesture comes (seconds: the least it lasts)\n' +
         '  lipsync the mouth (its shapes, rest): the text moves it\n' +
         'Scenes and poses are left out: an app plays\n' +
-        'neither. An exported component has the same as contract, and as text for a prompt as instructions (aia export\n' +
+        'neither. After it, the voice it has (aia voice) and, if it acts, its {voice: …} mark.\n' +
+        'An exported component has the same as contract, and as text for a prompt as instructions (aia export\n' +
         '--format component). about is the description; what has none gets a\n' +
         'generic one, and the answer names it: write it, as it is how that AI chooses (aia clip <doc> <clip>\n' +
         '--description, aia param <doc> <param> --description).\n' +
@@ -268,7 +270,9 @@ export function animationCommands(ctx) {
         const doc = (await store.get(id, ORIGIN)).document;
         const bare = undescribedIn(doc);
         const note = bare.length ? `\nWith no description: ${bare.join(', ')} (an app’s AI reads them to choose).` : '';
-        return ok(`${compactJson(contractOf(doc))}${note}`);
+        const voice = voiceOf(doc);
+        const own = !voice ? '' : `\nIts voice: ${voice.kind}${isSpoken(voice) ? ` (${voice.speaker}). Write its scripts in Spanish: it speaks only Spanish.` : ': made-up syllables, in any language.'}${voice.kind === 'expressive' ? `\n${VOICE_MARK}` : ''}`;
+        return ok(`${compactJson(contractOf(doc))}${own}${note}`);
       },
     },
 

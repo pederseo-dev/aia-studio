@@ -486,6 +486,15 @@ test('aia: the expressive voice is chosen with its own speakers, explained to th
   assert.match(await says('voice pip --intensity 0.8'), /for the expressive voice/);
   assert.match(await says('voice pip expressive'), /expressive voice \(man,/, 'a speaker of another voice is not its own');
   assert.match(await says('voice pip --speaker julia --intensity 0.8'), /julia, pitch 1, speed 1, intensity 0\.8/);
+  const contract = await says('contract pip');
+  assert.match(contract, /Its voice: expressive \(julia\)\. Write its scripts in Spanish/);
+  assert.match(contract, /- \{voice: happy\}.*whisper \(whispering\)/);
+  await says('voice pip normal');
+  assert.match(await says('contract pip'), /Its voice: normal \(sofia\)/);
+  assert.doesNotMatch(await says('contract pip'), /\{voice/);
+  await says('voice pip none');
+  assert.doesNotMatch(await says('contract pip'), /Its voice/);
+  await says('voice pip expressive');
   const made = await aia.run('export pip --format component --out app/hero.js');
   assert.deepEqual(made.files?.map((f) => f.name), ['hero.js', 'hero.voice', 'hero-2.voice']);
   assert.match(made.text, /hero\.voice \([\d.]+ MB\) and hero-2\.voice \([\d.]+ MB\): keep them beside/);
