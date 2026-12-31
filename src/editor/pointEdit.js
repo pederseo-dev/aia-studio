@@ -16,18 +16,21 @@
 //   round. Unweld makes them separate points again (there is no Weld button: Auto weld does it). A picked point can
 //   be named, and picked points gathered in the point groups of the layer.
 // Each change is one batch, even when it touches several parts.
+// In Animate and Puppet the points are edited where the bones take them (seenDoc in state.js), and keyed where they are
+// before any bone moves them; there nothing welds, as only where a point is can be keyed.
 
 import { findObject } from '../core/document.js';
 import { pointOf } from '../core/points.js';
 import { deletePointsOps, followOps, groupOps, isShared, namePoint, shareTargets as shareTargetsIn, stretchBetween, unweld, weld } from '../core/weld.js';
-import { alignHandle, flipAcross, insertVertex, isSmooth, nearestOnOutline, roundVertex, shapePoint, transformVertices, translate, verticesOf } from '../core/geometry.js';
+import { alignHandle, flipAcross, insertVertex, isSmooth, nearestOnOutline, shapePoint, transformVertices, translate, verticesOf } from '../core/geometry.js';
 import { partData } from '../core/draw.js';
 import { addPainter, paintOverlay, showPreview } from './canvas.js';
 import { isPart } from './schema.js';
-import { addPoint, autoWeld, editPoints, inShownLayer, isLocked, notify, pickPoints, run, select, state } from './state.js';
+import { addPoint, autoWeld, editPoints, inShownLayer, isLocked, notify, pickPoints, run, seenDoc, select, state } from './state.js';
 import { drag, element, screen, svg, toDoc } from './view.js';
 import { IDENTITY, apply } from '../core/geometry.js';
 import { invert, worldOf } from '../core/transform.js';
+import { unposedVertices } from '../core/skeleton.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -49,18 +52,30 @@ const parseKey = (key) => {
   return [key.slice(0, at), Number(key.slice(at + 1))];
 };
 
+/** The document where it is seen (seenDoc), or null. */
+const seenNow = () => state.document && seenDoc(state.document);
+
+/** A part where it is seen. @param {string} id */
+const seenPart = (id) => {
+  const doc = seenNow();
+  return doc ? findObject(doc, id) : undefined;
+};
+
 /**
- * The parts whose points can be edited or welded to: a layer's (the edited one by default), in a shown layer and
- * not locked.
+ * The parts whose points can be edited or welded to, where they are seen: a layer's (the edited one by default), in a
+ * shown layer and not locked.
  * @param {Doc | null} [doc] @param {string | null} [layer]
  */
-function editableParts(doc = state.document, layer = state.editing) {
+function editableParts(doc = seenNow(), layer = state.editing) {
   if (!doc || !layer) return [];
   return doc.objects.filter((o) => o.parent === layer && isPart(o.type) && inShownLayer(o.id) && !isLocked(o.id));
 }
 
 /** From a layer's coordinates to the artboard's (its parts' vertices are in its coordinates). @param {string | null | undefined} layer */
-const layerWorld = (layer) => (state.document && layer ? worldOf(state.document, layer) : IDENTITY);
+const layerWorld = (layer) => {
+  const doc = seenNow();
+  return doc && layer ? worldOf(doc, layer) : IDENTITY;
+};
 /** A point of the artboard in a layer's coordinates. @param {string | null | undefined} layer @param {Point} p */
 export const toLayer = (layer, p) => apply(invert(layerWorld(layer)), p);
 /** A point in a layer's coordinates on the artboard. @param {string | null | undefined} layer @param {Point} p */
@@ -86,31 +101,40 @@ function pickedByPart() {
 
 /** The new vertices of each part when the picked points move by `m`. @param {Matrix} m */
 function movedPicked(m) {
-  const doc = /** @type {Doc} */ (state.document);
   /** @type {Map<string, Vertex[]>} */
   const changes = new Map();
   for (const [id, indices] of pickedByPart()) {
-    const part = findObject(doc, id);
+    const part = seenPart(id);
     if (part) changes.set(id, transformVertices(part, indices, m).vertices);
   }
   return changes;
 }
 
-/** The saved document with some parts' vertices replaced (a preview). @param {Map<string, Vertex[]>} changes */
-function withVertices(changes) {
-  const doc = /** @type {Doc} */ (state.document);
-  return { ...doc, objects: doc.objects.map((o) => (changes.has(o.id) ? { ...o, vertices: changes.get(o.id) } : o)) };
+/** Vertices changed where they are seen, as the working document keeps them. @param {string} id @param {Vertex[]} vertices */
+function unposed(id, vertices) {
+  const working = state.document ? findObject(state.document, id) : undefined;
+  const seen = seenPart(id);
+  return working && seen ? unposedVertices(working, seen, vertices) : vertices;
 }
 
-/** Saves new vertices for one or more parts as one batch. @param {Map<string, Vertex[]>} changes @param {string} note */
+/** The working document with some parts' vertices replaced (a preview). @param {Map<string, Vertex[]>} changes where they are seen */
+function withVertices(changes) {
+  const doc = /** @type {Doc} */ (state.document);
+  return { ...doc, objects: doc.objects.map((o) => (changes.has(o.id) ? { ...o, vertices: unposed(o.id, changes.get(o.id) ?? []) } : o)) };
+}
+
+/** Saves new vertices for one or more parts as one batch. @param {Map<string, Vertex[]>} changes where they are seen @param {string} note */
 function save(changes, note) {
   if (!changes.size) return showPreview(null);
   // The preview stays until the saved document arrives, so the points never jump back to where they were.
   run(
-    [...changes].map(([id, vertices]) => ({ op: 'set', target: id, props: { vertices: vertices.map(roundVertex) } })),
+    [...changes].map(([id, vertices]) => ({ op: 'set', target: id, props: { vertices: unposed(id, vertices) } })),
     { select: state.selected, note },
   ).finally(() => showPreview(null));
 }
+
+/** Whether a dropped point welds: with Auto weld, in Design. */
+const welds = () => autoWeld.on && state.mode === 'design';
 
 /** @param {number} count */
 const pointsWord = (count) => (count > 1 ? `${count} points` : 'a point');
@@ -137,7 +161,7 @@ function pointDown(event, part, index) {
       if (!changes && Math.hypot(dx, dy) < screen(2)) return;
       changes = movedPicked(translate(dx, dy));
       // Auto weld shows where the point would weld if it were dropped here.
-      const target = autoWeld.on && state.points.length === 1 ? weldTargetNear(p, key) : null;
+      const target = welds() && state.points.length === 1 ? weldTargetNear(p, key) : null;
       weldHint = target && weldOps(key, target, e.altKey) ? weldPlace(target) : null;
       hintKind = 'weld';
       hintLayer = state.editing;
@@ -153,7 +177,7 @@ function pointDown(event, part, index) {
       }
       // Auto weld: a point dropped on another point, or on a line of another part, welds to it (Alt: two open
       // ends become one line).
-      if (autoWeld.on && state.points.length === 1) {
+      if (welds() && state.points.length === 1) {
         const target = weldTargetNear(p, key);
         const welded = target && weldOps(key, target, e.altKey);
         if (welded) {
@@ -246,7 +270,7 @@ export function toggleCornersPicked() {
   /** @type {Map<string, Vertex[]>} */
   const changes = new Map();
   for (const [id, indices] of pickedByPart()) {
-    const part = findObject(doc, id);
+    const part = seenPart(id);
     if (!part) continue;
     const vertices = structuredClone(verticesOf(part));
     for (const index of indices) shapePoint(vertices, index, part.closed !== false, corner);
@@ -340,7 +364,7 @@ export function pointEditDown(event) {
   const hit = point ?? knob;
   if (hit) {
     const [id, index, side] = hit.split('|');
-    const part = findObject(doc, id);
+    const part = seenPart(id);
     if (!part) return;
     if (side) return knobDown(event, part, Number(index), /** @type {'in' | 'out'} */ (side));
     return pointDown(event, part, Number(index));
@@ -352,7 +376,7 @@ export function pointEditDown(event) {
   const other = id ? findObject(doc, id) : undefined;
   if (other && isPart(other.type) && !isLocked(other.id)) {
     // A shape of the same layer: all its points; a part of another layer ends point editing and is picked.
-    if (other.parent === state.editing) return partDown(event, other);
+    if (other.parent === state.editing) return partDown(event, seenPart(other.id) ?? other);
     return select(other.id);
   }
   pointMarquee(event);
@@ -393,7 +417,11 @@ export function nudgePoints(dx, dy) {
  */
 export function flipPoints(horizontal) {
   if (!state.editing || !state.points.length) return false;
-  const places = state.points.map((key) => pointAt(key)?.vertex).filter((v) => !!v);
+  const places = state.points.flatMap((key) => {
+    const [id, index] = parseKey(key);
+    const v = verticesOf(seenPart(id) ?? { id, type: 'path', parent: null })[index];
+    return v ? [v] : [];
+  });
   if (!places.length) return false;
   save(movedPicked(flipAcross(places, horizontal)), `Flip ${pointsWord(state.points.length)} ${horizontal ? 'horizontally' : 'vertically'}`);
   return true;
@@ -430,7 +458,7 @@ export function showWeldHint(p, kind = 'weld', layer = state.editing) {
 /** Where a weld target is. @param {WeldTarget} target @returns {Point} */
 export function weldPlace(target) {
   if (!('index' in target)) return target.point;
-  const v = verticesOf(/** @type {DocObject} */ (findObject(/** @type {Doc} */ (state.document), target.part)))[target.index];
+  const v = verticesOf(/** @type {DocObject} */ (seenPart(target.part)))[target.index];
   return { x: v.x, y: v.y };
 }
 
@@ -445,7 +473,7 @@ export function weldTargetNear(p, except, layer = state.editing) {
   const [exceptPart] = except ? parseKey(except) : [''];
   let best = '';
   let bestDistance = layerScreen(layer, WELD_DISTANCE);
-  for (const part of editableParts(state.document, layer)) {
+  for (const part of editableParts(undefined, layer)) {
     for (const [index, v] of verticesOf(part).entries()) {
       const key = keyOf(part.id, index);
       const d = Math.hypot(v.x - p.x, v.y - p.y);
@@ -458,7 +486,7 @@ export function weldTargetNear(p, except, layer = state.editing) {
   if (best) return atOf(best);
   /** @type {{ part: DocObject, segment: number, t: number, point: Point, distance: number } | null} */
   let line = null;
-  for (const part of editableParts(state.document, layer)) {
+  for (const part of editableParts(undefined, layer)) {
     if (part.id === exceptPart) continue;
     const hit = nearestOnOutline(part, p);
     if (hit && hit.distance <= layerScreen(layer, WELD_DISTANCE) && (!line || hit.distance < line.distance)) line = { part, ...hit };
@@ -618,7 +646,7 @@ export function shareTargets(targets) {
 /** The points of a layer as small dots, to weld to while drawing (not editable). @param {SVGGElement} overlay @param {string} layer */
 export function paintLayerPoints(overlay, layer) {
   const size = screen(4);
-  for (const part of editableParts(state.document, layer)) {
+  for (const part of editableParts(undefined, layer)) {
     for (const v of verticesOf(part)) {
       const w = fromLayer(layer, v);
       overlay.append(element('rect', { x: w.x - size / 2, y: w.y - size / 2, width: size, height: size, class: `layer-point${v.ref ? ' shared' : ''}` }));
@@ -635,9 +663,10 @@ export function stopEditing() {
 
 /** @param {SVGGElement} overlay @param {Doc} doc */
 function paintPoints(overlay, doc) {
-  const parts = editableParts(doc);
+  const seen = seenDoc(doc);
+  const parts = editableParts(seen);
   if (!parts.length) return;
-  const w = layerWorld(state.editing);
+  const w = worldOf(seen, state.editing);
   // The outlines are drawn in the layer's coordinates; the points and knobs on the artboard, so they keep their size.
   const outlines = element('g', { transform: `matrix(${w.join(' ')})` });
   for (const part of parts) {

@@ -24,7 +24,7 @@ import { setupDesktopApp } from './desktopApp.js';
 import { api } from './api.js';
 import { setupAbout } from './about.js';
 import { movePuppetPanels, renderPuppetPanels, setupPuppetPanels } from './puppetPanels.js';
-import { deleteChosenKey, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
+import { copyKeys, cutKeys, deletePickedKeys, forgetCopiedKeys, pasteKeys, renderTimeline, setupTimeline, stepKey, togglePlay } from './timeline.js';
 import { toggleScript } from './scriptView.js';
 import { setupImageDrop } from './images.js';
 import { setupNavigation, useSpace, zoomActual, zoomFit, zoomSelection, zoomStep } from './navigate.js';
@@ -103,11 +103,18 @@ document.addEventListener('keydown', (event) => {
   else if (ctrl && key === 'y') redo();
   else if (ctrl && key === 'd') duplicate();
   else if (ctrl && key === 'c') {
-    if (!copy()) return;
+    // In the timeline, its picked keys; Ctrl+V pastes what was copied last.
+    if (!copyKeys()) {
+      if (!copy()) return;
+      forgetCopiedKeys();
+    }
   } else if (ctrl && key === 'x') {
-    if (!cut()) return;
+    if (!cutKeys()) {
+      if (!cut()) return;
+      forgetCopiedKeys();
+    }
   } else if (ctrl && key === 'v') {
-    if (!paste()) return;
+    if (!pasteKeys() && !paste()) return;
   } else if (event.altKey && key === 'w') actions.close();
   else if (state.mode !== 'design' && event.key === 'Enter') togglePlay();
   else if (state.mode !== 'design' && (event.key === ',' || event.key === '.')) stepKey(event.key === ',' ? -1 : 1);
@@ -135,8 +142,8 @@ document.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 1;
     const done = state.editing ? nudgePoints(arrow[0] * step, arrow[1] * step) : nudgeSelection(arrow[0] * step, arrow[1] * step);
     if (!done) return;
-  } else if ((event.key === 'Delete' || event.key === 'Backspace') && deleteChosenKey()) {
-    // the picked key of the timeline was deleted
+  } else if ((event.key === 'Delete' || event.key === 'Backspace') && deletePickedKeys()) {
+    // the picked keys of the timeline were deleted
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
     if (state.editing) deletePoints();
     else deleteSelected();

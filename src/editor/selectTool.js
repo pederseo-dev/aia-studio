@@ -9,17 +9,20 @@
 // part. Parts are only geometry: transforming them rewrites their vertices, in their layer's coordinates.
 // The origin (the crosshair) is what a part or a layer rotates and scales around: drag it to move it, double-click it
 // to bring it back to the center. While dragging, the canvas shows a preview; one batch is saved when released.
-// Everything here is measured on the artboard and turned into each object's own coordinates (core/transform.js).
+// Everything here is measured on the artboard and turned into each object's own coordinates (core/transform.js). In
+// Animate and Puppet, that is where the bones take it (seenDoc in state.js); what is keyed is without what they do.
 
 import { findObject } from '../core/document.js';
 import { IDENTITY, apply, around, bounds, multiply, originOf, rotate, round2, scale, transformPart, translate } from '../core/geometry.js';
 import {
+  boneDeltaOf,
   conjugate,
   contentBounds,
   layerThrough,
   invert,
   isLayer,
   isTransformed,
+  layerMatrix,
   mapBox,
   moveLayerOrigin,
   parentWorldOf,
@@ -33,8 +36,9 @@ import { partsAt } from '../core/pick.js';
 import { resolveDoc } from '../core/points.js';
 import { copyOps } from '../core/copy.js';
 import { partsToMove } from '../core/shapes.js';
+import { unposedVertices } from '../core/skeleton.js';
 import { addPainter, onToolDown, showPreview } from './canvas.js';
-import { editPoints, inShownLayer, isHidden, isLocked, run, select, selectMany, selectedParts, showingNow, shownDoc, state, toggleSelect } from './state.js';
+import { editPoints, inShownLayer, isHidden, isLocked, run, seenDoc, select, selectMany, selectedParts, showingNow, shownDoc, state, toggleSelect } from './state.js';
 import { isPart } from './schema.js';
 import { pointEditDown } from './pointEdit.js';
 import { drag, element, screen, svg, toDoc } from './view.js';
@@ -64,13 +68,30 @@ const onFrame = (b, hx, hy) => ({ x: b.x + ((hx + 1) / 2) * b.width, y: b.y + ((
 
 const isLayerType = (/** @type {string | undefined} */ type) => isLayer({ id: '', type: type ?? '', parent: null });
 
+/** The document where it is seen, as the tools measure it. */
+const seenNow = () => seenDoc(/** @type {Doc} */ (state.document));
+
 /**
- * What the tools transform: the selected layer (its own transform), or the picked parts.
- * @param {Doc | null} [doc] @returns {Subject}
+ * A layer as it is seen: in Animate and Puppet it turns around the pivot it has in the setup, whatever the clip does
+ * to its content.
+ * @param {DocObject} layer
  */
-function subject(doc = state.document) {
+function seenLayer(layer) {
+  const own = state.mode !== 'design' && !originOf(layer) && state.saved ? findObject(state.saved, layer.id) : undefined;
+  if (!own || !state.saved) return layer;
+  const p = layerPivot(state.saved, own);
+  // A spread keeps what its bone does to it.
+  return { ...layer, originX: p.x, originY: p.y };
+}
+
+/**
+ * What the tools transform, where it is seen: the selected layer (its own transform), or the picked parts.
+ * @param {Doc | null} [working] @returns {Subject}
+ */
+function subject(working = state.document) {
+  const doc = working && seenDoc(working);
   const only = doc && state.selection.length === 1 ? findObject(doc, state.selection[0]) : undefined;
-  if (doc && isLayerType(only?.type)) return { parts: [], layer: only && !isLocked(only.id) ? only : null };
+  if (doc && isLayerType(only?.type)) return { parts: [], layer: only && !isLocked(only.id) ? seenLayer(only) : null };
   const ids = new Set(state.selection);
   return { parts: doc ? doc.objects.filter((o) => ids.has(o.id) && isPart(o.type)) : [], layer: null };
 }
@@ -89,7 +110,7 @@ const worldBox = (doc, part) => {
  * frame, so its handles scale along the layer's axes (and the frame turns with it).
  * @param {Subject} s @param {Doc} [doc] @returns {Frame | null}
  */
-function frameOf(s, doc = /** @type {Doc} */ (state.document)) {
+function frameOf(s, doc = seenNow()) {
   if (s.layer) {
     const content = contentBounds(doc, s.layer);
     if (!content) return null;
@@ -97,7 +118,7 @@ function frameOf(s, doc = /** @type {Doc} */ (state.document)) {
     const p = layerPivot(doc, s.layer);
     return {
       box: mapBox(content, around(p, scale(t.scaleX, t.scaleY))),
-      f: multiply(parentWorldOf(doc, s.layer), multiply(translate(t.x, t.y), around(p, rotate(t.rotation)))),
+      f: multiply(multiply(parentWorldOf(doc, s.layer), boneDeltaOf(s.layer) ?? IDENTITY), multiply(translate(t.x, t.y), around(p, rotate(t.rotation)))),
     };
   }
   const boxes = s.parts.map((part) => worldBox(doc, part)).filter((b) => !!b);
@@ -108,8 +129,8 @@ function frameOf(s, doc = /** @type {Doc} */ (state.document)) {
 }
 
 /** The point a subject rotates and scales around, on the artboard: its origin, else the center of its frame. @param {Subject} s @param {Doc} [doc] */
-function pivotOf(s, doc = /** @type {Doc} */ (state.document)) {
-  if (s.layer) return apply(worldOf(doc, s.layer.id), layerPivot(doc, s.layer));
+function pivotOf(s, doc = seenNow()) {
+  if (s.layer) return apply(multiply(parentWorldOf(doc, s.layer), layerMatrix(doc, s.layer)), layerPivot(doc, s.layer));
   const origin = s.parts.length === 1 ? originOf(s.parts[0]) : null;
   if (origin) return apply(worldOf(doc, s.parts[0].id), origin);
   const frame = frameOf(s, doc);
@@ -123,14 +144,21 @@ function pivotOf(s, doc = /** @type {Doc} */ (state.document)) {
  * @returns {Map<string, Record<string, unknown>>}
  */
 function changesFor(s, m) {
-  const doc = /** @type {Doc} */ (state.document);
+  const doc = seenNow();
   /** @type {Map<string, Record<string, unknown>>} */
   const changes = new Map();
   if (s.layer) {
     changes.set(s.layer.id, transformProps(doc, s.layer, layerThrough(doc, s.layer, m).transform));
   }
   // A fill moves the lines it follows (see partsToMove).
-  for (const part of partsToMove(doc, s.parts)) changes.set(part.id, transformPart(part, conjugate(m, worldOf(doc, part.id))));
+  for (const part of partsToMove(doc, s.parts)) {
+    /** @type {Record<string, unknown> & { vertices: import('../core/geometry.js').Vertex[] }} */
+    const props = transformPart(part, conjugate(m, worldOf(doc, part.id)));
+    const working = state.mode === 'design' ? undefined : findObject(/** @type {Doc} */ (state.document), part.id);
+    // A clip keys where the points are, before any bone moves them: a hole stays, and so does the origin.
+    if (working) changes.set(part.id, { vertices: unposedVertices(working, part, props.vertices), ...(props.holes ? { holes: working.holes } : {}) });
+    else changes.set(part.id, props);
+  }
   return changes;
 }
 
@@ -379,12 +407,13 @@ function marquee(event) {
         return;
       }
       const r = rectOf(p);
-      const resolved = resolveDoc(doc);
-      const hits = doc.objects
+      const seen = seenNow();
+      const resolved = resolveDoc(seen);
+      const hits = seen.objects
         .filter((o) => isPart(o.type) && !isLocked(o.id) && inShownLayer(o.id))
         .filter((o) => {
           // What a mask cuts is not there to pick.
-          const b = seenBox(resolved, /** @type {DocObject} */ (findObject(resolved, o.id)), worldBox(doc, o), { showing: showingNow() });
+          const b = seenBox(resolved, /** @type {DocObject} */ (findObject(resolved, o.id)), worldBox(seen, o), { showing: showingNow() });
           return b && b.x <= r.x + r.width && b.x + b.width >= r.x && b.y <= r.y + r.height && b.y + b.height >= r.y;
         })
         .map((o) => o.id);
@@ -453,10 +482,11 @@ const singleTool = (act) => (/** @type {PointerEvent} */ event) => {
 /** @param {Point[]} points @returns {string} a closed polygon as path data */
 const polygon = (points) => `M${points.map((p) => `${p.x} ${p.y}`).join('L')}Z`;
 
-/** The frame around the subject with the handles the tool uses, and its origin. @param {SVGGElement} overlay @param {Doc} doc */
-function paintSelection(overlay, doc) {
+/** The frame around the subject with the handles the tool uses, and its origin. @param {SVGGElement} overlay @param {Doc} working */
+function paintSelection(overlay, working) {
   if (state.editing) return;
-  const s = subject(doc);
+  const doc = seenDoc(working);
+  const s = subject(working);
   if (!hasSubject(s)) return;
   if (s.parts.length > 1) {
     for (const part of s.parts) {

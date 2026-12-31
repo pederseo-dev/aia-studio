@@ -483,6 +483,24 @@ export function shownDoc(doc) {
   return state.saved ? skinned(state.saved, doc) : doc;
 }
 
+/** @type {WeakMap<Doc, { saved: Doc | null, seen: Doc }>} */
+const seenDocs = new WeakMap();
+
+/**
+ * The working document (or a drag's preview of it) where it is seen: in Animate and Puppet, with what the bones move
+ * where they take it. The Transform tools and point editing measure and paint on it, and give back what they change
+ * with `unposedVertices` (skeleton.js). In Design, the same document.
+ * @param {Doc} doc
+ */
+export function seenDoc(doc) {
+  if (state.mode === 'design') return doc;
+  const known = seenDocs.get(doc);
+  if (known && known.saved === state.saved) return known.seen;
+  const seen = resolveDoc(shownDoc(doc));
+  seenDocs.set(doc, { saved: state.saved, seen });
+  return seen;
+}
+
 /**
  * Moves the playhead without telling the panels (playing and scrubbing redraw only the canvas and the timeline).
  * @param {number} t @param {number} [since] playing: the seconds since the clip's start, with the rounds it went

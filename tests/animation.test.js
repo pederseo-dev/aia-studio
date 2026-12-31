@@ -15,7 +15,7 @@ import { drawDocument, toSvg } from '../src/core/draw.js';
 import { resolveDoc } from '../src/core/points.js';
 import { ANIMATABLE, eased, evaluate, localTime, paramsAt, poseWeights, rigOf, trackValue } from '../src/core/pose.js';
 import { posedDoc, skinned, withValues } from '../src/core/skeleton.js';
-import { easedKeys, keyedBatch, movedKeys, ownValue, paramOffsets, poseEntries, setupEntries, withStop, withoutDrivers } from '../src/core/clips.js';
+import { copiedKeys, easedKeys, easedPicked, keyedBatch, keysWhere, movedKeys, ownValue, paramOffsets, pastedKeys, poseEntries, setupEntries, shiftedKeys, withStop, withoutDrivers, withoutPicked } from '../src/core/clips.js';
 import { worldOf } from '../src/core/transform.js';
 import { findObject } from '../src/core/document.js';
 import { contractOf } from '../src/core/contract.js';
@@ -829,4 +829,32 @@ test('a scene’s frames as a video: once ends on its last moment, a loop goes o
   const doc = /** @type {any} */ ({ meta: { width: 800, height: 605 }, objects: [{ id: 'a', type: 'clip' }, { id: 'p', type: 'clip', usage: 'puppet' }] });
   assert.deepEqual(scenesOf(doc).map((o) => o.id), ['a']);
   assert.deepEqual(filmSize(doc, 0.5), { width: 400, height: 303 });
+});
+
+test('keys picked one by one: moved together, curved, taken away, copied and pasted', () => {
+  const doc = applyOps(schema, newDocument(), [
+    { op: 'create', type: 'skeleton', id: 'body' },
+    { op: 'create', type: 'bone', id: 'arm', parent: 'body' },
+    { op: 'create', type: 'param', id: 'mood', props: { kind: 'number' } },
+    { op: 'create', type: 'clip', id: 'one', props: { usage: 'puppet', duration: 2, tracks: { arm: { rotation: [{ t: 0, value: 0 }, { t: 0.5, value: 10, ease: 'smooth' }, { t: 1, value: 20 }], x: [{ t: 0.5, value: 3 }] }, mood: { value: [{ t: 1, value: 1 }] } } } },
+    { op: 'create', type: 'clip', id: 'two', props: { duration: 2, tracks: { arm: { rotation: [{ t: 0.3, value: 5, ease: 'step' }] } } } },
+  ]).document;
+  const clip = (/** @type {string} */ id) => /** @type {any} */ (doc.objects.find((o) => o.id === id));
+  const { tracks } = clip('one');
+  const late = keysWhere(tracks, (k) => k.t >= 0.5);
+  assert.equal(late.length, 4);
+
+  // Together, over each other's old places; not over one that is not picked.
+  const moved = shiftedKeys(tracks, late, 0.5);
+  assert.deepEqual(moved.arm.rotation, [{ t: 0, value: 0 }, { t: 1, value: 10, ease: 'smooth' }, { t: 1.5, value: 20 }]);
+  assert.throws(() => shiftedKeys(tracks, late, -0.5), /arm.rotation already has a key at 0 s/);
+  assert.deepEqual(withoutPicked(tracks, late), { arm: { rotation: [{ t: 0, value: 0 }] } });
+  assert.deepEqual(easedPicked(tracks, late, 'linear').arm.rotation[1], { t: 0.5, value: 10 });
+
+  // Pasted with the first at the time asked, over a key that is there; a scene takes no params.
+  const copied = copiedKeys(tracks, late);
+  const pasted = pastedKeys(doc, clip('two'), copied, 0.3);
+  assert.deepEqual(pasted.tracks, { arm: { rotation: [{ t: 0.3, value: 10, ease: 'smooth' }, { t: 0.8, value: 20 }], x: [{ t: 0.3, value: 3 }] } });
+  assert.deepEqual([pasted.pasted.length, pasted.left], [3, ['mood.value']]);
+  assert.deepEqual(pastedKeys(doc, clip('one'), copied, 1).left, []);
 });

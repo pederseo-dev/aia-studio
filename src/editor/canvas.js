@@ -7,7 +7,7 @@ import { drawDocument, partData } from '../core/draw.js';
 import { syncShared } from '../core/points.js';
 import { hidesAll } from '../core/edges.js';
 import { assetUrl } from './images.js';
-import { showingNow, shownDoc, state } from './state.js';
+import { seenDoc, showingNow, shownDoc, state } from './state.js';
 import { area, element, screen, svg, view } from './view.js';
 import { placeView, screenSize, showZoom, sizeChanged } from './navigate.js';
 
@@ -82,7 +82,7 @@ export function render() {
   const content = element('g', { class: 'content' });
   content.append(...drawing.nodes.map(toElement));
   if (GHOST_TOOLS.includes(state.tool)) {
-    addGhosts(content, doc);
+    addGhosts(content, seenDoc(doc));
     addLineHits(content, doc);
   }
   overlay = /** @type {SVGGElement} */ (element('g', { class: 'overlay' }));

@@ -11,7 +11,7 @@
 // the runtime.
 
 import { childrenOf, findObject, subtree } from './document.js';
-import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, round2, verticesOf } from './geometry.js';
+import { apply, applyVector, bounds, holesOf, IDENTITY, multiply, originOf, round2, roundVertex, verticesOf } from './geometry.js';
 import { bendOf, chainsOf, nearAngle, ownFrame, sideOf, solved, targetsError, turnsTo } from './ik.js';
 import { pointOf, storedVertex } from './points.js';
 import { BONE_DELTA, contentBounds, invert, isLayer, isTransformed, layerMatrix, pivotOf, worldOf } from './transform.js';
@@ -182,6 +182,38 @@ export function skinned(setup, working) {
   return posed;
 }
 
+/** How the bones move each vertex of a posed part, in its layer's coordinates (set by `skinned` on its copies; never saved). */
+const POINT_MOVE = Symbol('pointMove');
+
+/** How far a vertex may be from where it was and still be the same one: what rounding to a hundredth moves it. */
+const SAME_PLACE = 0.0051;
+
+/** @param {Point | undefined} a @param {Point | undefined} b */
+const samePlace = (a, b) => Math.abs((a?.x ?? 0) - (b?.x ?? 0)) < SAME_PLACE && Math.abs((a?.y ?? 0) - (b?.y ?? 0)) < SAME_PLACE;
+
+/** @param {Vertex} a @param {Vertex} b */
+const sameVertex = (a, b) => samePlace(a, b) && samePlace(a.in, b.in) && samePlace(a.out, b.out);
+
+/**
+ * The vertices a tool changed where a part is seen (posed by its bones), back where the working document keeps them:
+ * before any bone moves them, which is what a clip keys. Those it did not change are the working part's own.
+ * @param {DocObject} working the part in the working document @param {DocObject} seen the same part posed (skinned)
+ * @param {Vertex[]} vertices the seen part's, changed; one more when a point was added
+ * @returns {Vertex[]}
+ */
+export function unposedVertices(working, seen, vertices) {
+  const [own, posed] = [verticesOf(working), verticesOf(seen)];
+  const added = vertices.length - posed.length;
+  const moveOf = /** @type {((v: Vertex) => Matrix | null) | undefined} */ (/** @type {any} */ (seen)[POINT_MOVE]);
+  return vertices.map((v, i) => {
+    for (const k of added > 0 ? [i, i - added] : [i]) if (posed[k] && sameVertex(posed[k], v)) return own[k];
+    const m = moveOf?.(v);
+    if (!m) return roundVertex(v);
+    const back = invert(m);
+    return roundVertex({ ...turnHandles(v, back), ...apply(back, v) });
+  });
+}
+
 /**
  * @typedef {{ layer: DocObject, bones: DocObject[], members: DocObject[], setupFrames: Map<string, Matrix>, setupOf: Map<string, Matrix>, chains: import('./ik.js').Chain[] }} BoneLayerRig
  * @typedef {{ layers: BoneLayerRig[], byId: Map<string, DocObject>, pivot: (layer: DocObject) => Point }} BoneRig
@@ -288,20 +320,23 @@ function poseBoneLayer(posed, copies, layerRig, rig) {
       }
       return /** @type {Matrix | null} */ (maps.get(bone));
     };
+    /** How its bone moves a vertex: a shared one goes with its owner's. @param {Vertex} v */
+    const moveOf = (v) => {
+      if (!v.ref) return mapOf(pointBone(o, v));
+      const [partId, name] = String(v.ref).split('.');
+      const owner = rig.byId.get(partId);
+      const vertex = owner ? verticesOf(owner).find((w) => w.name === name) : undefined;
+      return owner && vertex ? mapOf(pointBone(owner, vertex)) : null;
+    };
     /** @param {Vertex} v @returns {Vertex} */
     const moved = (v) => {
-      if (v.ref) {
-        // Where it is comes from its owner (resolveDoc); its handles turn with the owner's bone. The owner is in the
-        // same layer, whose own bone the layer's delta already applies.
-        const [partId, name] = String(v.ref).split('.');
-        const owner = rig.byId.get(partId);
-        const vertex = owner ? verticesOf(owner).find((w) => w.name === name) : undefined;
-        const m = owner && vertex ? mapOf(pointBone(owner, vertex)) : null;
-        return m ? turnHandles(v, m) : v;
-      }
-      const m = mapOf(pointBone(o, v));
-      return m ? { ...turnHandles(v, m), ...apply(m, v) } : v;
+      const m = moveOf(v);
+      if (!m) return v;
+      // Where a shared one is comes from its owner (resolveDoc); its handles turn with the owner's bone. The owner is
+      // in the same layer, whose own bone the layer's delta already applies.
+      return v.ref ? turnHandles(v, m) : { ...turnHandles(v, m), ...apply(m, v) };
     };
+    /** @type {any} */ (copy)[POINT_MOVE] = moveOf;
     copy.vertices = verticesOf(copy).map(moved);
     if (holesOf(o).length) copy.holes = holesOf(o).map((hole) => hole.map(moved));
   }

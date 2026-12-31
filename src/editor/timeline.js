@@ -4,9 +4,11 @@
 // play and next key in the middle; the keying tools on the right. Then an «All keys» row to see the rhythm,
 // and the channels of what is selected, all of them, keyed or not (Position and Scale as one row each), every key a
 // ◆ colored by the curve leaving it. Several selected things are groups that fold (the main one open). With nothing
-// selected, the rows are what the clip animates, to pick it. A click or a drag on the ruler or the rows moves the
-// playhead. Keying, as v1's: a click on a key picks it (its curve and Delete key show on the bar's right, Del deletes it)
-// and a drag moves it; a ◆ of All keys or of an object's row drags that whole moment. ◆ Key keys the selection at the
+// selected, the rows are what the clip animates, to pick it. A drag on the ruler, or a click on it or on the rows,
+// moves the playhead. Keying: a click on a key picks it (Shift: adds it or takes it out) and a drag moves all the picked
+// ones; a ◆ of All keys or of an object's row is that whole moment. A drag from an empty place of the rows picks the keys
+// in its box, as Moho's (Shift: adds them). The curve of the picked keys, Copy and Delete show on the bar's right (Del;
+// Ctrl+C, Ctrl+X), and Ctrl+V pastes them with the first one at the playhead, in this clip or another. ◆ Key keys the selection at the
 // playhead, ◆ Setup the setup's values of all the clip animates, ◆ Pose… what a pose sets; a channel's ◇ keys it and
 // × deletes its track. Scale keys makes a new Length stretch the keys. A clip that holds shows its round as a band, with a
 // mark at each end on the ruler to drag.
@@ -15,7 +17,7 @@ import { findObject } from '../core/document.js';
 import { drawingAt, drawingsOf, endOf, keyDrawing, unseenKeys } from '../core/drawings.js';
 import { ANIMATABLE, EASES, HOLD, NOW_AND_THEN, easeError, holdOf, isPose, isScene, isPuppet, localTime, setupValue, tracksOf } from '../core/pose.js';
 import { scenesOf } from '../core/film.js';
-import { easedKeys, keyTimes, movedKeys, ownValue, paramEntries, poseEntries, roundTime, sameTime, scaledHold, scaledTracks, setupEntries, withKeys, withoutKeys } from '../core/clips.js';
+import { copiedKeys, easedPicked, hasKey, keyTimes, keysWhere, ownValue, paramEntries, pastedKeys, poseEntries, roundTime, sameTime, scaledHold, scaledTracks, setupEntries, shiftedKeys, withKeys, withoutKeys, withoutPicked } from '../core/clips.js';
 import { FADE } from '../core/live.js';
 import { targetsOf } from '../core/skeleton.js';
 import { icon } from './icons.js';
@@ -27,6 +29,7 @@ import { renameInline } from './rename.js';
  * @typedef {import('../core/document.js').DocObject} DocObject
  * @typedef {import('../core/pose.js').Key} Key
  * @typedef {import('../core/pose.js').Tracks} Tracks
+ * @typedef {import('../core/clips.js').KeyAt} KeyAt
  * @typedef {{ label: string, target: string, props: string[] }} Channel a row: one property, or two shown as one
  */
 
@@ -97,8 +100,10 @@ function valueText(v, prop) {
 /** @type {Set<string>} the groups folded or unfolded by hand this session (by object id): those differ from the default */
 const toggled = new Set();
 
-/** @type {{ clip: string, channel: Channel, t: number } | null} the picked key (of one channel, at one time) */
-let chosen = null;
+/** @type {{ clip: string, keys: KeyAt[] }} the picked keys, and their clip */
+let picked = { clip: '', keys: [] };
+/** @type {import('../core/clips.js').CopiedKey[]} what Ctrl+C copied of a timeline, until something else is copied */
+let copied = [];
 /** Scale keys: a new Length stretches the keys (remembered while the editor is open, as v1's). */
 let scaleKeys = false;
 
@@ -149,13 +154,84 @@ function keySelection(clip) {
   return keyAtPlayhead(clip, entries, objects.length === 1 ? String(objects[0]?.id) : `${objects.length} objects`);
 }
 
-/** Deletes the picked key (Del, or Delete key). */
-export function deleteChosenKey() {
+/** The picked keys the open clip still has. @param {DocObject} clip */
+function pickedOf(clip) {
+  if (picked.clip !== clip.id) return [];
+  return keysWhere(tracksOf(clip), (k) => hasKey(picked.keys, k.target, k.property, k.t));
+}
+
+/** Picks keys of a clip. @param {DocObject} clip @param {KeyAt[]} keys */
+const pickKeys = (clip, keys) => (picked = { clip: clip.id, keys });
+
+/** Some picked keys with others added, or taken out when they were all there (Shift). @param {KeyAt[]} now @param {KeyAt[]} keys */
+function toggledKeys(now, keys) {
+  const others = keys.filter((k) => !hasKey(now, k.target, k.property, k.t));
+  return others.length ? [...now, ...others] : now.filter((k) => !hasKey(keys, k.target, k.property, k.t));
+}
+
+/** Some keys, in a few words: one channel's by its name, or how many moments. @param {KeyAt[]} keys */
+function keysText(keys) {
+  const targets = [...new Set(keys.map((k) => k.target))];
+  const times = [...new Set(keys.map((k) => short(k.t)))];
+  const what = targets.length > 1 ? `${targets.length} things` : `${targets[0]} ${[...new Set(keys.map((k) => k.property))].join(', ')}`;
+  return `${what} @ ${times.length > 1 ? `${times.length} times` : `${times[0]} s`}`;
+}
+
+/** The open clip and its picked keys, when the keyboard is in the timeline. */
+function keysInHand() {
   const clip = openClipObject();
-  if (!chosen || !clip || chosen.clip !== clip.id || !panel.contains(document.activeElement)) return false;
-  const { channel, t } = chosen;
-  chosen = null;
-  void setTracks(clip, withoutKeys(tracksOf(clip), t, namesOf(channel)).tracks, `${clip.id}: delete key ${channel.target} ${channel.label} at ${short(t)} s`);
+  const keys = clip && state.mode !== 'design' && panel.contains(document.activeElement) ? pickedOf(clip) : [];
+  return clip && keys.length ? { clip, keys } : null;
+}
+
+/** Deletes the picked keys (Del, or Delete). @param {string} [verb] */
+export function deletePickedKeys(verb = 'delete') {
+  const hand = keysInHand();
+  if (!hand) return false;
+  pickKeys(hand.clip, []);
+  void setTracks(hand.clip, withoutPicked(tracksOf(hand.clip), hand.keys), `${hand.clip.id}: ${verb} ${keysText(hand.keys)}`);
+  return true;
+}
+
+/** Copies the picked keys (Ctrl+C in the timeline). */
+export function copyKeys() {
+  const hand = keysInHand();
+  if (!hand) return false;
+  copied = copiedKeys(tracksOf(hand.clip), hand.keys);
+  // Its buttons are built again: the keyboard stays in the timeline.
+  panel.focus();
+  renderTimeline();
+  return true;
+}
+
+/** Copies the picked keys and deletes them (Ctrl+X in the timeline). */
+export const cutKeys = () => copyKeys() && deletePickedKeys('cut');
+
+/** Something else was copied: Ctrl+V is not the keys' any more. */
+export function forgetCopiedKeys() {
+  if (!copied.length) return;
+  copied = [];
+  renderTimeline();
+}
+
+/** Pastes the copied keys in the open clip, the first one at the playhead, and picks them. */
+export function pasteKeys() {
+  const clip = openClipObject();
+  if (!copied.length || !clip || !state.saved || state.mode === 'design' || state.live) return false;
+  if (state.playing) stop();
+  const { tracks, pasted, left } = pastedKeys(state.saved, clip, copied, state.time);
+  const without = left.length ? `Not pasted: ${left.join(', ')} (${isPuppet(clip) ? 'not in this document' : 'not in this document, or a parameter, which a scene does not key'})` : '';
+  if (!pasted.length) {
+    notify(without);
+    return true;
+  }
+  pickKeys(clip, pasted);
+  panel.focus();
+  const end = Math.max(...pasted.map((k) => k.t));
+  const longer = end > Number(clip.duration ?? 1) + 1e-9 ? { duration: end } : {};
+  void setTracks(clip, tracks, `${clip.id}: paste ${keysText(pasted)}`, longer).then(() => {
+    if (without && !state.notice) notify(without);
+  });
   return true;
 }
 
@@ -176,22 +252,18 @@ function askBezier(current) {
 }
 
 /**
- * The picked key's tools, on the bar's right: its curve and Delete key.
+ * The picked keys' tools, on the bar's right: their curve, Copy and Delete.
  * @param {DocObject} clip @param {Tracks} tracks
  */
 function chosenTools(clip, tracks) {
-  if (!chosen || chosen.clip !== clip.id) return [];
-  const { channel, t } = chosen;
-  const keys = channel.props.flatMap((p) => (tracks[channel.target]?.[p] ?? []).filter((k) => sameTime(k.t, t)));
-  if (!keys.length) {
-    chosen = null;
-    return [];
-  }
+  const at = pickedOf(clip);
+  if (!at.length) return [];
+  const keys = at.flatMap(({ target, property, t }) => (tracks[target]?.[property] ?? []).filter((k) => sameTime(k.t, t)));
   const curves = [...new Set(keys.map((k) => JSON.stringify(k.ease ?? 'linear')))];
   const first = keys[0].ease ?? 'linear';
   const current = curves.length > 1 ? 'mixed' : Array.isArray(first) ? 'custom' : first;
   const curve = /** @type {HTMLSelectElement} */ (el('select'));
-  curve.title = 'The curve of the stretch leaving this key';
+  curve.title = at.length > 1 ? 'The curve of the stretch leaving each picked key' : 'The curve of the stretch leaving this key';
   if (current === 'mixed') curve.add(new Option('(mixed)', 'mixed'));
   for (const name of EASES) curve.add(new Option(name, name));
   if (Array.isArray(first) && current === 'custom') curve.add(new Option(`cubic-bezier(${first.join(', ')})`, 'custom'));
@@ -202,59 +274,140 @@ function chosenTools(clip, tracks) {
     const ease = curve.value === 'edit' ? askBezier(first) : curve.value === 'custom' || curve.value === 'mixed' ? null : /** @type {any} */ (curve.value);
     if (!ease) return renderTimeline();
     const name = Array.isArray(ease) ? `cubic-bezier(${ease.join(', ')})` : ease;
-    void setTracks(clip, easedKeys(tracksOf(clip), t, namesOf(channel), ease).tracks, `${clip.id}: ${name} at ${short(t)} s`);
+    void setTracks(clip, easedPicked(tracksOf(clip), at, ease), `${clip.id}: ${name}, ${keysText(at)}`);
   });
-  const label = el('label', 'tl-field tl-chosen', `${channel.target} ${channel.label} @ ${short(t)} s `);
+  const label = el('label', 'tl-field tl-chosen', `${keysText(at)} `);
   label.append(curve);
-  const remove = /** @type {HTMLButtonElement} */ (el('button', 'tl-text', 'Delete key'));
-  remove.type = 'button';
-  remove.title = 'Delete this key (Del)';
-  remove.addEventListener('click', () => {
-    panel.focus();
-    deleteChosenKey();
-  });
-  return [label, remove];
+  /** @param {string} text @param {string} title @param {() => unknown} act */
+  const button = (text, title, act) => {
+    const b = /** @type {HTMLButtonElement} */ (el('button', 'tl-text', text));
+    b.type = 'button';
+    b.title = title;
+    b.addEventListener('click', () => {
+      panel.focus();
+      act();
+    });
+    return b;
+  };
+  return [label, button('Copy', 'Copy the picked keys (Ctrl+C); Ctrl+V pastes them at the playhead', copyKeys), button('Delete', 'Delete the picked keys (Del)', deletePickedKeys)];
+}
+
+/** A ◆ of the rows, and the keys it stands for. @typedef {{ key: HTMLElement, at: KeyAt[] }} Diamond */
+
+/** @type {Diamond[]} the ◆ of the timeline as it was built last */
+let diamonds = [];
+
+/** Marks the ◆ whose keys are all picked. @param {KeyAt[]} keys */
+function markPicked(keys) {
+  for (const { key, at } of diamonds) key.classList.toggle('chosen', at.length > 0 && at.every((k) => hasKey(keys, k.target, k.property, k.t)));
 }
 
 /**
- * Drags a key (a channel's) or a moment (`channel` null: every key at that time of the tracks `which` names, all of
- * them when it is empty) along its lane; a click without moving goes there (and picks the channel's key).
- * @param {PointerEvent} event @param {DocObject} clip @param {Channel | null} channel @param {string[]} which
- * @param {number} t0 @param {HTMLElement} key @param {number} pxPerSecond
+ * A press on a ◆: a click picks its keys and goes there (Shift: adds them to the picked ones, or takes them out); a
+ * drag moves every picked key, these alone when they were not picked.
+ * @param {PointerEvent} event @param {DocObject} clip @param {KeyAt[]} at the keys it stands for @param {number} t0
+ * @param {number} pxPerSecond
  */
-function dragKey(event, clip, channel, which, t0, key, pxPerSecond) {
+function dragKey(event, clip, at, t0, pxPerSecond) {
   if (event.button !== 0) return;
   event.stopPropagation();
   event.preventDefault();
   if (state.playing) stop();
   panel.focus();
-  const duration = Number(clip.duration ?? 1);
+  const before = pickedOf(clip);
+  if (event.shiftKey) {
+    pickKeys(clip, toggledKeys(before, at));
+    return renderTimeline();
+  }
+  const together = at.every((k) => hasKey(before, k.target, k.property, k.t)) ? before : at;
+  const times = together.map((k) => k.t);
+  const [least, most] = [-Math.min(...times), Number(clip.duration ?? 1) - Math.max(...times)];
+  // The ◆ that go along: those with a key among them.
+  const along = diamonds.filter((d) => d.at.some((k) => hasKey(together, k.target, k.property, k.t))).map(({ key }) => ({ key, left: parseFloat(key.style.left) }));
   const x0 = event.clientX;
-  const left0 = parseFloat(key.style.left);
-  let t = t0;
+  let by = 0;
   let moved = false;
   /** @param {PointerEvent} e */
   const move = (e) => {
     if (!moved && Math.abs(e.clientX - x0) < 3) return;
+    if (!moved) markPicked(together);
     moved = true;
-    t = Math.min(duration, Math.max(0, Math.round((t0 + (e.clientX - x0) / pxPerSecond) * 100) / 100));
-    key.style.left = `${left0 + (t - t0) * pxPerSecond}px`;
-    key.title = `${short(t)} s`;
+    // The pressed ◆ lands on hundredths; the others keep their distance to it.
+    by = Math.min(most, Math.max(least, Math.round((t0 + (e.clientX - x0) / pxPerSecond) * 100) / 100 - t0));
+    for (const { key, left } of along) key.style.left = `${left + by * pxPerSecond}px`;
   };
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
-    if (channel) chosen = { clip: clip.id, channel, t: moved ? roundTime(t) : t0 };
-    if (!moved || sameTime(t, t0)) return setTime(t0);
+    if (!moved) {
+      pickKeys(clip, at);
+      return setTime(t0);
+    }
+    pickKeys(clip, together);
+    if (sameTime(by, 0)) return setTime(t0);
     try {
-      const next = movedKeys(tracksOf(clip), t0, t, channel ? namesOf(channel) : which).tracks;
-      atTime(t);
-      void setTracks(clip, next, `${clip.id}: move ${channel ? `${channel.target} ${channel.label} key` : which.length ? `${which[0].split('.')[0]} keys` : 'keys'} ${short(t0)} → ${short(t)} s`);
+      const next = shiftedKeys(tracksOf(clip), together, by);
+      pickKeys(clip, together.map((k) => ({ ...k, t: roundTime(k.t + by) })));
+      atTime(t0 + by);
+      void setTracks(clip, next, `${clip.id}: move ${keysText(together)} by ${short(by)} s`);
     } catch (error) {
-      if (channel) chosen = { clip: clip.id, channel, t: t0 };
       notify(/** @type {Error} */ (error).message);
     }
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+/**
+ * A press on an empty place of the rows: a drag picks the keys in its box (Shift: adds them to the picked ones); a click
+ * lets go of the picked ones and moves the playhead there.
+ * @param {PointerEvent} event @param {DocObject} clip @param {HTMLElement} rows @param {(e: PointerEvent) => number} timeAt
+ */
+function boxKeys(event, clip, rows, timeAt) {
+  panel.focus();
+  const before = event.shiftKey ? pickedOf(clip) : [];
+  /** Where the pointer is in the rows, scrolled or not. @param {PointerEvent} e */
+  const place = (e) => {
+    const box = rows.getBoundingClientRect();
+    return { x: e.clientX - box.left + rows.scrollLeft, y: e.clientY - box.top + rows.scrollTop };
+  };
+  const start = place(event);
+  const frame = el('div', 'tl-marquee');
+  /** @type {KeyAt[] | null} */
+  let inside = null;
+  /** @param {PointerEvent} e */
+  const move = (e) => {
+    const p = place(e);
+    if (!inside && Math.hypot(p.x - start.x, p.y - start.y) < 3) return;
+    if (!inside) rows.append(frame);
+    const [left, right] = [Math.min(start.x, p.x), Math.max(start.x, p.x)];
+    const [top, bottom] = [Math.min(start.y, p.y), Math.max(start.y, p.y)];
+    Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+    const box = rows.getBoundingClientRect();
+    /** @type {KeyAt[]} */
+    const keys = [...before];
+    for (const { key, at } of diamonds) {
+      const k = key.getBoundingClientRect();
+      const [kx, ky] = [(k.left + k.right) / 2 - box.left + rows.scrollLeft, (k.top + k.bottom) / 2 - box.top + rows.scrollTop];
+      if (kx < left || kx > right || ky < top || ky > bottom) continue;
+      keys.push(...at.filter((a) => !hasKey(keys, a.target, a.property, a.t)));
+    }
+    inside = keys;
+    markPicked(keys);
+  };
+  const up = (/** @type {PointerEvent} */ e) => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    frame.remove();
+    if (inside) {
+      pickKeys(clip, inside);
+      return renderTimeline();
+    }
+    if (!event.shiftKey) pickKeys(clip, []);
+    setTime(timeAt(e));
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
@@ -458,6 +611,7 @@ function moveTimeline(now) {
 export function renderTimeline() {
   const doc = state.document;
   followers = [];
+  diamonds = [];
   if (state.mode === 'design' || !doc) {
     if (frame !== null) stop();
     panel.replaceChildren();
@@ -599,7 +753,7 @@ export function renderTimeline() {
     button('nextKey', 'Next key, or the end (.)', () => stepKey(1)),
   );
 
-  // The keying tools: ◆ Key, ◆ Pose…, ◆ Setup, and the picked key's curve and Delete key.
+  // The keying tools: ◆ Key, ◆ Pose…, ◆ Setup, and the picked keys' curve, Copy and Delete.
   /** @param {string} text @param {string} title @param {() => void} onClick */
   const textButton = (text, title, onClick) => {
     const b = /** @type {HTMLButtonElement} */ (el('button', 'tl-text', text));
@@ -609,6 +763,7 @@ export function renderTimeline() {
     return b;
   };
   right.append(...chosenTools(clip, tracks));
+  if (copied.length) right.append(textButton('Paste', `Paste the copied keys (${copied.length}), the first at the playhead (Ctrl+V)`, () => void pasteKeys()));
   right.append(textButton('◆ Key', 'Key the selection at the playhead: what it already animates or, when nothing yet, a bone’s rotation and a layer’s position and rotation', () => void keySelection(clip)));
   const saved = /** @type {Doc} */ (state.saved);
   // Poses first, then the puppet clips (what each sets at its end).
@@ -666,10 +821,10 @@ export function renderTimeline() {
    * A row: its name (and value at the playhead, which follows it), and its keys.
    * @param {string} label @param {{ t: number, eases: string[] }[]} keys
    * @param {{ className?: string, value?: () => string, onName?: () => void, title?: string, channel?: Channel, which?: string[] }} [options]
-   *   channel: a channel's row (its keys are picked and dragged alone, ◇ keys it, × deletes its track); which: the
-   *   tracks a ◆ of this row drags together (a moment)
+   *   channel: a channel's row (◇ keys it, × deletes its track); which: the tracks a ◆ of this row stands for, at its
+   *   time (a channel's own; every one when it is empty)
    */
-  const row = (label, keys, { className = '', value, onName, title, channel, which = [] } = {}) => {
+  const row = (label, keys, { className = '', value, onName, title, channel, which = channel ? namesOf(channel) : [] } = {}) => {
     const r = el('div', `tl-row ${className}${keys.length ? '' : ' unkeyed'}`);
     const nameCell = el('div', 'tl-name');
     const text = el('span', 'tl-label', label);
@@ -702,7 +857,6 @@ export function renderTimeline() {
         remove.title = `Delete the whole ${channel.label} track of ${channel.target} (all its keys)`;
         remove.addEventListener('click', (event) => {
           event.stopPropagation();
-          if (chosen?.channel.target === channel.target && chosen.channel.label === channel.label) chosen = null;
           void setTracks(clip, withoutKeys(tracks, undefined, namesOf(channel)).tracks, `${clip.id}: delete ${channel.target} ${channel.label} track`);
         });
         nameCell.append(remove);
@@ -710,20 +864,21 @@ export function renderTimeline() {
     }
     const lane = el('div', 'tl-lane');
     for (const k of keys) {
-      const picked = !!channel && !!chosen && chosen.clip === clip.id && chosen.channel.target === channel.target && chosen.channel.label === channel.label && sameTime(chosen.t, k.t);
-      const key = /** @type {HTMLButtonElement} */ (el('button', `tl-key ${easeClass(k.eases)}${picked ? ' chosen' : ''}`));
+      const key = /** @type {HTMLButtonElement} */ (el('button', `tl-key ${easeClass(k.eases)}`));
       key.type = 'button';
       followers.push(() => key.classList.toggle('current', sameTime(k.t, state.time)));
       key.style.left = `${x(k.t)}px`;
       key.title = channel
-        ? `${short(k.t)} s (${[...new Set(k.eases)].join(', ')}). Click to pick it; drag to move it.`
-        : `Keys at ${short(k.t)} s. Click to go there; drag to move them all.`;
+        ? `${short(k.t)} s (${[...new Set(k.eases)].join(', ')}). Click to pick it (Shift: add it); drag to move the picked keys.`
+        : `Keys at ${short(k.t)} s. Click to pick them all (Shift: add them); drag to move them.`;
       if (channel && n) {
         const by = namesOf(channel).map((name) => unseen.get(`${name} ${k.t}`)).find((t) => t !== undefined);
         key.classList.toggle('unseen', by !== undefined);
         key.title += by !== undefined ? ` Not seen: the key at ${short(by)} s falls in the same drawing.` : ` Shows in the drawing at ${short(keyDrawing(k.t, n, endOf(clip)))} s.`;
       }
-      key.addEventListener('pointerdown', (event) => dragKey(event, clip, channel ?? null, which, k.t, key, pps));
+      const at = keysWhere(tracks, (a) => sameTime(a.t, k.t) && (!which.length || which.includes(`${a.target}.${a.property}`)));
+      diamonds.push({ key, at });
+      key.addEventListener('pointerdown', (event) => dragKey(event, clip, at, k.t, pps));
       lane.append(key);
     }
     r.append(nameCell, lane);
@@ -791,7 +946,9 @@ export function renderTimeline() {
     }
   }
 
-  // The playhead, over the lanes; a press on the ruler or a lane moves it, and a drag scrubs.
+  markPicked(pickedOf(clip));
+
+  // The playhead, over the lanes; a press on the ruler moves it, and a drag scrubs. On the rows, a drag is a box.
   const head = el('div', 'tl-playhead');
   movePlayhead = () => {
     head.style.left = `${LABEL + x(Math.min(state.time, duration))}px`;
@@ -801,13 +958,19 @@ export function renderTimeline() {
   for (const follow of followers) follow();
   rows.append(head);
   rows.addEventListener('pointerdown', (event) => {
-    const lanes = /** @type {Element} */ (event.target).closest('.tl-lane');
-    if (!lanes || event.button !== 0) return;
-    if (state.playing) stop();
+    const target = /** @type {Element} */ (event.target);
     const box = rows.getBoundingClientRect();
+    // Under the last row too, past the names and out of the scrollbars.
+    const under = target === rows && event.clientX > box.left + LABEL && event.clientX < box.left + rows.clientWidth && event.clientY < box.top + rows.clientHeight;
+    if ((!target.closest('.tl-lane') && !under) || event.button !== 0) return;
+    if (state.playing) stop();
     /** @param {PointerEvent} e */
     // To a hundredth of a second, so keys land on round times (frames come with the export's fps, part 7).
     const timeAt = (e) => Math.min(duration, Math.max(0, Math.round(((e.clientX - box.left - LABEL - PAD + rows.scrollLeft) / pps) * 100) / 100));
+    if (!target.closest('.tl-ruler')) {
+      event.preventDefault();
+      return boxKeys(event, clip, rows, timeAt);
+    }
     // While scrubbing only the canvas and the playhead follow (the rows stay, holding the pointer); then everything.
     /** @param {PointerEvent} e */
     const scrub = (e) => {
@@ -838,7 +1001,7 @@ export function renderTimeline() {
 export function setupTimeline(redrawCanvas) {
   drawCanvas = redrawCanvas;
   // A press outside the timeline takes the focus from it (the canvas cancels its pointerdown, so the browser does not):
-  // then Del deletes objects again, not the picked key.
+  // then Del deletes objects again, not the picked keys.
   document.addEventListener(
     'pointerdown',
     (event) => {

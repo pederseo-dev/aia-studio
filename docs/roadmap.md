@@ -518,6 +518,20 @@ the same in the timeline, Live, `aia render`, videos, sprites and the component.
   or with a drag, it moves the view as before, so it is decided on letting it go (`spaceTap.js`). In fields and dialogs it is theirs,
   and Bind Points keeps it with a bone and points picked.
 
+## Touching up by hand: keys and bound points (2026-12-30)
+
+Three things the user found while touching up a character's clips:
+- **Points, parts and layers bound to bones are edited where they are seen** in Animate and Puppet. Before, the tools painted and
+  moved them where the setup has them. `seenDoc` (`state.js`) is the working document posed; the Transform tools and
+  point editing measure on it, and `unposedVertices` (`skeleton.js`) takes what they change back to before the bones, which is what
+  a clip keys. Points that did not move are no longer keyed along. In both modes a dropped point does not weld (that is Design's).
+- **Several keys, as in Moho**: a drag on the rows picks the ◆ in its box, Shift adds or takes out, and a drag, the curve and
+  Del act on all of them. A ◆ of All keys is its whole moment. The playhead is scrubbed on the ruler; a click on the rows moves it.
+- **Copy, cut and paste keys** (Ctrl+C, Ctrl+X, Ctrl+V, or the buttons): the first goes to the playhead, in the same clip or another;
+  a key already there is replaced, and the clip gets longer if they need it.
+
+Left: `aia` has no command to copy keys from one moment or clip to another (only `--pose`), nor to move several together.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -556,6 +570,17 @@ Full text in [rebuild.md, Open topics](rebuild.md#open-topics).
   - `set()` with a duration;
   - a "ready for AI" check;
   - better drawing by commands.
+- **A livelier normal voice** (the person, 2026-12-30: the app's sounds flatter than the presentation's). The engine already gets the
+  text with no marks; what it does not get is any of their meaning. The presentation's lines were made whole, and `nextPiece`
+  (`voice.js`) cuts at each sentence; the engine's style also depends on how much text it gets. That this is the cause is a guess: nobody has
+  compared the two by ear. Candidates:
+  - short sentences that follow each other said at once (it starts to speak later when an AI writes live);
+  - the marks as directions for the voice: `{mood}` changes its pitch, speed and loudness;
+  - effects (the robot half of the presentation: lower, with a tremolo and an echo).
+- **Lip sync in Animate** (the person, 2026-12-30). A scene has no sound and takes no params, so the text does not move its mouth: for the
+  trial scene of the presentation, a script outside the app keyed the mouth's switch from the recorded voice (57 keys in 13.6 s), and
+  the voice was added to the video afterwards. To debate: a sound or a said line on the timeline, heard while it plays; the mouth's keys
+  made from it, and made again when it moves; the sound in the exported video.
 
 ## Pending, gathered
 

@@ -400,6 +400,94 @@ export function easedKeys(tracks, t, which, ease) {
 }
 
 /**
+ * @typedef {{ target: string, property: string, t: number }} KeyAt one key of a clip
+ * @typedef {{ target: string, property: string, at: number, value: unknown, ease?: import('./pose.js').Ease }} CopiedKey
+ *   at: seconds after the first of the keys copied with it
+ */
+
+/** Whether a key is among some. @param {KeyAt[]} picked @param {string} target @param {string} property @param {number} t */
+export const hasKey = (picked, target, property, t) => picked.some((k) => k.target === target && k.property === property && sameTime(k.t, t));
+
+/** The keys of a clip's tracks a function says yes to. @param {Tracks} tracks @param {(key: KeyAt) => boolean} is @returns {KeyAt[]} */
+export const keysWhere = (tracks, is) =>
+  Object.entries(tracks).flatMap(([target, properties]) =>
+    Object.entries(properties).flatMap(([property, keys]) => keys.map((k) => ({ target, property, t: k.t })).filter(is)),
+  );
+
+/**
+ * A clip's tracks with some keys picked one by one changed (null: taken away). Tracks and targets left with no keys go.
+ * @param {Tracks} tracks @param {KeyAt[]} picked @param {(key: Key) => Key | null} change
+ * @returns {Tracks}
+ */
+function changedKeys(tracks, picked, change) {
+  /** @type {Tracks} */
+  const out = {};
+  for (const [target, properties] of Object.entries(tracks)) {
+    /** @type {Record<string, Key[]>} */
+    const kept = {};
+    for (const [property, keys] of Object.entries(properties)) {
+      const left = keys.flatMap((k) => (hasKey(picked, target, property, k.t) ? (change(k) ?? []) : k));
+      if (left.length) kept[property] = left.sort((a, b) => a.t - b.t);
+    }
+    if (Object.keys(kept).length) out[target] = kept;
+  }
+  return out;
+}
+
+/** A clip's tracks without the picked keys. @param {Tracks} tracks @param {KeyAt[]} picked */
+export const withoutPicked = (tracks, picked) => changedKeys(tracks, picked, () => null);
+
+/** A clip's tracks with the curve leaving the picked keys changed. @param {Tracks} tracks @param {KeyAt[]} picked @param {import('./pose.js').Ease} ease */
+export const easedPicked = (tracks, picked, ease) =>
+  changedKeys(tracks, picked, ({ ease: _old, ...key }) => (ease === 'linear' ? key : { ...key, ease }));
+
+/**
+ * A clip's tracks with the picked keys moved together by some seconds, each keeping its value and curve. Dropping one
+ * on a key that is not picked is refused (it would be lost).
+ * @param {Tracks} tracks @param {KeyAt[]} picked @param {number} by
+ */
+export function shiftedKeys(tracks, picked, by) {
+  for (const { target, property, t } of picked) {
+    const on = (tracks[target]?.[property] ?? []).find((k) => sameTime(k.t, t + by));
+    if (on && !hasKey(picked, target, property, on.t)) throw new Error(`${target}.${property} already has a key at ${roundTime(t + by)} s: move or delete that one first`);
+  }
+  return changedKeys(tracks, picked, (k) => ({ ...k, t: roundTime(k.t + by) }));
+}
+
+/** The picked keys, to paste them at another time: values, curves and the times between them. @param {Tracks} tracks @param {KeyAt[]} picked @returns {CopiedKey[]} */
+export function copiedKeys(tracks, picked) {
+  const start = Math.min(...picked.map((k) => k.t));
+  return picked.flatMap(({ target, property, t }) => {
+    const key = tracks[target]?.[property]?.find((k) => sameTime(k.t, t));
+    return key ? [{ target, property, at: roundTime(key.t - start), value: key.value, ...(key.ease ? { ease: key.ease } : {}) }] : [];
+  });
+}
+
+/**
+ * Pastes copied keys in a clip, the first of them at time t; one on a key that is there takes its place. What the clip
+ * cannot key (gone from the document, or a param in a scene) is left out.
+ * @param {Doc} doc @param {DocObject} clip @param {CopiedKey[]} copied @param {number} t
+ * @returns {{ tracks: Tracks, pasted: KeyAt[], left: string[] }} left: the channels left out
+ */
+export function pastedKeys(doc, clip, copied, t) {
+  let tracks = tracksOf(clip);
+  /** @type {KeyAt[]} */
+  const pasted = [];
+  /** @type {Set<string>} */
+  const left = new Set();
+  for (const { target, property, at, value, ease } of copied) {
+    if (!channelOf(doc, target, property) || (findObject(doc, target)?.type === 'param' && !isPuppet(clip))) {
+      left.add(`${target}.${property}`);
+      continue;
+    }
+    const time = roundTime(t + at);
+    tracks = withKeys(tracks, time, [{ target, property, value }], ease ?? 'linear');
+    pasted.push({ target, property, t: time });
+  }
+  return { tracks, pasted, left: [...left] };
+}
+
+/**
  * The value a clip itself gives a channel at time t (its keys from the setup's value, without params or other clips).
  * @param {Doc} doc @param {DocObject} clip @param {string} target @param {string} property @param {number} t
  */

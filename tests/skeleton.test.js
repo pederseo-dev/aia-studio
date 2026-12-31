@@ -14,11 +14,11 @@ import { applyOps } from '../src/core/operations.js';
 import { toSvg } from '../src/core/draw.js';
 import { measure } from '../src/core/measure.js';
 import { resolveDoc } from '../src/core/points.js';
-import { bindByProximityOps, bindPointsOps, boneFromTo, boneOfPoint, boneOnArtboard, nearestBone, ownPointsOf, posedDoc, reparentManyOps, reparentOps, turnsTogether, unbindOps } from '../src/core/skeleton.js';
+import { bindByProximityOps, bindPointsOps, boneFromTo, boneOfPoint, boneOnArtboard, nearestBone, ownPointsOf, posedDoc, reparentManyOps, reparentOps, turnsTogether, unbindOps, unposedVertices, withValues, skinned } from '../src/core/skeleton.js';
 import { copyLayerOps } from '../src/core/copy.js';
 import { unweld, weld } from '../src/core/weld.js';
 import { holdsLayers, isLayer } from '../src/core/transform.js';
-import { worldOf } from '../src/core/transform.js';
+import { layerThrough, worldOf } from '../src/core/transform.js';
 import { apply } from '../src/core/geometry.js';
 import { turnValues } from '../src/core/pose.js';
 
@@ -316,4 +316,28 @@ test('unbinding a piece unbinds its own points too (editor and aia alike); bindi
   assert.deepEqual(bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: 'upper' }).ops, [], 'already bound there');
   assert.equal(bindPointsOps(resolveDoc(doc), [{ part: 'sleeve', index: 0 }], { bone: 'lower' }).ops.length, 1);
   assert.deepEqual(bindByProximityOps(resolveDoc(doc), find(doc, 'body'), (id) => id === 'arm' || id === 'hand').ops, [], 'what is skipped is left alone');
+});
+
+test('points changed where the bones take them go back to where a clip keys them', () => {
+  const doc = arm();
+  const values = turnValues(doc, { upper: 60, lower: -90 });
+  const working = resolveDoc(withValues(doc, values));
+  const seen = resolveDoc(skinned(doc, working));
+  const [own, posed] = [find(working, 'sleeve'), find(seen, 'sleeve')];
+  assert.notDeepEqual(near(posed.vertices[2]), near(own.vertices[2]));
+  const wanted = { ...posed.vertices[2], x: posed.vertices[2].x + 30, y: posed.vertices[2].y + 20 };
+  const back = unposedVertices(own, posed, [posed.vertices[0], posed.vertices[1], wanted]);
+  // What did not change is the very same, so nothing else is keyed.
+  assert.deepEqual([back[0], back[1]], [own.vertices[0], own.vertices[1]]);
+  const again = skinned(doc, { ...working, objects: working.objects.map((/** @type {any} */ o) => (o.id === 'sleeve' ? { ...o, vertices: back } : o)) });
+  const at = find(again, 'sleeve').vertices[2];
+  assert.ok(Math.hypot(at.x - wanted.x, at.y - wanted.y) < 0.02);
+  assert.ok(Math.hypot(at.out.x - wanted.out.x, at.out.y - wanted.out.y) < 0.02);
+
+  // A layer a bone moves: its own transform, without what the bone does.
+  const hand = { ...find(seen, 'hand'), originX: 210, originY: 100 };
+  const { transform } = layerThrough(seen, hand, [1, 0, 0, 1, 40, -25]);
+  assert.deepEqual([transform.rotation, transform.scaleX], [0, 1]);
+  const length = Math.hypot(transform.x, transform.y);
+  assert.ok(Math.abs(length - Math.hypot(40, 25)) < 0.02);
 });

@@ -33,7 +33,7 @@ export const holdsLayers = (o) => o?.type === 'group' || o?.type === 'switch' ||
 export const BONE_DELTA = Symbol('boneDelta');
 
 /** @param {DocObject} layer @returns {Matrix | undefined} */
-const boneDeltaOf = (layer) => /** @type {any} */ (layer)[BONE_DELTA];
+export const boneDeltaOf = (layer) => /** @type {any} */ (layer)[BONE_DELTA];
 
 /** A layer's transform, with the defaults filled in. @param {DocObject} layer @returns {LayerTransform} */
 export function transformOf(layer) {
@@ -184,7 +184,9 @@ export function decompose(doc, layer, m) {
  */
 export function layerThrough(doc, layer, m) {
   const wanted = multiply(conjugate(m, parentWorldOf(doc, layer)), layerMatrix(doc, layer));
-  const transform = decompose(doc, layer, wanted);
+  // What its bone does comes on top of its own transform.
+  const delta = boneDeltaOf(layer);
+  const transform = decompose(doc, layer, delta ? multiply(invert(delta), wanted) : wanted);
   const made = layerMatrix(doc, layer, transform);
   const size = Math.max(...wanted.slice(0, 4).map(Math.abs));
   return { transform, whole: [0, 1, 2, 3].every((i) => Math.abs(made[i] - wanted[i]) <= Math.max(2e-3 * size, 2e-4)) };
