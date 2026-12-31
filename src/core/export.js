@@ -129,6 +129,7 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
   if (format === 'component' || format === 'test-page') {
     const voice = voiceOf(document);
+    if (voice?.kind === 'expressive') throw refuse('The expressive voice is not exported yet: it is only heard in the editor. Export with another one (aia voice <doc> normal, babble or none)');
     const sound = voice && (await tools.voice(voice.kind));
     // The normal voice weighs 40 times the character: it goes beside the component. The page to try it is one file.
     const beside = voice?.kind === 'normal' && format === 'component';

@@ -9,8 +9,8 @@ import { isPuppet, optionsOf, restOf } from './pose.js';
  * @typedef {import('./document.js').DocObject} DocObject
  */
 
-/** The names scripts use for themselves ({wait: 0.5} is a pause): no param or puppet clip takes them. */
-const RESERVED = ['wait'];
+/** The names scripts use for themselves, and what for: no param or puppet clip takes them. @type {Record<string, string>} */
+const RESERVED = { wait: '{wait: 0.5} for a pause', voice: '{voice: happy} for how the voice speaks' };
 
 /** The mouths a new lipsync starts with: silence and the vowels (the person changes them). */
 const FIRST_OPTIONS = ['rest', 'a', 'e', 'i', 'o', 'u'];
@@ -23,8 +23,8 @@ export const lipsyncProps = (param) => ({ kind: 'lipsync', ...(param && optionsO
 
 /** What is wrong with a document's lipsync and script names, or null. @param {Doc} doc */
 export function scriptNamesError(doc) {
-  const taken = doc.objects.find((o) => RESERVED.includes(o.id) && (o.type === 'param' || (o.type === 'clip' && isPuppet(o))));
-  if (taken) return `no param or puppet clip can be called "${taken.id}": scripts use {${taken.id}: 0.5} for a pause`;
+  const taken = doc.objects.find((o) => Object.hasOwn(RESERVED, o.id) && (o.type === 'param' || (o.type === 'clip' && isPuppet(o))));
+  if (taken) return `no param or puppet clip can be called "${taken.id}": scripts use ${RESERVED[taken.id]}`;
   const [first, second] = doc.objects.filter((o) => o.type === 'param' && o.kind === 'lipsync');
   return second ? `${second.id}: ${first.id} is already the lipsync, and a character has one` : null;
 }

@@ -642,6 +642,7 @@ function puppetControls(box, format) {
   const tell = () => {
     const voice = state.saved && voiceOf(state.saved);
     voiceNote.textContent = !voice || format === 'runtime' ? ''
+      : voice.kind === 'expressive' && format !== 'aia' ? 'The expressive voice is not exported yet: pick another in the Voice panel.'
       : format === 'aia' ? 'Its voice goes only in the component: the runtime plays it silent.'
       : format === 'component' && voice.kind === 'normal' ? 'Two files in a .zip: the component and its voice (14 MB), that go side by side.' : 'Its voice goes inside.';
     voiceNote.hidden = !voiceNote.textContent;

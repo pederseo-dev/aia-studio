@@ -3,3 +3,5 @@ dist/
 dist-web/
 release/
 documents/
+# The voice that acts: its terms are to be checked before it is given to anyone (decision 29)
+public/voices/expressive*.voice

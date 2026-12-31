@@ -1,11 +1,9 @@
 // What the normal voice (Kitten TTS 2 Nano, in public/voices/normal.voice) takes and gives, without running it: a text as
 // the numbers of its phonemes, and the lengths it answers as the moment of each letter. It speaks Spanish (spanish.js).
 
+import { SPEAKERS } from './speakers.js';
 import { phonemes } from './spanish.js';
 import { SAMPLE_RATE } from './voice.js';
-
-/** Who can speak, as the schema's voiceSpeaker names them. */
-export const SPEAKERS = ['sofia', 'elena', 'pablo', 'mateo'];
 
 /** The most phonemes it takes at once, the marks of start and end apart; a style for each count, of this many numbers. */
 const MOST = 507;

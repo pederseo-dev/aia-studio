@@ -19,7 +19,7 @@
   - Export (images, the `.aia` file with its runtime, video; since 0.8.0, sprite sheets and the puppet as a component);
   - Connect AI;
   - About, and the notice when a new version is out.
-- **Not released yet:** decisions 20 to 28, all in `main` after 0.8.0.
+- **Not released yet:** decisions 20 to 28 and the first step of 29, all in `main` after 0.8.0.
 - **Part 8 is not closed yet.** Left:
   1. Write down the installed-app trial (decision 18, step 4). The user tried most of the checklist on
      2026-12-21 and found nothing blocking. The AI's feedback from that trial is below.
@@ -296,7 +296,7 @@ with the script).** With none, all is as before: the app gives the sound.
   fixed: marks and mouth wait for the sound; `finished` settles when the character leaves the page; a `duration` not known yet
   is still the page's audio; an engine that fails is closed; signs, money and decimals are read; `aia` refuses a flag it does not
   know. Its wishes are not done (the instructions by command, an `aia check`, a sound file of a script).
-- Left out on purpose: effects (robot, ghost…), a mood that changes the voice, more languages, cloning.
+- Left out on purpose: effects (robot, ghost…), a mood that changes the voice (now `{voice}`, decision 29), more languages, cloning.
 - Of "What the component still lacks", 1 and the wait of 4 are solved when the voice is its own.
 
 **To settle or watch:**
@@ -532,6 +532,36 @@ Three things the user found while touching up a character's clips:
 
 Left: `aia` has no command to copy keys from one moment or clip to another (only `--pose`), nor to move several together.
 
+## A voice that acts (decision 29, 2026-12-30)
+
+The user brought a study with prototypes (`para-aia-studio/`, not in the repo) and decided: **one model that speaks, Tiny-TTS**,
+instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the like, named by each character, move the drawing, and
+`{voice: scared}` only the voice, from one fixed list. Turning speech into text comes later.
+
+**Built, only on this computer:** `voice: expressive`, beside the normal one until that one goes.
+- **23 speakers**: `man` and `woman` act best; 21 more have the name of a star. `voicePitch`, `voiceSpeed`, and `voiceIntensity`
+  (0.4 to 1.3: how much it acts). It speaks Spanish. In Puppet's Voice panel, or `aia voice <doc> expressive`.
+- **`{voice: manner}`**: 23 manners (`src/core/manners.js`), the same for every speaker; it lasts until the next one. How each speaker
+  does each manner is decided in `tools/tinyVoice.js`, which fails if one has no way. An unknown manner is a problem that lists them;
+  a voice that does not act leaves the mark. No param or puppet clip may be called `voice`.
+- **Pieces**: cut where the manner changes, and sentences under 4 words go with the one beside them, as the model is bad at them alone.
+  When a script streams in, a short one waits 0.3 s for the next. Laughs and sobs have no letter, and the mouth opens with them.
+- **Loudness**: a whisper keeps under half (in decibels) of its distance to a shout; whole, it is 18 dB under and is not heard.
+- **Pitch and speed apart**: the model takes a pace (`tools/onnxPace.js` adds that input to it); the pitch is how fast it is played.
+- **Files**: `expressive.voice` and `expressive-2.voice`, 60 MB, with the engine, its worker (`src/core/tinyEngine.js`) and the licences.
+  Git ignores them, and the installer and the web build leave them out. `node tools/tinyVoice.js para-aia-studio/codigo/modelos` makes them.
+- Checked on one sentence of 12 words, heard back by a speech recognizer (tinyasr): the 23 speakers with no manner, `man` and `woman` in all
+  23, and two stars in five. All words right but in two: `man` laughing and `man` villain lose 3. On the CPU it takes 0.4 to 0.8 of
+  what it lasts. In Live, with a copy of Pip: first sound 1.2 s after Act once loaded, the `{wait}` as long as asked, face and voice
+  changing together. **By ear, nobody has judged it in the app yet.**
+
+**Left, in order:**
+1. The user listens to it, and the manners that do not convince are changed in `tools/tinyVoice.js`.
+2. **The terms, before it is given to anyone**: the 21 stars learned from synthetic voices of Google's Gemini, and all the voices are one model.
+3. How 60 MB reach people (inside the app, or a download that is asked for), and the component's export, now refused with a message.
+4. Then Kitten goes: `normal`, its speakers and its file. The documents that use it need another voice.
+5. Later: sounds alone (`{sound: laugh}`), and speech into text.
+
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
 An AI (Claude Desktop, through the MCP) built and rigged a character in the installed 0.8.0. Its score: 8/10.
@@ -570,13 +600,6 @@ Full text in [rebuild.md, Open topics](rebuild.md#open-topics).
   - `set()` with a duration;
   - a "ready for AI" check;
   - better drawing by commands.
-- **A livelier normal voice** (the person, 2026-12-30: the app's sounds flatter than the presentation's). The engine already gets the
-  text with no marks; what it does not get is any of their meaning. The presentation's lines were made whole, and `nextPiece`
-  (`voice.js`) cuts at each sentence; the engine's style also depends on how much text it gets. That this is the cause is a guess: nobody has
-  compared the two by ear. Candidates:
-  - short sentences that follow each other said at once (it starts to speak later when an AI writes live);
-  - the marks as directions for the voice: `{mood}` changes its pitch, speed and loudness;
-  - effects (the robot half of the presentation: lower, with a tremolo and an echo).
 - **Lip sync in Animate** (the person, 2026-12-30). A scene has no sound and takes no params, so the text does not move its mouth: for the
   trial scene of the presentation, a script outside the app keyed the mouth's switch from the recorded voice (57 keys in 13.6 s), and
   the voice was added to the video afterwards. To debate: a sound or a said line on the timeline, heard while it plays; the mouth's keys
@@ -620,7 +643,7 @@ The "left for later" notes spread through rebuild.md, in one place. Each says wh
 **Code (split when a part touches them again)**
 - `src/editor/state.js` (968 lines; Live and its script can leave it) and `renderTimeline` (378); `boneTools.js` (882), a file per tool.
 - Said more than once: `short` (five copies: `contract.js`, `scriptEdit.js`, `puppetPanels.js`, `scriptView.js`, `timeline.js`), `parentBone`
-  (editor and server), the HTML `escape` (four), and the list of voices (the schema, `normalVoice.js` and `voicePanel.js`).
+  (editor and server), the HTML `escape` (four), and the list of voices (the schema and `speakers.js`).
 - `clips.js` and `pose.js` into a `params.js`.
 - The schema marking editor-only properties instead of `EDITOR_ONLY` in `aiaFile.js`.
 - The remaining `meta.width ?? 800` places move to `artboardOf`.
@@ -672,6 +695,8 @@ Each links to its full text in rebuild.md.
     advice with the command to check it, and `render --silhouette`.
 28. [Drawings per second](#drawings-per-second-decision-28-2026-12-29): Every frame, 15 or 12 for the whole drawing;
     each key shows in the drawing nearest to it.
+29. [A voice that acts](#a-voice-that-acts-decision-29-2026-12-30): Tiny-TTS instead of Kitten, and `{voice: scared}` for the voice
+    apart from the marks of the drawing. In Live, only on this computer until its terms are checked.
 
 ## How we work
 

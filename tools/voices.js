@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { SPEAKERS } from '../src/core/normalVoice.js';
+import { SPEAKERS } from '../src/core/speakers.js';
 import { packVoice } from '../src/core/voicePack.js';
 
 const folder = process.argv[2];

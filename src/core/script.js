@@ -6,12 +6,15 @@
 //   {param: value}   a number (kept in its range), an option, or a point's x, y
 //   {clip}           plays it; {clip: false} stops it, {clip: true} plays it too
 //   {wait: seconds}  a pause
+//   {voice: manner}  how the voice speaks from there on (manners.js); a voice that does not act leaves it
 //
 // A mark is never part of the text, whether it can be done or not.
 
+import { MANNERS } from './manners.js';
+
 /**
  * @typedef {import('./contract.js').Contract} Contract
- * @typedef {({ do: 'wait', seconds: number } | { do: 'set', id: string, value: import('./pose.js').Params[string] } | { do: 'play' | 'stop', id: string }) & { taken?: string }} Action
+ * @typedef {({ do: 'wait', seconds: number } | { do: 'voice', manner: string } | { do: 'set', id: string, value: import('./pose.js').Params[string] } | { do: 'play' | 'stop', id: string }) & { taken?: string }} Action
  *   taken: the mark it is acted as, when its value was out of range
  * @typedef {{ text: string } | { mark: string }} Piece
  * @typedef {{ open: string | null, space: string, any: boolean, marked: boolean }} Reader
@@ -109,6 +112,7 @@ export function actionOf(contract, mark) {
     if (seconds > WAIT_MAX) return { do: 'wait', seconds: WAIT_MAX, taken: `{wait: ${WAIT_MAX}}` };
     return seconds >= 0 ? { do: 'wait', seconds } : { problem: 'wait takes seconds, like {wait: 0.5}' };
   }
+  if (id === 'voice') return word !== undefined && Object.hasOwn(MANNERS, word) ? { do: 'voice', manner: word } : { problem: `voice is one of ${Object.keys(MANNERS).join(', ')}` };
   const entry = Object.hasOwn(contract, id) ? contract[id] : undefined;
   if (!entry) return { problem: `there is no "${id}"` };
   if (entry.type === 'lipsync') return { problem: `${id} is the mouth: the text moves it` };

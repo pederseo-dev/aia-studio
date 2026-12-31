@@ -131,7 +131,7 @@ test('with a voice: a number before a {wait} moves the mouth, and the next piece
   acting.held = false;
   const letters = /** @type {[number, number][]} */ ([[0, 0], [0.1, 0.25], [0.2, 0.5], [0.3, 0.75], [0.4, Infinity]]);
   const seen = [0.05, 0.15, 0.25, 0.35, 0.45].map((at) => {
-    acting.heard = { letters, quiet: [], seconds: 0.5, at };
+    acting.heard = { letters, quiet: [], noises: [], seconds: 0.5, at };
     act(acting, createLive(), doc, 0);
     return acting.mouth;
   });

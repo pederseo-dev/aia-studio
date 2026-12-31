@@ -468,7 +468,9 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
   a track fall in one drawing, only the last is seen, and the answers say which: keep them 0.07 s apart (0.09 at 12).
 - Its own voice: aia voice puppet normal --speaker pablo --pitch 0.9 (it speaks, only Spanish), or babble (made-up
   syllables, for any language). Then perform is heard, in the editor's Live and in the component: the mouth and the marks
-  go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any.
+  go with the sound, and {wait} is a real pause. With none, the app gives the sound, if any. The expressive one (Spanish
+  too) also acts: {voice: scared} is how it speaks from there on, apart from the face, which its own marks change; aia help
+  voice lists the manners. It is heard in the editor's Live, and not exported yet.
 - The app's AI drives the character from its contract (aia contract puppet; contract in its component): every
   param and puppet clip by its name, with the values it takes and its description. Describe each one the AI
   chooses: "0 serious, 100 laughing out loud" says more than its name. The contract says how long each gesture is.

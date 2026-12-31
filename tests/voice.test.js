@@ -14,11 +14,14 @@ import { act, createActing, finish, isOver, say } from '../src/core/perform.js';
 import { createLive } from '../src/core/live.js';
 import { numberWords, phonemes } from '../src/core/spanish.js';
 import { babble, syllablesOf } from '../src/core/babble.js';
-import { SPEAKERS, idsOf, soundOf } from '../src/core/normalVoice.js';
-import { nextPiece, voiceOf } from '../src/core/voice.js';
+import { idsOf, soundOf } from '../src/core/normalVoice.js';
+import { ACTORS, SPEAKERS, VOICES } from '../src/core/speakers.js';
+import { askedOf, expressiveSound } from '../src/core/expressiveVoice.js';
+import { MANNERS } from '../src/core/manners.js';
+import { nextPiece, speakersOf, voiceOf } from '../src/core/voice.js';
 import { fromBase64, packVoice, toBase64, unpackVoice } from '../src/core/voicePack.js';
 import { componentModule, instructionsOf } from '../src/core/component.js';
-import { createSpeaker } from '../src/runtime/speaker.js';
+import { createSpeaker, filesOf } from '../src/runtime/speaker.js';
 
 const schema = loadSchema();
 const file = (/** @type {string} */ kind) => new Uint8Array(fs.readFileSync(`public/voices/${kind}.voice`));
@@ -90,7 +93,7 @@ test('the normal voice: its file has what it needs, and its lengths say when eac
   const { info, parts } = await unpackVoice(file('normal'));
   assert.deepEqual(Object.keys(parts), ['model', 'styles', 'engine', 'wasm', 'licences']);
   assert.equal(parts.styles.byteLength, SPEAKERS.length * 510 * 256 * 4);
-  assert.deepEqual(schema.get('meta')?.properties.voiceSpeaker.values, SPEAKERS);
+  assert.deepEqual(schema.get('meta')?.properties.voiceSpeaker.values, [...SPEAKERS, ...ACTORS, ...VOICES]);
   assert.match(new TextDecoder().decode(parts.licences), /Apache License[\s\S]*TERMS AND CONDITIONS/i);
   const { ids, letters } = idsOf('Sí, tú.', info.vocabulary);
   assert.equal(ids.length, letters.length);
@@ -232,7 +235,7 @@ test('the normal voice closes its engine when it fails: not tried again if it ne
   const breaks = createSpeaker(bytes);
   answer = (data) => (data.engine ? {} : { error: 'out of memory' });
   const says = await breaks.prepare('normal');
-  await assert.rejects(async () => says('Hola.', { kind: 'normal', speaker: 'sofia', pitch: 1, speed: 1 }), /out of memory/);
+  await assert.rejects(async () => says('Hola.', { kind: 'normal', speaker: 'sofia', pitch: 1, speed: 1, intensity: 1 }), /out of memory/);
   await breaks.prepare('normal');
   assert.deepEqual([loads, made, closed], [3, 3, 2]);
 });
@@ -372,7 +375,7 @@ test('aia: the voice is set as any property, and the export says what goes with 
   assert.deepEqual(made.files?.map((f) => f.name), ['hero.js', 'hero.voice']);
   assert.match(made.text, /hero\.voice \(13\.7 MB\): keep it beside/);
   assert.match((await aia.run('export pip --format component --out app/hero.zip')).text, /--out hero\.js writes hero\.js and hero\.voice/);
-  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'meta', props: { voice: 'robot' } }]), /none, normal, babble/);
+  assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'meta', props: { voice: 'robot' } }]), /none, normal, babble, expressive/);
   assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'meta', props: { voicePitch: 9 } }]), /at most 2/);
 });
 
@@ -386,15 +389,103 @@ test('aia voice: which one it has, choosing it, and what does not fit', async ()
   assert.match(await says('voice pip'), /no voice/);
   assert.match(await says('voice pip --pitch 1.2'), /no voice yet/);
   assert.match(await says('voice pip normal --speaker mateo --pitch 0.8'), /speaks with the normal voice \(mateo, pitch 0\.8, speed 1\): .*Spanish/);
-  assert.deepEqual(voiceOf(saved), { kind: 'normal', speaker: 'mateo', pitch: 0.8, speed: 1 });
+  assert.deepEqual(voiceOf(saved), { kind: 'normal', speaker: 'mateo', pitch: 0.8, speed: 1, intensity: 1 });
   assert.match(await says('voice pip --speed 1.5'), /mateo, pitch 0\.8, speed 1\.5/);
   assert.match(await says('voice pip babble'), /babbles \(pitch 0\.8/);
-  assert.match(await says('voice pip babble --speaker elena'), /--speaker is for the normal voice/);
-  assert.match(await says('voice pip robot'), /none, normal, babble/);
-  assert.match(await says('voice pip normal --speeker pablo'), /aia voice has no --speeker \(it takes --speaker, --pitch, --speed\)/);
+  assert.match(await says('voice pip babble --speaker elena'), /--speaker is for the voices that speak/);
+  assert.match(await says('voice pip robot'), /none, normal, babble, expressive/);
+  assert.match(await says('voice pip normal --speeker pablo'), /aia voice has no --speeker \(it takes --speaker, --pitch, --speed, --intensity\)/);
   assert.match(await says('voice pip normal pablo'), /"pablo" is a word too many/);
   assert.match(await says('voice pip --pitch agudo'), /from 0\.5 to 2/);
   assert.match(await says('voice pip normal --speaker Sofía'), /\(sofia/);
   assert.match(await says('voice pip none'), /no voice/);
   assert.equal(voiceOf(saved), null);
+});
+
+test('{voice}: checked against the one list, and how each letter is said', () => {
+  const { acting } = pieces('{voice: Sad} Hola. {voice: robot} {voice} Ya.');
+  assert.deepEqual(acting.marks.map((m) => m.action ?? m.problem?.slice(0, 22)), [{ do: 'voice', manner: 'sad' }, 'voice is one of normal', 'voice is one of normal']);
+  assert.equal(acting.text, 'Hola. Ya.', 'never said');
+  assert.throws(() => applyOps(schema, doc, [{ op: 'create', type: 'param', id: 'voice', props: {} }]), /how the voice speaks/);
+  // A voice that does not act is cut as before.
+  assert.deepEqual(pieces('Hola {voice: sad} a todos.').said, [['Hola a todos.', 0]]);
+});
+
+/** The pieces of a script for the voice that acts. @param {string} script @param {{ ended?: boolean, hurry?: boolean }} [options] */
+function acted(script, { ended = true, hurry = false } = {}) {
+  const acting = createActing({ led: true });
+  say(acting, doc, script);
+  if (ended) finish(acting);
+  const cursor = { letter: 0, mark: 0 };
+  /** @type {import('../src/core/voice.js').Piece[]} */
+  const out = [];
+  for (let p = nextPiece(acting, cursor, { acts: true, hurry }); p; p = nextPiece(acting, cursor, { acts: true, hurry })) out.push(p);
+  assert.ok(!ended || out.map((p) => p.text).join('') === acting.text, 'nothing is lost');
+  return out.map((p) => [p.text.trim(), p.manner, p.wait, p.fresh]);
+}
+
+test('the voice that acts: a piece has one manner, cut where it changes, and short sentences go together', () => {
+  assert.deepEqual(acted('{voice: scared} Hay algo detrás de la puerta. {voice: normal} Era solo el gato negro.'), [['Hay algo detrás de la puerta.', 'scared', 0, true], ['Era solo el gato negro.', 'normal', 0, true]]);
+  assert.deepEqual(acted('No le digas {voice: secret} a nadie de esto'), [['No le digas', 'normal', 0, false], ['a nadie de esto', 'secret', 0, true]]);
+  assert.deepEqual(acted('¡Hola! ¡Sí! Qué alegría verte otra vez. Adiós.'), [['¡Hola! ¡Sí! Qué alegría verte otra vez. Adiós.', 'normal', 0, false]]);
+  assert.deepEqual(acted('{voice: sad} Ya no queda nada aquí. Me voy a mi casa.').map((p) => p[3]), [true, false], 'a sob only as it starts');
+  assert.deepEqual(acted('Hola. {voice: sad} {wait: 1} Me voy a casa.'), [['Hola.', 'normal', 1, false], ['Me voy a casa.', 'sad', 0, true]]);
+  assert.deepEqual(acted('{voice: sad} {voice: happy} Hola. {voice: happy} Adiós.'), [['Hola. Adiós.', 'happy', 0, true]], 'the last one counts, and the same is no change');
+  assert.deepEqual(acted('¡Hola! Qué', { ended: false }), [], 'it may go with the next one');
+  assert.deepEqual(acted('¡Hola! Qué', { ended: false, hurry: true }), [['¡Hola!', 'normal', 0, false]], 'not for ever');
+  assert.ok(acted('Sí. '.repeat(200)).every(([text]) => String(text).length <= 281));
+});
+
+const info = { symbols: [...Array(166).fill('?'), '^', ' ', '.', '¿', '?', 't', 'ʃ', 'a', 'ˈ', 'o', 'l', '<burst>', '<sob>'], language: 2, voices: { man: { speaker: 5, calm: 0.5, ways: { normal: { at: null, guide: null, opens: [] }, sad: { at: 1, guide: 2, opens: ['sob'] }, happy: { at: 0, guide: null, opens: [] } } } } };
+const actor = /** @type {import('../src/core/voice.js').Voice} */ ({ kind: 'expressive', speaker: 'man', pitch: 1.5, speed: 1, intensity: 1 });
+
+test('the voice that acts: what its model is asked, and its answer with a moment for each letter', () => {
+  const styles = Float32Array.from({ length: 246 }, (_, i) => (i < 123 ? 0.4 : 0.1));
+  const sad = askedOf('Hola.', info, styles, actor, { manner: 'sad' });
+  assert.deepEqual([sad.asked.speaker, sad.asked.guide, sad.asked.pace], [5, 1, 1.5], 'higher is played faster, so it is made slower');
+  assert.deepEqual(sad.letters.slice(0, 3), [-1, -2, -2], 'the sob is no letter');
+  assert.equal(sad.asked.ids.length, sad.letters.length);
+  assert.ok(!askedOf('Hola.', info, styles, actor, { manner: 'sad', fresh: false }).letters.includes(-2));
+  const happy = askedOf('Hola.', info, styles, actor, { manner: 'happy' }).asked.style;
+  assert.deepEqual([happy[0], happy[60], happy[70]].map((x) => Math.round(x * 100) / 100), [0.2, 1, 0.4], 'half as strong');
+  assert.deepEqual(askedOf('Hola.', info, styles, actor, { from: 3 }).asked.seed, askedOf('Hola.', info, styles, actor, { from: 3 }).asked.seed);
+  const spoken = expressiveSound('Hola.', [-1, -2, -2, 0, 1], new Float32Array(24000).fill(0.1), [0.1, 0.2, 0.2, 0.2, 0.3], 1, true);
+  assert.deepEqual(spoken.marks.map(([t, l]) => [Math.round(t * 100), l]), [[50, 0], [70, 1], [100, 5]]);
+  assert.equal(spoken.noises?.length, 2);
+  assert.equal(Math.round(spoken.seconds * 100), 143, 'the pause after a sentence');
+  const gain = (/** @type {number} */ loud) => Number(expressiveSound('a', [0], new Float32Array(2400).fill(loud), [0.1], 1, false).gain) * loud;
+  assert.ok(gain(0.22) > gain(0.02) * 2 && gain(0.02) > 0.04, 'a whisper is softer than a shout, and is heard');
+});
+
+test('the expressive voice: every manner by every speaker, when its files are here', { skip: !fs.existsSync('public/voices/expressive.voice') }, async () => {
+  const [one, two] = await Promise.all(filesOf('expressive').map((name) => unpackVoice(file(name))));
+  assert.deepEqual(Object.keys({ ...one.parts, ...two.parts }).sort(), ['engine', 'licences', 'sound', 'speech1', 'speech2', 'styles', 'wasm', 'worker']);
+  assert.deepEqual(Object.keys(one.info.voices), speakersOf('expressive'));
+  for (const who of Object.values(one.info.voices)) assert.deepEqual(Object.keys(who.ways).sort(), Object.keys(MANNERS).sort());
+});
+
+test('a laugh opens the mouth, with no letter of the text', () => {
+  const acting = createActing({ led: true });
+  say(acting, doc, 'Mama.');
+  finish(acting);
+  acting.held = false;
+  const mouth = [0.1, 0.35].map((at) => {
+    acting.heard = { letters: [[0.5, 0], [0.9, Infinity]], quiet: [[0.25, 0.45]], noises: [[0, 0.5]], seconds: 1, at };
+    act(acting, createLive(), doc, 0);
+    return acting.mouth;
+  });
+  assert.deepEqual(mouth, ['a', 'rest']);
+});
+
+test('aia: the expressive voice is chosen with its own speakers, explained to the AI, and not exported yet', async () => {
+  let saved = withVoice({ voice: 'normal', voiceSpeaker: 'mateo' });
+  const aia = createAia({ store: /** @type {any} */ ({ ...store, get: async () => ({ document: saved }), apply: async (/** @type {any} */ _, /** @type {any} */ ops) => (saved = applyOps(schema, saved, ops).document) }), schema });
+  const says = async (/** @type {string} */ command) => (await aia.run(command)).text;
+  assert.match(await says('voice pip expressive --speaker mateo'), /one of: man, woman, achernar/);
+  assert.match(await says('voice pip --intensity 0.8'), /for the expressive voice/);
+  assert.match(await says('voice pip expressive'), /expressive voice \(man,/, 'a speaker of another voice is not its own');
+  assert.match(await says('voice pip --speaker leda --intensity 0.8'), /leda, pitch 1, speed 1, intensity 0\.8/);
+  assert.match(await says('export pip --format component --out pip.js'), /not exported yet/);
+  assert.match(instructionsOf('Pip', {}, actor), /\{voice: happy\}.*whisper \(whispering\)/);
+  assert.doesNotMatch(instructionsOf('Pip', {}, { ...actor, kind: 'normal' }), /\{voice/);
 });

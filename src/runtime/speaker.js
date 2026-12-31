@@ -6,10 +6,11 @@
 //   line.step(dt);                                 // each frame, before act(acting, …)
 //   line.stop();
 //
-// The normal voice runs in a worker, so the page keeps moving while it is made; the babble needs none. If there can be no
+// The voices that speak run in a worker, so the page keeps moving while they are made; the babble needs none. If there can be no
 // sound (no file, a page that lets none), the script goes on by itself, silent, and says why once.
 
 import { babble, syllablesOf } from '../core/babble.js';
+import { askedOf, expressiveSound } from '../core/expressiveVoice.js';
 import { FRAME_MAX } from '../core/live.js';
 import { STYLE, idsOf, soundOf, styleAt } from '../core/normalVoice.js';
 import { quietOf } from '../core/mouthTrack.js';
@@ -22,13 +23,13 @@ import { unpackVoice } from '../core/voicePack.js';
  * @typedef {import('../core/voice.js').Sound} Sound
  * @typedef {import('../core/voice.js').Piece} Piece
  * @typedef {import('../core/perform.js').Acting} Acting
- * @typedef {(text: string, voice: Voice) => Sound | Promise<Sound>} Say
+ * @typedef {(text: string, voice: Voice, piece?: Partial<Piece>) => Sound | Promise<Sound>} Say piece: where the text is in the script, and how it is said
  * @typedef {{ step(dt: number): void, stop(): void, readonly state: 'preparing' | 'speaking' | 'over', readonly problem: string | null }} Line
  *   a script being said; preparing: nothing is heard yet; problem: why it goes on with no sound
  * @typedef {ReturnType<typeof createSpeaker>} Speaker
  */
 
-/** What runs in the worker: the engine, the model, and each text's numbers made into sound. */
+/** What runs in the normal voice's worker: the engine, the model, and each text's numbers made into sound. */
 const WORKER = `let ort, session;
 onmessage = async ({ data }) => {
   try {
@@ -53,12 +54,13 @@ onmessage = async ({ data }) => {
 };`;
 
 /**
- * The normal voice, ready to speak. @param {import('../core/voicePack.js').VoicePack} pack
- * @param {() => void} broke its engine failed: it is closed, and says no more @returns {Promise<Say>}
+ * A model running in a worker of its own.
+ * @param {BlobPart} code what the worker does @param {Record<string, Uint8Array<ArrayBuffer>>} parts what it starts with: they go to it
+ * @param {() => void} broke its engine failed: it is closed, and says no more
+ * @returns {Promise<(message: Record<string, unknown>) => Promise<any>>} asks it for a sound
  */
-async function normalSay({ info, parts }, broke) {
-  const styles = new Float32Array(parts.styles.buffer);
-  const url = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }));
+async function startEngine(code, parts, broke) {
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   const worker = new Worker(url);
   /** @type {Map<number, { resolve: (data: any) => void, reject: (e: Error) => void }>} */
   const waiting = new Map();
@@ -82,14 +84,38 @@ async function normalSay({ info, parts }, broke) {
       waiting.set(++count, { resolve, reject });
       worker.postMessage({ ...message, id: count }, give);
     });
+  await ask(parts, Object.values(parts).map((part) => part.buffer)).finally(() => URL.revokeObjectURL(url));
+  return ask;
+}
+
+/** @typedef {import('../core/voicePack.js').VoicePack} VoicePack */
+
+/** The normal voice, ready to speak. @param {VoicePack} pack @param {() => void} broke @returns {Promise<Say>} */
+async function normalSay({ info, parts }, broke) {
+  const styles = new Float32Array(parts.styles.buffer);
   const { engine, wasm, model } = parts;
-  await ask({ engine, wasm, model }, [engine.buffer, wasm.buffer, model.buffer]).finally(() => URL.revokeObjectURL(url));
+  const ask = await startEngine(WORKER, { engine, wasm, model }, broke);
   return async (text, { speaker, pitch, speed }) => {
     const { ids, letters } = idsOf(text, info.vocabulary);
     const at = styleAt(speaker, ids.length);
     // Its pitch is how fast it is played, so it is made that much slower.
     const { wav, lengths } = await ask({ ids, style: styles.slice(at, at + STYLE), speed: speed / pitch });
     return soundOf(letters, wav, lengths, pitch);
+  };
+}
+
+/** The expressive voice, ready to speak: its worker's code comes in its file. @param {VoicePack} pack @param {() => void} broke @returns {Promise<Say>} */
+async function expressiveSay({ info, parts }, broke) {
+  const styles = new Float32Array(parts.styles.buffer);
+  const { engine, wasm, speech1, speech2, sound, worker } = parts;
+  const speech = new Uint8Array(speech1.length + speech2.length);
+  speech.set(speech1);
+  speech.set(speech2, speech1.length);
+  const ask = await startEngine(worker, { engine, wasm, speech, sound }, broke);
+  return async (text, voice, piece = {}) => {
+    const { asked, letters } = askedOf(text, /** @type {import('../core/expressiveVoice.js').Info} */ (/** @type {unknown} */ (info)), styles, voice, piece);
+    const { wav, lengths } = await ask(asked);
+    return expressiveSound(text, letters, wav, lengths, voice.pitch, !piece.wait);
   };
 }
 
@@ -133,7 +159,13 @@ const CUT = 3;
 /** The mouth takes a moment to get to its shape, so it goes this much ahead of the sound. */
 const AHEAD = 0.04;
 
-/** @param {(kind: VoiceKind) => Uint8Array | Promise<Uint8Array>} load the bytes of a voice's file */
+/** Seconds a short sentence waits for the next one, when nothing is heard meanwhile. */
+const HOLD_ON = 0.3;
+
+/** The files of a voice: the expressive one is cut in two, as some places take no file over 32 MB. @param {VoiceKind} kind */
+export const filesOf = (kind) => (kind === 'expressive' ? [kind, `${kind}-2`] : [kind]);
+
+/** @param {(file: string) => Uint8Array | Promise<Uint8Array>} load the bytes of a voice's file, by its name (filesOf) */
 export function createSpeaker(load) {
   /** @type {Map<VoiceKind, Promise<Say>>} */
   const says = new Map();
@@ -145,13 +177,13 @@ export function createSpeaker(load) {
       let started = false;
       const again = () => says.get(kind) === say && says.delete(kind);
       say = (async () => {
-        const pack = await unpackVoice(await load(kind)).catch((e) => {
+        const pack = await Promise.all(filesOf(kind).map(async (file) => unpackVoice(await load(file)))).catch((e) => {
           // Its file may come the next time.
           again();
           throw e;
-        });
-        // An engine this browser does not start is not tried again (its file is 14 MB); one that worked and broke is.
-        if (kind === 'normal') return normalSay(pack, () => started && again()).finally(() => (started = true));
+        }).then((packs) => ({ info: packs[0].info, parts: Object.assign({}, ...packs.map(({ parts }) => parts)) }));
+        // An engine this browser does not start is not tried again (its file is big); one that worked and broke is.
+        if (kind !== 'babble') return (kind === 'normal' ? normalSay : expressiveSay)(pack, () => started && again()).finally(() => (started = true));
         const syllables = syllablesOf(pack);
         return (/** @type {string} */ text, /** @type {Voice} */ voice) => babble(text, syllables, voice);
       })();
@@ -178,6 +210,9 @@ export function createSpeaker(load) {
     /** The seconds left of a {wait}. */
     let pause = 0;
     let silent = 0;
+    /** The seconds with nothing to say. */
+    let idle = 0;
+    const acts = voice.kind === 'expressive';
     /** @type {Line['state']} */
     let state = 'preparing';
     /** @type {string | null} */
@@ -207,7 +242,9 @@ export function createSpeaker(load) {
     const play = (piece, sound) => {
       const { context, out } = /** @type {NonNullable<typeof to>} */ (to);
       const buffer = context.createBuffer(1, sound.wav.length, SAMPLE_RATE);
-      buffer.copyToChannel(even(sound.wav), 0);
+      const { gain } = sound;
+      // One that acts whispers and shouts: it is not evened out.
+      buffer.copyToChannel(gain ? sound.wav.map((x) => x * gain) : even(sound.wav), 0);
       const node = context.createBufferSource();
       node.buffer = buffer;
       node.playbackRate.value = sound.rate;
@@ -222,6 +259,7 @@ export function createSpeaker(load) {
       hears = {
         letters: sound.marks.map(([t, letter]) => [heardAt(t), letter >= piece.text.length ? Infinity : piece.from + letter]),
         quiet: quietOf(sound.wav, SAMPLE_RATE).map(([a, b]) => [heardAt(a), heardAt(b)]),
+        noises: (sound.noises ?? []).map(([a, b]) => [heardAt(a), heardAt(b)]),
         seconds: sound.seconds / sound.rate,
         at: 0,
       };
@@ -253,7 +291,9 @@ export function createSpeaker(load) {
       step(dt) {
         if (state === 'over') return;
         if (!to) return giveUp('this page has no sound');
-        for (let piece = nextPiece(acting, cursor); piece; piece = nextPiece(acting, cursor)) {
+        idle = playing || queue.length ? 0 : idle + dt;
+        const next = () => nextPiece(acting, cursor, { acts, hurry: idle > HOLD_ON });
+        for (let piece = next(); piece; piece = next()) {
           /** @type {typeof queue[number]} */
           const item = { piece };
           queue.push(item);
@@ -262,7 +302,7 @@ export function createSpeaker(load) {
             continue;
           }
           making = making.then(async () => {
-            if (state !== 'over') item.sound = await (await prepare(voice.kind))(item.piece.text, voice);
+            if (state !== 'over') item.sound = await (await prepare(voice.kind))(item.piece.text, voice, item.piece);
           });
           making.catch((e) => giveUp(/** @type {Error} */ (e).message));
         }

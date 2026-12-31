@@ -1,6 +1,7 @@
 // Writing a script (decision 21): what the editor offers while a mark is typed, and where a mark goes in the text. Pure
 // text and numbers, no DOM; the view is src/editor/scriptView.js.
 
+import { MANNERS } from './manners.js';
 import { FALSE, MARK_MAX } from './script.js';
 
 /**
@@ -35,20 +36,20 @@ const short = (n) => String(Math.round(n * 100) / 100 || 0);
 /**
  * What the mark being typed can be, best first: the names, and after its colon the values. A name typed also finds
  * the options that look like it ("hap" finds {mood: happy}).
- * @param {Contract} contract @param {string} text @param {number} caret
+ * @param {Contract} contract @param {string} text @param {number} caret @param {boolean} [acts] its voice does the manners
  * @returns {{ from: number, to: number, items: Suggestion[] } | null} null when no mark is being typed
  */
-export function suggest(contract, text, caret) {
+export function suggest(contract, text, caret, acts = false) {
   const mark = markAt(text, caret);
   if (!mark) return null;
   const typed = text.slice(mark.from + 1, caret).toLowerCase();
   const colon = typed.indexOf(':');
-  const items = colon < 0 ? names(contract, typed.trim()) : values(contract, typed.slice(0, colon).trim(), typed.slice(colon + 1).trim());
+  const items = colon < 0 ? names(contract, typed.trim(), acts) : values(contract, typed.slice(0, colon).trim(), typed.slice(colon + 1).trim());
   return { from: mark.from, to: mark.to, items: items.slice(0, MOST) };
 }
 
-/** @param {Contract} contract @param {string} word @returns {Suggestion[]} */
-function names(contract, word) {
+/** @param {Contract} contract @param {string} word @param {boolean} acts @returns {Suggestion[]} */
+function names(contract, word, acts) {
   /** @type {{ rank: number, item: Suggestion }[]} */
   const found = [];
   /** @param {string} name @param {Suggestion} item @param {number} [after] */
@@ -69,6 +70,10 @@ function names(contract, word) {
     }
   }
   offer('wait', { write: '{wait: ', about: 'A pause, in seconds', more: true });
+  if (acts) {
+    offer('voice', { write: '{voice: ', about: 'How the voice speaks from here on', more: true });
+    if (word) for (const [manner, about] of Object.entries(MANNERS)) offer(manner, { write: `{voice: ${manner}}`, about: `The voice: ${about}` }, 2);
+  }
   // A stable sort: what is as good stays in the contract's order.
   return found.sort((a, b) => a.rank - b.rank).map((f) => f.item);
 }
@@ -83,6 +88,7 @@ function values(contract, id, word) {
     const own = number >= 0 && !WAITS.includes(word) ? [{ write: full(word), about: 'A pause, in seconds' }] : [];
     return [...own, ...starting(WAITS, 'A pause, in seconds')];
   }
+  if (id === 'voice') return Object.entries(MANNERS).flatMap(([manner, about]) => starting([manner], about));
   if (!entry || entry.type === 'lipsync') return [];
   if (entry.type === 'option') return starting(entry.options, entry.about);
   if (entry.type === 'action' || entry.type === 'hold' || entry.type === 'switch') return starting(['true', FALSE[0]], entry.about);

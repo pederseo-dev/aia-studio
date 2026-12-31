@@ -5,10 +5,11 @@ import { createActing, finish, say } from '../core/perform.js';
 import { newDocument } from '../core/document.js';
 import { createSpeaker } from '../runtime/speaker.js';
 
-/** A voice's file. @param {import('../core/voice.js').VoiceKind} kind */
-export async function voiceBytes(kind) {
-  const response = await fetch(`${import.meta.env.BASE_URL}voices/${kind}.voice`);
-  if (!response.ok) throw new Error(`the editor has no ${kind} voice (${response.status})`);
+/** A voice's file. @param {string} file its name (filesOf in speaker.js) */
+export async function voiceBytes(file) {
+  const response = await fetch(`${import.meta.env.BASE_URL}voices/${file}.voice`);
+  // A development server answers a page for a file it does not have.
+  if (!response.ok || response.headers.get('content-type')?.startsWith('text/html')) throw new Error(`the editor has no ${file}.voice`);
   return new Uint8Array(await response.arrayBuffer());
 }
 

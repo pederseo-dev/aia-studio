@@ -14,7 +14,8 @@ import { vertexOps } from '../../src/core/weld.js';
 import { contractOf, undescribedIn } from '../../src/core/contract.js';
 import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
 import { lipsyncOf } from '../../src/core/lipsync.js';
-import { voiceOf } from '../../src/core/voice.js';
+import { MANNERS } from '../../src/core/manners.js';
+import { isSpoken, speakersOf, voiceOf } from '../../src/core/voice.js';
 import { FADE, fadeOf } from '../../src/core/live.js';
 import { boneOnArtboard, posedDoc, reachOf, targetTurning, boneLayerOf } from '../../src/core/skeleton.js';
 import { nearAngle } from '../../src/core/ik.js';
@@ -610,11 +611,15 @@ export function animationCommands(ctx) {
     },
 
     voice: {
-      usage: 'aia voice <doc> [none|normal|babble] [--speaker sofia|elena|pablo|mateo] [--pitch n] [--speed n]',
+      usage: 'aia voice <doc> [none|normal|expressive|babble] [--speaker name] [--pitch n] [--speed n] [--intensity n]',
       words: 2,
       summary: 'Puppet: the character’s own voice, that says its scripts in Live and in the exported component',
       details:
         'normal speaks, only in Spanish; --speaker says who (sofia and elena are women’s voices, pablo and mateo men’s).\n' +
+        `expressive speaks Spanish too, and acts what a script asks with {voice: scared}, until another {voice}: ${Object.keys(MANNERS).join(', ')}.\n` +
+        'It changes only the voice: the face and the body have their own marks. --speaker man or woman act best;\n' +
+        `the others are ${speakersOf('expressive').slice(2).join(', ')}.\n` +
+        '--intensity 0.7 acts less (0.4 to 1.3; over 1.2 it swallows some words). It is not exported yet.\n' +
         'babble says made-up syllables, one for each of the text’s, in any language. none (by default): the scripts are\n' +
         'silent, and the app gives the sound if there is any. --pitch 1.5 is higher (0.5 to 2; a small creature is high, a\n' +
         'giant low) and --speed 0.8 slower (0.5 to 2). With a voice, the mouth and the marks go with the sound and a\n' +
@@ -628,10 +633,10 @@ export function animationCommands(ctx) {
         /** @type {Record<string, unknown>} */
         const props = kind === undefined ? {} : { voice: kind };
         if (args.flags.speaker !== undefined) props.voiceSpeaker = String(args.flags.speaker).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-        for (const [flag, name] of [['pitch', 'voicePitch'], ['speed', 'voiceSpeed']]) {
+        for (const [flag, name, least, most] of /** @type {[string, string, number, number][]} */ ([['pitch', 'voicePitch', 0.5, 2], ['speed', 'voiceSpeed', 0.5, 2], ['intensity', 'voiceIntensity', 0.4, 1.3]])) {
           if (args.flags[flag] === undefined) continue;
           const n = Number(args.flags[flag]);
-          if (!(n >= 0.5 && n <= 2)) throw new AiaError(`--${flag} is a number from 0.5 to 2 (1 is as it is)`);
+          if (!(n >= least && n <= most)) throw new AiaError(`--${flag} is a number from ${least} to ${most} (1 is as it is)`);
           props[name] = n;
         }
         for (const [name, what] of [['voice', 'the voice'], ['voiceSpeaker', '--speaker']]) {
@@ -640,14 +645,19 @@ export function animationCommands(ctx) {
         }
         const doc = (await store.get(id, ORIGIN)).document;
         const next = { ...doc.meta, ...props };
-        if (props.voiceSpeaker !== undefined && next.voice !== 'normal') throw new AiaError('--speaker is for the normal voice: aia voice <doc> normal --speaker mateo');
-        if (Object.keys(props).length && kind === undefined && (next.voice ?? 'none') === 'none') throw new AiaError(`${id} has no voice yet: aia voice ${id} normal, or babble`);
+        if (props.voiceSpeaker !== undefined) {
+          const speakers = next.voice === 'normal' || next.voice === 'expressive' ? speakersOf(next.voice) : [];
+          if (!speakers.length) throw new AiaError('--speaker is for the voices that speak: aia voice <doc> normal --speaker mateo');
+          if (!speakers.includes(String(props.voiceSpeaker))) throw new AiaError(`With the ${next.voice} voice, --speaker is one of: ${speakers.join(', ')}`);
+        }
+        if (props.voiceIntensity !== undefined && next.voice !== 'expressive') throw new AiaError('--intensity is for the expressive voice');
+        if (Object.keys(props).length && kind === undefined && (next.voice ?? 'none') === 'none') throw new AiaError(`${id} has no voice yet: aia voice ${id} normal, expressive or babble`);
         if (Object.keys(props).length) await store.apply(id, [{ op: 'set', target: 'meta', props }], { origin: ORIGIN, note: `Voice: ${next.voice}` });
         const voice = voiceOf({ ...newDocument(), meta: next });
-        if (!voice) return ok(`${id} has no voice: its scripts are silent (aia voice ${id} normal, or babble, gives it one).`);
-        const how = `pitch ${voice.pitch}, speed ${voice.speed}`;
+        if (!voice) return ok(`${id} has no voice: its scripts are silent (aia voice ${id} normal, expressive or babble gives it one).`);
+        const how = `pitch ${voice.pitch}, speed ${voice.speed}${voice.kind === 'expressive' ? `, intensity ${voice.intensity}` : ''}`;
         const still = lipsyncOf(doc) ? '' : `\nIts mouth does not move with it: no param is the lipsync (aia param ${id} viseme --lipsync).`;
-        return ok(`${voice.kind === 'normal' ? `${id} speaks with the normal voice (${voice.speaker}, ${how}): write its scripts in Spanish.` : `${id} babbles (${how}).`}${still}`, [still]);
+        return ok(`${isSpoken(voice) ? `${id} speaks with the ${voice.kind} voice (${voice.speaker}, ${how}): write its scripts in Spanish${voice.kind === 'expressive' ? ', with {voice: happy} for how it sounds' : ''}.` : `${id} babbles (${how}).`}${still}`, [still]);
       },
     },
 

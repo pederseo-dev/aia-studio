@@ -10,7 +10,8 @@ import { aiaFileOf } from './aiaFile.js';
 import { contractOf } from './contract.js';
 import { LETTERS_PER_SECOND } from './perform.js';
 import { WAIT_MAX } from './script.js';
-import { voiceOf } from './voice.js';
+import { MANNERS } from './manners.js';
+import { isSpoken, voiceOf } from './voice.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -49,7 +50,8 @@ export function exampleScript(contract, voice = null) {
   const entries = Object.entries(contract);
   const option = entries.flatMap(([id, e]) => (e.type === 'option' && e.options.length ? [`{${id}: ${shownOption(e)}} `] : []))[0] ?? '';
   const action = entries.flatMap(([id, e]) => (e.type === 'action' ? [`{${id}} `] : []))[0] ?? '';
-  if (voice?.kind === 'normal') return `¡Hola! ${action}Te estaba esperando. {wait: 0.5} ${option}Qué bueno verte.`;
+  if (voice?.kind === 'expressive') return `{voice: happy} ¡Hola! ${action}Te estaba esperando. {wait: 0.5} ${option}{voice: secret} Ven, que te cuento algo.`;
+  if (isSpoken(voice)) return `¡Hola! ${action}Te estaba esperando. {wait: 0.5} ${option}Qué bueno verte.`;
   return `Hello! ${action}I was waiting for you. {wait: 0.5} ${option}It is good to see you.`;
 }
 
@@ -64,11 +66,12 @@ export function instructionsOf(name, contract, voice = null) {
   const background = marks.flatMap(([id, e]) => (e.type === 'switch' ? [`{${id}}`] : []));
   const gestures = marks.some(([, e]) => e.type === 'action' || e.type === 'hold');
   return [
-    `You give voice and body to ${name}, a character on the screen. Write only what ${name} says, as plain text to be spoken (no Markdown, lists or emoji), with marks between braces for what ${name} does.${voice?.kind === 'normal' ? ' Write in Spanish: the voice speaks only Spanish.' : ''}`,
+    `You give voice and body to ${name}, a character on the screen. Write only what ${name} says, as plain text to be spoken (no Markdown, lists or emoji), with marks between braces for what ${name} does.${isSpoken(voice) ? ' Write in Spanish: the voice speaks only Spanish.' : ''}`,
     '',
     'A mark happens when the voice reaches it: put it right before the words it goes with. Marks are never shown nor spoken. What a mark sets or turns on (not a gesture) stays, in your next answers too, until another mark changes it. Use only these marks, written exactly like this:',
     '',
     `- {wait: 0.5}: a pause, in seconds (up to ${WAIT_MAX}).`,
+    ...(voice?.kind === 'expressive' ? [`- {voice: happy}: how the voice sounds from there on, until another one. It does not change the face nor the body, and what changes them does not change the voice: when the feeling changes, write both. Put it at the start of a sentence. One of: ${Object.entries(MANNERS).map(([name, about]) => `${name} (${about})`).join('; ')}.`] : []),
     ...marks.map(([id, e]) => `- ${markLine(id, e)} ${e.about.replace(/\s+/g, ' ')}`),
     '',
     ...(gestures ? [`Gestures go one at a time, in order, and each plays to its end; the voice does not wait for them. One that comes too soon waits for the one before, and arrives late for its words: count the seconds of each (about ${LETTERS_PER_SECOND} letters are said in a second), and leave enough words or a wait before the next.`, ''] : []),

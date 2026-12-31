@@ -1,7 +1,8 @@
 // Puppet's Voice panel (decision 21): the voice the character says its scripts with, in Live and in the exported
-// component: none, normal (it speaks) or babble, how high and how fast, and ▶ Listen to hear it.
+// component: none, normal (it speaks), expressive (it speaks and acts) or babble, how high, how fast and how much it acts, and ▶ Listen to hear it.
 
-import { voiceOf } from '../core/voice.js';
+import { ACTORS } from '../core/speakers.js';
+import { isSpoken, speakersOf, voiceOf } from '../core/voice.js';
 import { schema } from './schema.js';
 import { run, state } from './state.js';
 import { stopTrying, tryVoice } from './voice.js';
@@ -15,9 +16,19 @@ const SAMPLE = '¡Hola! Así suena mi voz. ¿Te gusta?';
 const KINDS = [
   ['none', 'None', 'Its scripts are silent: the app gives the sound, if any'],
   ['normal', 'Normal', 'It speaks, in Spanish. It adds a file of 14 MB to the exported character'],
+  ['expressive', 'Expressive', 'It speaks, in Spanish, and acts what the script asks: {voice: scared}. It weighs 60 MB, and is not exported yet'],
   ['babble', 'Babble', 'Made-up syllables, one for each of the text’s, whatever its language. It adds 0.5 MB'],
 ];
-const SPEAKERS = [['sofia', 'Sofía', 'A woman’s voice'], ['elena', 'Elena', 'A woman’s voice'], ['pablo', 'Pablo', 'A man’s voice'], ['mateo', 'Mateo', 'A man’s voice']];
+/** The speakers whose voice is high; the other ones' is low. */
+const HIGH = new Set(['sofia', 'elena', 'woman', 'achernar', 'aoede', 'autonoe', 'callirrhoe', 'despina', 'erinome', 'kore', 'laomedeia', 'leda', 'zephyr']);
+
+/** Who can speak: value, text and title. @param {import('../core/voice.js').VoiceKind} kind */
+const speakerOptions = (kind) =>
+  speakersOf(kind).map((id) => {
+    const name = id === 'sofia' ? 'Sofía' : id[0].toUpperCase() + id.slice(1);
+    const about = HIGH.has(id) ? 'high' : 'low';
+    return [id, kind === 'normal' ? name : ACTORS.includes(id) ? `${name} · acts best` : `${name} · ${about}`, `A ${about} voice`];
+  });
 
 /** @type {string} what the panel was last built from */
 let builtFrom = '';
@@ -36,8 +47,8 @@ function save(props, note) {
   });
 }
 
-/** @param {string} label @param {string} name the property @param {string[][]} options value, text and title */
-function choice(label, name, options) {
+/** @param {string} label @param {string} name the property @param {string[][]} options value, text and title @param {unknown} [now] */
+function choice(label, name, options, now = state.saved?.meta[name]) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', label);
   for (const [value, text, title] of options) {
@@ -45,7 +56,7 @@ function choice(label, name, options) {
     option.title = title;
     select.add(option);
   }
-  select.value = String(state.saved?.meta[name] ?? options[0][0]);
+  select.value = String(now ?? options[0][0]);
   select.title = select.selectedOptions[0]?.title ?? '';
   select.addEventListener('change', () => save({ [name]: select.value }, `Voice: ${select.value}`));
   return [caption(label), select];
@@ -58,7 +69,7 @@ function caption(text) {
   return span;
 }
 
-/** @param {string} label @param {'voicePitch' | 'voiceSpeed'} name */
+/** @param {string} label @param {'voicePitch' | 'voiceSpeed' | 'voiceIntensity'} name */
 function slider(label, name) {
   const { min, max, help } = /** @type {import('../core/schema.js').PropertySpec} */ (schema.get('meta')?.properties[name]);
   const input = document.createElement('input');
@@ -94,11 +105,12 @@ export function renderVoicePanel() {
   const focused = panel.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
   const note = document.createElement('p');
   note.className = 'note';
-  note.textContent = problem ? `No voice: ${problem}` : voice?.kind === 'normal' ? 'It speaks only Spanish.' : '';
+  note.textContent = problem ? `No voice: ${problem}` : isSpoken(voice) ? 'It speaks only Spanish.' : '';
   panel.replaceChildren(
     ...choice('Kind', 'voice', KINDS),
-    ...(voice?.kind === 'normal' ? choice('Who', 'voiceSpeaker', SPEAKERS) : []),
+    ...(voice && isSpoken(voice) ? choice('Who', 'voiceSpeaker', speakerOptions(voice.kind), voice.speaker) : []),
     ...(voice ? [...slider('Pitch', 'voicePitch'), ...slider('Speed', 'voiceSpeed')] : []),
+    ...(voice?.kind === 'expressive' ? slider('Acting', 'voiceIntensity') : []),
     ...(note.textContent ? [note] : []),
   );
   if (focused) /** @type {HTMLElement | null} */ (panel.querySelector(`[aria-label="${focused}"]`))?.focus();

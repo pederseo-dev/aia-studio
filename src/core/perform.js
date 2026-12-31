@@ -31,8 +31,9 @@ import { isGesture } from './pose.js';
  *   the script; spent: the seconds acted, after the delay; pace: script seconds for each second; done: how many marks were reached; ended: no more text comes; led: the
  *   character's own voice moves it, until it lets go; held: that voice is about to speak and is not heard yet; mouth: the shape set last;
  *   heard: the piece that voice is saying; track: the mouths of it (or of the text, with no voice), and what they were made of
- * @typedef {{ letters: [number, number][], quiet: [number, number][], seconds: number, at: number }} Heard a piece as it is
- *   heard, in seconds from its start: letters: when each letter of the clean text sounds (Infinity: it ended); quiet: when nothing does; at: now
+ * @typedef {{ letters: [number, number][], quiet: [number, number][], noises: [number, number][], seconds: number, at: number }} Heard a piece as it is
+ *   heard, in seconds from its start: letters: when each letter of the clean text sounds (Infinity: it ended); quiet: when nothing does;
+ *   noises: when it makes a sound that is no word, as a laugh; at: now
  */
 
 /** Letters a second, as a calm voice speaks. */
@@ -192,6 +193,10 @@ function trackOf(acting, param, rest, least) {
       const spent = letter > i ? (letter - i) * Math.min((starts[i + 1] ?? length) - starts[i], lengthOf(text[i], '')) : 0;
       return { t, shape: shapeOf(acting, shapes, i, spent), letter: plain(text[i] ?? '') };
     });
+    // A laugh or a sob has no letters: the mouth opens, and shuts where it is not heard.
+    const open = shapes.letters.a ?? shapes.letters[shapes.borrowed.a];
+    for (const [from] of heard.noises) cues.push({ t: from, shape: open ?? rest, letter: open ? 'a' : '' });
+    if (heard.noises.length) cues.sort((a, b) => a.t - b.t);
   } else {
     for (let i = 0; i < starts.length; i++) {
       const takes = (starts[i + 1] ?? length) - starts[i];
@@ -233,8 +238,10 @@ function moveMouth(acting, live, doc, ahead) {
 
 /** @param {Live} live @param {Doc} doc @param {import('./script.js').Action} action */
 function doAction(live, doc, action) {
-  const found = action.do === 'wait' ? undefined : findObject(doc, action.id);
-  if (action.do === 'wait' || !found) return;
+  // A pause is the clock's, and how it speaks, the voice's.
+  if (action.do === 'wait' || action.do === 'voice') return;
+  const found = findObject(doc, action.id);
+  if (!found) return;
   if (action.do === 'set') glide(live, doc, { [action.id]: action.value }, MARK_GLIDE);
   else if (action.do === 'play') {
     // One made a pose or a scene meanwhile plays no more. The background that is on goes on: each script may ask for it.

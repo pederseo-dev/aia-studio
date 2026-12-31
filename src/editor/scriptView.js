@@ -1,11 +1,13 @@
 // The script of ▶ Live (decision 21), under the canvas: what the character says, with marks of what it does at each word,
 // and it acts it as the exported component will (src/core/perform.js); over it, a box for the clips, one for the
-// params and one for pauses, each with a + that writes its mark. Typing "{" offers the same, as a code editor does (src/core/scriptEdit.js). The text is kept per
+// params, one for how the voice speaks and one for pauses, each with a + that writes its mark. Typing "{" offers the same, as a code editor does (src/core/scriptEdit.js). The text is kept per
 // document in this browser.
 
 import { contractOf } from '../core/contract.js';
 import { isOver, letterAt } from '../core/perform.js';
+import { MANNERS } from '../core/manners.js';
 import { placeMark, spaceAfter, suggest } from '../core/scriptEdit.js';
+import { voiceOf } from '../core/voice.js';
 import { liveHush, liveSay, liveScript, scriptKey, state } from './state.js';
 
 /**
@@ -30,6 +32,8 @@ let readFrom = null;
 let told = null;
 /** @type {import('../core/contract.js').Contract} */
 let contract = {};
+/** Whether its voice does the manners (manners.js). */
+let acts = false;
 /** @type {import('../core/perform.js').Acting | null} the script whose ignored marks are listed */
 let listed = null;
 
@@ -107,7 +111,7 @@ function placeOf(index) {
 
 /** Offers what the mark at the caret can be, if one is being typed. */
 function showOffers() {
-  const found = area.selectionStart === area.selectionEnd ? suggest(contract, area.value, area.selectionStart) : null;
+  const found = area.selectionStart === area.selectionEnd ? suggest(contract, area.value, area.selectionStart, acts) : null;
   if (!found?.items.length) return closeOffers();
   offered = { ...found, at: 0 };
   offers.replaceChildren(
@@ -306,8 +310,22 @@ function pauseAdder() {
   return made.box;
 }
 
+/** The box of how the voice speaks, with the manner picked before. Null when its voice does none. */
+let manner = 'happy';
+function mannerAdder() {
+  if (!acts) return null;
+  const names = Object.keys(MANNERS).map((name) => /** @type {[string, string, string]} */ ([name, name, MANNERS[name]]));
+  const which = picker('How the voice speaks', names, manner, (next) => {
+    manner = next;
+    which.title = MANNERS[next];
+    made.say();
+  });
+  const made = adder('Voice', [which], () => `{voice: ${manner}}`);
+  return made.box;
+}
+
 function buildAdders() {
-  adders.replaceChildren(...[entryAdder('clip'), entryAdder('param'), pauseAdder()].filter((box) => box !== null));
+  adders.replaceChildren(...[entryAdder('clip'), entryAdder('param'), mannerAdder(), pauseAdder()].filter((box) => box !== null));
 }
 
 // ---------- The view ----------
@@ -376,7 +394,8 @@ export function renderScriptView() {
   if (readFrom !== state.saved) {
     readFrom = state.saved;
     const next = contractOf(state.saved);
-    const key = JSON.stringify(next);
+    acts = voiceOf(state.saved)?.kind === 'expressive';
+    const key = JSON.stringify([next, acts]);
     if (key !== builtFrom) {
       builtFrom = key;
       contract = next;

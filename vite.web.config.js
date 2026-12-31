@@ -3,7 +3,7 @@
 // browser's IndexedDB). npm run build:web builds it into dist-web/; npm run dev:web serves it (on 5175 to try it, as
 // the desktop editor keeps 5174).
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
@@ -24,10 +24,21 @@ function webBackend() {
   };
 }
 
+/** The expressive voice is only for this computer until its terms are checked (decision 29). @returns {import('vite').Plugin} */
+function localVoicesOut() {
+  return {
+    name: 'aia-local-voices-out',
+    apply: 'build',
+    closeBundle() {
+      for (const part of ['expressive', 'expressive-2']) rmSync(new URL(`./dist-web/voices/${part}.voice`, import.meta.url), { force: true });
+    },
+  };
+}
+
 export default defineConfig({
   // Relative, so it works from any folder of a site (https://<user>.github.io/aia-studio/).
   base: './',
-  plugins: [webBackend()],
+  plugins: [webBackend(), localVoicesOut()],
   define: { 'import.meta.env.VITE_AIA_VERSION': JSON.stringify(version) },
   build: { outDir: 'dist-web', emptyOutDir: true },
   server: { host: 'localhost', port: 5175, strictPort: true },
