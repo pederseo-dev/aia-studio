@@ -11,8 +11,7 @@ part you need).
   code (identifiers, file names), comments, error messages, command help and the docs in use (`README.md`,
   `docs/roadmap.md`). UI terms follow Rive/Moho (Layers, Assets, Bone, Pose, Setup, Parameters, Switch…).
 - **The conversation with the user stays in Spanish.**
-- The records of the previous version in `docs/v1/` stay as they were written (partly in Spanish). They are
-  references, not the current design.
+- The records of the previous version and the rebuild's old reports are only in git's history (commit `babb1fe`, `docs/`).
 
 ## Checks
 

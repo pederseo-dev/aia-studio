@@ -127,7 +127,7 @@ choose another one.
 | `server/` | The local server on `127.0.0.1` (and the same API inside Vite in development), the documents on disk with their history, the documents folder. |
 | `src/editor/` | The visual editor (plain JS, built with Vite): Design, Animate and Puppet modes with Layers, the canvas tools, the timeline, the Inspector and Export. |
 | `tests/` | Tests (`node --test`). |
-| `docs/` | [roadmap.md](docs/roadmap.md) (where it stands, what is next), [rebuild.md](docs/rebuild.md) (the rebuild's history and decisions in full) and, in [docs/v1/](docs/v1/), the records and design docs of the previous version. |
+| `docs/` | [roadmap.md](docs/roadmap.md) (where it stands, what is next), [rebuild.md](docs/rebuild.md) (the rebuild's history and decisions in full) and, in [ai-tests/](docs/ai-tests/), what AIs reported when they tried it. |
 
 Planned, once their design is decided: Lottie, and `aia open` to open the editor from the AI's side.
 

@@ -2,7 +2,7 @@
 //
 //   node tools/tinyVoice.js <folder>
 //
-// The folder has Tiny-TTS (https://huggingface.co/Scicom-intl/Tiny-TTS, Apache 2.0) as para-aia-studio/codigo/modelos has it:
+// The folder has Tiny-TTS (https://huggingface.co/Scicom-intl/Tiny-TTS, Apache 2.0), as:
 // tiny/am-1.bin and am-2.bin (its am.int8.onnx, which also gives the lengths, cut in two), tiny/voc.bin (its voc.int8.onnx),
 // tiny/voz.json (its symbols, speakers and styles); and ONNX Runtime Web 1.31.1 (MIT), ort.mjs and ort.wasm.
 // What is known of where its voices come from: decision 29.

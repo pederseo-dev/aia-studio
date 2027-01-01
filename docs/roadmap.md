@@ -534,7 +534,7 @@ Left: `aia` has no command to copy keys from one moment or clip to another (only
 
 ## A voice that acts (decision 29, 2026-12-30)
 
-The user brought a study with prototypes (`para-aia-studio/`, not in the repo) and decided: **one model that speaks, Tiny-TTS**,
+The user brought a study with prototypes (not in the repo) and decided: **one model that speaks, Tiny-TTS**,
 instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the like, named by each character, move the drawing, and
 `{voice: scared}` only the voice, from one fixed list. Turning speech into text came after, in decision 30.
 
@@ -551,7 +551,7 @@ instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the
 - **Loudness**: a whisper keeps under half (in decibels) of its distance to a shout; whole, it is 18 dB under and is not heard.
 - **Pitch and speed apart**: the model takes a pace (`tools/onnxPace.js` adds that input to it); the pitch is how fast it is played.
 - **Files**: `expressive.voice` and `expressive-2.voice`, 60 MB, with the engine, its worker (`src/core/tinyEngine.js`) and the licences.
-  In git each new version of them adds 60 MB for good, so they are made again only when it is worth it. `node tools/tinyVoice.js para-aia-studio/codigo/modelos` makes them.
+  In git each new version of them adds 60 MB for good, so they are made again only when it is worth it. `node tools/tinyVoice.js <folder>` makes them.
 - Checked on one sentence of 12 words, heard back by a speech recognizer (tinyasr): the 23 speakers with no manner, `man` and `woman` in all
   23, and two stars in five. All words right but in two: `man` laughing and `man` villain lose 3. On the CPU it takes 0.4 to 0.8 of
   what it lasts. In Live, with a copy of Pip: first sound 1.2 s after Act once loaded, the `{wait}` as long as asked, face and voice
@@ -748,4 +748,4 @@ Each links to its full text in rebuild.md.
 
 - New decisions and each step's notes go **here**, kept short. A decision that needs more than a few lines gets its
   own file in `docs/` and a line here. rebuild.md is not added to any more.
-- AI tests go in `docs/ai-tests/`, audits in `docs/audits/`.
+- AI tests go in `docs/ai-tests/`. Those of the rebuild, its audit and v1's records were taken out on 2027-01-01: they are in git (`babb1fe`).

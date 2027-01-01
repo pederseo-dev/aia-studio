@@ -5,6 +5,9 @@
 > each step and review of the rebuild (2026-11-16 to 2026-12-21). The rebuild was made on the `rebuild` branch,
 > which replaced `main` on 2026-12-18 (decision 18); v1 stays in the tag `v1-final`.
 
+The reports this file names (`docs/v1/`, `docs/audits/` and `docs/ai-tests/` up to 2026-12-18) are no longer in the project: they are in git, at
+commit `babb1fe`.
+
 ## Why
 
 The current code works (173 tests, AI tests of 8/8 to 10/10 per phase), but it grew by accretion: the drawing model
@@ -157,7 +160,7 @@ transform a part by name, weld by name) come after the first AI test shows what 
 - The editor follows changes on disk live (the server watches the documents folder and tells the editor over
   Server-Sent Events), so what the AI does shows up while it works.
 
-First AI test (2026-11-16, [docs/ai-tests/2026-11-16-design-cli.md](ai-tests/2026-11-16-design-cli.md)): with only
+First AI test (2026-11-16, `docs/ai-tests/2026-11-16-design-cli.md`): with only
 the CLI, an AI drew a face with ears welded to the head, a mouth sharing the points of another part and a point
 group, in about 23 commands with one refused. What cost it most: there is no way to move one point (the whole
 `vertices` array goes again), circles with more than 4 vertices by hand, and not seeing where a shared vertex
@@ -199,7 +202,7 @@ click (`server/bundle.js` turns the runtime's modules into one classic script, e
 so far, as the module and as the bundled script, and checks that nothing breaks and both draw the same; every new
 feature adds its fixture there.
 
-**First audit (2026-11-17)**, of steps 1 to 12: [docs/audits/2026-11-17-design-mode.md](audits/2026-11-17-design-mode.md).
+**First audit (2026-11-17)**, of steps 1 to 12: `docs/audits/2026-11-17-design-mode.md`.
 What the store does to every batch is now one place, `settleBatch` (`src/core/settle.js`): the point rules mend only
 what the batch itself took away and refuse typos; a transformed layer always has an origin, and moving it makes up
 with x, y. An undo that would take away or overwrite the other side's later work is refused with the reason, and can
@@ -1232,7 +1235,7 @@ Open topics 1 and 6, debated with the user to unblock part 7. Decided:
 - The Animate tab's title and the clip help no longer promise Lottie or SVG: scenes go out as video (Lottie is later).
 
 **Step 3, closing part 7 (2026-12-18):** the three reviews ran (architecture, auditor, and an AI test,
-[docs/ai-tests/2026-12-18-export.md](ai-tests/2026-12-18-export.md): a face with a param and two described puppet
+`docs/ai-tests/2026-12-18-export.md`: a face with a param and two described puppet
 clips, its `.aia`, the runtime and a page driven only by `player.manifest()`, an mp4 and a gif, all by command).
 Fixed:
 - **Filming could take the whole process down** (the CLI, the MCP server, the editor's server). A frame that failed
