@@ -23,13 +23,13 @@ export async function unpackVoice(bytes) {
   // A server may have undone the compression on its way (some do, by what the file is).
   const all = bytes[0] === 0x1f && bytes[1] === 0x8b ? await pass(bytes, new DecompressionStream('gzip')) : new Uint8Array(bytes);
   const size = all.byteLength > 4 ? new DataView(all.buffer).getUint32(0, true) : Infinity;
-  if (4 + size > all.byteLength) throw new Error('This is not a .voice file');
+  if (4 + size > all.byteLength) throw new Error('This file is not whole, or aia-studio did not make it');
   /** @type {Record<string, any>} */
   let info;
   try {
     info = JSON.parse(new TextDecoder().decode(all.subarray(4, 4 + size)));
   } catch {
-    throw new Error('This is not a .voice file');
+    throw new Error('This file is not whole, or aia-studio did not make it');
   }
   /** @type {VoicePack['parts']} */
   const parts = {};

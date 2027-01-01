@@ -1,4 +1,4 @@
-// Puppet's Voice panel (decision 21): the voice the character says its scripts with, in Live and in the exported
+// The voice in Puppet's Character panel (decision 21): the one the character says its scripts with, in Live and in the exported
 // component: none, normal (it speaks), expressive (it speaks and acts) or babble, how high, how fast and how much it acts, and ▶ Listen to hear it.
 
 import { ACTORS } from '../core/speakers.js';
@@ -110,7 +110,7 @@ export function renderVoicePanel() {
   note.className = 'note';
   note.textContent = problem ? `No voice: ${problem}` : isSpoken(voice) ? 'It speaks only Spanish.' : '';
   panel.replaceChildren(
-    ...choice('Kind', 'voice', KINDS),
+    ...choice('Voice', 'voice', KINDS),
     ...(voice && isSpoken(voice) ? choice('Who', 'voiceSpeaker', speakerOptions(voice.kind), voice.speaker) : []),
     ...(voice ? [...slider('Pitch', 'voicePitch'), ...slider('Speed', 'voiceSpeed')] : []),
     ...(voice?.kind === 'expressive' ? slider('Acting', 'voiceIntensity') : []),

@@ -134,14 +134,13 @@ body[data-web] [data-desktop-only], body:not([data-web]) [data-web-only] { displ
 .export-dialog { width: min(460px, 92vw); padding-bottom: 12px; }
 .export-dialog .buttons { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .export-dialog .buttons .spacer { flex: 1; }
+.export-tabs { display: flex; gap: 2px; margin: 0 -18px 12px; padding: 0 18px; border-bottom: 1px solid var(--border); }
+.export-tabs button { padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--soft); }
+.export-tabs button:hover { color: var(--text); }
+.export-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); }
+/* Tall enough for most, so it hardly jumps from a tab to another; a long one scrolls. */
+.export-dialog .export-body { min-height: 300px; max-height: 62vh; overflow: auto; }
 /* Its three parts (Design, Animate, Puppet), each between lines, the current mode's tinted. */
-.export-part { margin: 0 -18px; padding: 10px 18px 12px; border-top: 1px solid var(--border); }
-.export-part:last-child { border-bottom: 1px solid var(--border); margin-bottom: 8px; }
-.export-part.current { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.export-part header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-.export-part h3 { margin: 0; font-size: 11px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
-.export-part .about { color: var(--soft); }
-.export-part .here { margin-left: auto; font-size: 11px; color: var(--accent); }
 .export-dialog .type-help { margin: 0 0 8px; color: var(--faint); }
 .export-dialog input[type="text"] { height: 22px; width: 180px; }
 .export-dialog .prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; }
@@ -563,7 +562,7 @@ body[data-mode="design"] .timeline-only { display: none !important; }
 /* Clips and Parameters: short lists over the Inspector. */
 #right-panel > #clips-section, #right-panel > #poses-section { flex: 0 1 auto; max-height: 22%; }
 #right-panel > #params-section { flex: 0 1 auto; max-height: 38%; }
-#right-panel > #voice-section { flex: 0 0 auto; }
+#right-panel > #character-section { flex: 0 0 auto; }
 /* The lists above give way before the Inspector goes out of sight. */
 body[data-mode="puppet"] #right-panel > #inspector-section:not(.folded) { min-height: 104px; }
 .voice { display: grid; grid-template-columns: 56px minmax(0, 1fr) 34px; gap: 6px 8px; align-items: center; padding: 2px 8px 10px; }
@@ -571,6 +570,8 @@ body[data-mode="puppet"] #right-panel > #inspector-section:not(.folded) { min-he
 .voice input[type="range"] { min-width: 0; width: 100%; margin: 0; }
 .voice output { text-align: right; font-size: 11px; color: var(--faint); }
 .voice .note { grid-column: 1 / 4; margin: 0; font-size: 11px; color: var(--faint); }
+#character label { display: block; margin: 0 8px 4px; }
+#personality { display: block; box-sizing: border-box; width: calc(100% - 16px); margin: 0 8px 10px; min-height: 48px; resize: vertical; font: inherit; }
 .list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
 .list .empty, .params .empty { padding: 6px 10px; margin: 0; color: var(--faint); }
 .list-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; cursor: default; }
@@ -631,7 +632,12 @@ body[data-view="live"] #right-panel > #params-section:not(.folded) { flex: 1 1 0
 .adder .add:hover { background: var(--accent); color: var(--on-accent); }
 .script-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
 .script-bar .hint { color: var(--faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#script-play { flex: none; }
+#script-play, #script-ears { flex: none; }
+/* How loud it hears, from its bottom up. */
+#script-ears[aria-pressed="true"] { border-color: var(--accent); background: linear-gradient(to top, color-mix(in srgb, var(--accent) 45%, transparent) calc(var(--level, 0) * 100%), transparent 0); }
+#script-heard { flex: none; margin: 0 10px 8px; max-height: 42px; overflow-y: auto; }
+#script-heard.now { color: var(--faint); }
+#script-heard.problem { color: var(--accent); }
 #script-text { flex: 1; min-height: 48px; margin: 0 10px 8px; padding: 8px 10px; box-sizing: border-box; resize: none; font: inherit; font-size: 14px; line-height: 1.5; }
 #script-progress { flex: none; margin: 0 10px 8px; max-height: 42px; overflow-y: auto; color: var(--faint); }
 #script-progress .said { color: var(--text); }

@@ -124,13 +124,17 @@
           </div>
           <div id="param-list" class="params"></div>
         </section>
-        <section id="voice-section" class="section puppet-only edit-only" data-panel="voice">
+        <section id="character-section" class="section puppet-only edit-only" data-panel="character">
           <div class="header">
-            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="voice"><span class="chevron" data-icon="chevron"></span><h2>Voice</h2></button>
+            <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="character"><span class="chevron" data-icon="chevron"></span><h2>Character</h2></button>
             <span class="spacer"></span>
             <button id="voice-try" type="button" title="Hear the voice say a sentence">▶ Listen</button>
           </div>
-          <div id="voice" class="voice"></div>
+          <div id="character">
+            <div id="voice" class="voice"></div>
+            <label for="personality">Personality</label>
+            <textarea id="personality" rows="4" placeholder="Who it is, how it talks, how it treats people, what it avoids" title="Who the character is, for the prompt of the app’s AI. It is exported beside the component, as personality.md: the app uses it, changes it or leaves it out"></textarea>
+          </div>
         </section>
         <section id="inspector-section" class="section" data-panel="inspector">
           <div class="header"><button type="button" class="panel-toggle" aria-expanded="true" aria-controls="inspector"><span class="chevron" data-icon="chevron"></span><h2>Inspector</h2></button><span class="spacer"></span><span id="inspector-title" class="faint"></span></div>
@@ -145,11 +149,13 @@
           <h2>Script</h2>
           <span class="hint">Pick what it does and add it, or type { in the text</span>
           <span class="spacer"></span>
+          <button id="script-ears" type="button" aria-pressed="false" title="Talk to it through the microphone, and see what its ears understand, as an app with them will">🎙 Talk to it</button>
           <button id="script-play" type="button" class="main" title="Act the script from how it starts (Space, or Ctrl+Enter while writing)">▶ Act</button>
         </div>
         <div id="script-add"></div>
         <textarea id="script-text" spellcheck="false" aria-label="Script" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="script-offers" placeholder="What it says, with what it does at each word: Hello {wave} how are you?"></textarea>
         <p id="script-voice" role="status" hidden></p>
+        <p id="script-heard" role="status" hidden></p>
         <p id="script-progress" hidden></p>
         <ul id="script-issues"></ul>
       </section>
@@ -192,6 +198,7 @@
 
     <dialog id="export-dialog" class="export-dialog">
       <h2>Export</h2>
+      <div class="export-tabs" role="tablist" aria-label="What to export"></div>
       <div class="export-section"></div>
       <div class="buttons"><span class="faint">aia export does the same, for the AI.</span><span class="spacer"></span><button type="button" data-close>Close</button></div>
     </dialog>

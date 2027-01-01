@@ -6,8 +6,8 @@
 // The sources come from a function, so Node reads them from disk (server/bundle.js) and the web version from its
 // build (src/web/runtime.js).
 
-/** What each bundle starts from. @typedef {'player' | 'component'} Entry */
-const ENTRIES = { player: 'runtime/player.js', component: 'runtime/component.js' };
+/** What each bundle starts from. @typedef {'player' | 'component' | 'listening'} Entry */
+const ENTRIES = { player: 'runtime/player.js', component: 'runtime/component.js', listening: 'runtime/listening.js' };
 const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*'([^']+)';?[ \t]*$/gm;
 const EXPORT = /^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
 
@@ -27,7 +27,7 @@ function nameOf(file) {
 }
 
 /**
- * The runtime bundled. `player`: a script that sets `globalThis.aiaRuntime = { createPlayer, open, load }`. `component`:
+ * The runtime bundled. `player`: a script that sets `globalThis.aiaRuntime = { createPlayer, open, load }`. `component`, or `listening` for one with ears:
  * an expression whose value has createCharacter, which leaves nothing in the page.
  * @param {(file: string) => string} read a source file's text, by its path inside src/ ("runtime/player.js")
  * @param {Entry} [entry]
@@ -75,6 +75,6 @@ export function bundleRuntime(read, entry = 'player') {
   visit(from);
   const modules = `'use strict';\nconst modules = {};\n${[...done.values()].join('\n')}`;
   const main = `modules[${JSON.stringify(nameOf(from))}]`;
-  if (entry === 'component') return `(() => {\n${modules}\nreturn ${main};\n})()`;
+  if (entry !== 'player') return `(() => {\n${modules}\nreturn ${main};\n})()`;
   return `// aia-studio runtime (built from src/runtime/player.js)\n(() => {\n${modules}\nconst runtime = ${main};\nglobalThis.aiaRuntime = { createPlayer: runtime.createPlayer, open: runtime.openAia, load: runtime.loadAia };\n})();\n`;
 }

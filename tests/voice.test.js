@@ -21,7 +21,7 @@ import { MANNERS } from '../src/core/manners.js';
 import { nextPiece, partsOf, speakersOf, voiceOf } from '../src/core/voice.js';
 import { fromBase64, packVoice, toBase64, unpackVoice } from '../src/core/voicePack.js';
 import { componentModule, instructionsOf } from '../src/core/component.js';
-import { partAt } from '../src/runtime/component.js';
+import { partAt } from '../src/runtime/files.js';
 import { createSpeaker } from '../src/runtime/speaker.js';
 
 const schema = loadSchema();
@@ -86,8 +86,8 @@ test('a voice file: packed and read back, whether or not a server undid its comp
   assert.deepEqual([info.hi, [...parts.a], [...new Int16Array(parts.b.buffer)]], [1, [1, 2, 3], [7, -7]]);
   const plain = new Uint8Array(await new Response(new Blob([/** @type {any} */ (packed)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   assert.deepEqual([...(await unpackVoice(plain)).parts.a], [1, 2, 3]);
-  await assert.rejects(unpackVoice(new TextEncoder().encode('<!doctype html>')), /not a \.voice file/);
-  await assert.rejects(unpackVoice(new Uint8Array()), /not a \.voice file/);
+  await assert.rejects(unpackVoice(new TextEncoder().encode('<!doctype html>')), /not whole, or aia-studio did not make it/);
+  await assert.rejects(unpackVoice(new Uint8Array()), /not whole, or aia-studio did not make it/);
 });
 
 test('the normal voice: its file has what it needs, and its lengths say when each letter sounds', async () => {
@@ -291,11 +291,12 @@ const withVoice = (/** @type {Record<string, unknown>} */ props) => ({ ...doc, m
 const load = async (/** @type {unknown} */ code) => import(`data:text/javascript;base64,${Buffer.from(String(code)).toString('base64')}`);
 
 test('the component has its voice: the babble inside, the normal one beside, none as before', async () => {
+  const codeOf = (/** @type {any} */ made) => String(made.files[0].data);
   const babbles = await exportFile(store, 'pip', doc, { format: 'component' });
-  assert.equal(babbles.name, 'pip.js');
-  assert.match(String(babbles.data), /const voice = \{ data: \['[A-Za-z0-9+/=]{100000,}'\] \}/);
-  assert.match(String(babbles.data), /it babbles/);
-  assert.doesNotMatch((await load(babbles.data)).instructions, /Spanish/);
+  assert.deepEqual([babbles.name, babbles.files?.map((f) => f.name)], ['pip.zip', ['pip.js']]);
+  assert.match(codeOf(babbles), /const voice = \{ data: \['[A-Za-z0-9+/=]{100000,}'\] \}/);
+  assert.match(codeOf(babbles), /it babbles/);
+  assert.doesNotMatch((await load(codeOf(babbles))).instructions, /Spanish/);
 
   const speaks = await exportFile(store, 'pip', withVoice({ voice: 'normal' }), { format: 'component', name: 'hero' });
   assert.deepEqual([speaks.name, speaks.files?.map((f) => f.name)], ['hero.zip', ['hero.js', 'hero.voice']]);
@@ -305,12 +306,12 @@ test('the component has its voice: the babble inside, the normal one beside, non
   await load(odd.files?.[0].data);
   assert.match(String(odd.files?.[0].data), /new URL\("\.\/it's%20a%231\.voice"/);
   const named = await exportFile(store, 'pip', doc, { format: 'component', name: 'owl' });
-  assert.match(String(named.data), /from '\.\/owl\.js'/);
-  assert.equal(named.name, 'owl.js');
+  assert.match(codeOf(named), /from '\.\/owl\.js'/);
+  assert.equal(named.name, 'owl.zip');
   assert.deepEqual(speaks.files?.[1].data, file('normal'));
   assert.match((await load(speaks.files?.[0].data)).instructions, /the voice speaks only Spanish/);
 
-  const silent = String((await exportFile(store, 'pip', withVoice({ voice: 'none' }), { format: 'component' })).data);
+  const silent = codeOf(await exportFile(store, 'pip', withVoice({ voice: 'none' }), { format: 'component' }));
   assert.match(silent, /const voice = null;/);
   assert.match(silent, /With a voice, which the page plays/);
   assert.equal((await load(silent)).instructions, instructionsOf('Pip', (await load(silent)).contract));
@@ -375,7 +376,13 @@ test('aia: the voice is set as any property, and the export says what goes with 
   assert.equal(made.ok, true, made.text);
   assert.deepEqual(made.files?.map((f) => f.name), ['hero.js', 'hero.voice']);
   assert.match(made.text, /hero\.voice \(13\.7 MB\): keep it beside/);
-  assert.match((await aia.run('export pip --format component --out app/hero.zip')).text, /--out hero\.js writes hero\.js and hero\.voice/);
+  const whole = await aia.run('export pip --format component --out app/hero.zip');
+  assert.deepEqual([whole.file?.name, whole.files], ['hero.zip', undefined]);
+  assert.match((await aia.run('export pip --format component --out app/hero')).text, /hero\.js, or all of it with its guide, hero\.zip/);
+  const silent = await aia.run('export pip --format component --voice none');
+  assert.deepEqual(silent.files?.map((f) => f.name), ['README.md', 'pip.js', 'example.html', 'LICENCES.txt']);
+  assert.match(silent.text, /Its voice is left out/);
+  assert.match((await aia.run('export pip --format component --voice normal')).text, /--voice takes only none/);
   assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'meta', props: { voice: 'robot' } }]), /none, normal, babble, expressive/);
   assert.throws(() => applyOps(schema, doc, [{ op: 'set', target: 'meta', props: { voicePitch: 9 } }]), /at most 2/);
 });

@@ -107,12 +107,41 @@ for (const [id, e] of [...Object.entries(contract), ['wait', { about: 'A pause, 
 }
 get('instructions').textContent = instructions;`;
 
+/** The same, for one that listens. */
+const EARS = `
+
+let ears = null;
+const heard = (text) => (get('heard').textContent = text);
+const label = () => (get('listen').textContent = ears?.listening ? 'Stop listening' : 'Talk to it');
+const failed = (error) => {
+  heard(error.code + ': ' + error.message);
+  label();
+};
+get('listen').addEventListener('click', async () => {
+  if (ears?.listening) {
+    ears.stop();
+    heard('');
+    return label();
+  }
+  get('listen').disabled = true;
+  try {
+    heard('Getting its ears…');
+    ears = await pet.listen({ onHearing: (text) => heard(text + '…'), onSaid: (text) => heard('You said: ' + text), onProblem: failed });
+    heard('Listening');
+    label();
+  } catch (error) {
+    failed(error);
+  }
+  get('listen').disabled = false;
+});`;
+
 /**
  * The test page.
  * @param {string} id @param {import('./document.js').Doc} doc
  * @param {string} component the component's file (componentModule)
+ * @param {{ voice?: import('./voice.js').Voice | null, ears?: boolean }} [takes] the voice it takes along, and whether it listens
  */
-export function componentPage(id, doc, component) {
+export function componentPage(id, doc, component, { voice = voiceOf(doc), ears = false } = {}) {
   const name = escape(characterName(id, doc));
   return `<!doctype html>
 <html lang="en">
@@ -132,12 +161,13 @@ ${STYLE}
 </section>
 <section>
 <label for="script">What it says, with marks of what it does at that word</label>
-<textarea id="script" spellcheck="false">${escape(exampleScript(contractOf(doc), voiceOf(doc)))}</textarea>
+<textarea id="script" spellcheck="false">${escape(exampleScript(contractOf(doc), voice))}</textarea>
 <div class="row">
 <button type="button" id="act" class="main" title="Ctrl+Enter">Act</button>
 <button type="button" id="stop">Stop</button>
 <label title="The script comes a few letters at a time, as an AI writes it"><input type="checkbox" id="pieces"> In pieces, as an AI writes it</label>
-</div>
+</div>${ears ? `
+<div class="row"><button type="button" id="listen" title="It hears you, and here you see what it understands: who answers is the app">Talk to it</button><span id="heard" role="status"></span></div>` : ''}
 <p id="said" aria-live="polite"></p>
 <ul id="ignored"></ul>
 <h2>What it takes</h2>
@@ -154,7 +184,7 @@ ${inScript(component)}
 // ---------- The page, using the component as an app would ----------
 {
 const create = ${createName(id)};
-${PAGE}
+${PAGE}${ears ? EARS : ''}
 }
 </script>
 </body>

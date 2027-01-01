@@ -45,11 +45,11 @@ npm run aia -- ops face '[{"op":"create","type":"vector","id":"head"}]'
 npm run aia -- render face --out face.png
 npm run aia -- run head.txt         # many commands, one on each line, as one step (`run -` reads stdin)
 npm run aia -- export face --format html --out face.html   # a page that plays it, with the runtime inside
-npm run aia -- export pip --format component --out pip.js  # the character for an app (--format test-page tries it)
+npm run aia -- export pip --format component --ears --out pip.zip  # the character for an app, with its guide (--format test-page tries it)
 ```
 
-A puppet is exported as one `.js` with no dependencies: the character, what it takes, and what acts its scripts. An app
-gives it text with marks, which its own AI can write:
+A puppet is exported as one `.js` with no dependencies: the character, what it takes, and what acts its scripts. It comes in a `.zip` with a
+guide to mount it, written for the AI that does it, and a conversation that works. An app gives it text with marks, which its own AI can write:
 
 ```js
 import { createPip, instructions } from './pip.js';
@@ -63,6 +63,13 @@ Give it a voice in Puppet (or `aia voice pip normal`) and `perform` is heard, in
 speaks Spanish, in a second file that goes beside the `.js` (14 MB); **expressive** speaks Spanish and acts how each part is said
 (`{voice: scared}`), in two files (60 MB); and **babble** says made-up syllables, from inside the
 `.js`. Without one, the app gives the sound.
+
+Export it with **Ears** (`--ears`, 35 MB) and it listens: `pip.listen({ onSaid })` turns what a person says into text, in the browser
+(Spanish, English, Italian or Portuguese), and it does not hear itself. Try them first in Puppet's Live, with **Talk to it**. The
+component calls no AI: the app connects its own.
+
+Who the character is (**Personality**, in Puppet's Character panel, or `aia personality`) is not in the component either: the `.zip` has it as `personality.md`, for the
+app's prompt, to use, change or leave out.
 
 The MCP server for chats without a terminal is `node mcp/server.js` (stdio, two tools: `aia` and `render`); the
 repo's `.mcp.json` registers it for Claude Code.
@@ -114,7 +121,7 @@ choose another one.
 | `electron/` | The desktop app's main process: single instance, the window, the local server. |
 | `schema/` | Each type and its properties: the single source for validation, the editor and the AI's help. |
 | `src/core/` | Document and operations (no DOM; the same in the browser and in Node). |
-| `public/voices/` | The voices, and whose they are: [NOTICE.txt](public/voices/NOTICE.txt). |
+| `public/voices/` | The voices and the ears, and whose they are: [NOTICE.txt](public/voices/NOTICE.txt), [NOTICE-ears.txt](public/voices/NOTICE-ears.txt). |
 | `src/runtime/` | The runtime: plays a document in any web page and acts its scripts, with no dependencies (the export carries it). |
 | `bin/`, `mcp/` | The `aia` CLI and the thin MCP server, both over the interpreter in `server/aia.js`. |
 | `server/` | The local server on `127.0.0.1` (and the same API inside Vite in development), the documents on disk with their history, the documents folder. |

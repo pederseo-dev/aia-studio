@@ -16,6 +16,7 @@ import { lipsyncProps, mouthLine } from '../../src/core/lipsync.js';
 import { lipsyncOf } from '../../src/core/lipsync.js';
 import { VOICE_MARK } from '../../src/core/component.js';
 import { MANNERS } from '../../src/core/manners.js';
+import { personalityOf } from '../../src/core/personality.js';
 import { isSpoken, speakersOf, voiceOf } from '../../src/core/voice.js';
 import { FADE, fadeOf } from '../../src/core/live.js';
 import { boneOnArtboard, posedDoc, reachOf, targetTurning, boneLayerOf } from '../../src/core/skeleton.js';
@@ -662,6 +663,32 @@ export function animationCommands(ctx) {
         const how = `pitch ${voice.pitch}, speed ${voice.speed}${voice.kind === 'expressive' ? `, intensity ${voice.intensity}` : ''}`;
         const still = lipsyncOf(doc) ? '' : `\nIts mouth does not move with it: no param is the lipsync (aia param ${id} viseme --lipsync).`;
         return ok(`${isSpoken(voice) ? `${id} speaks with the ${voice.kind} voice (${voice.speaker}, ${how}): write its scripts in Spanish${voice.kind === 'expressive' ? ', with {voice: happy} for how it sounds' : ''}.` : `${id} babbles (${how}).`}${still}`, [still]);
+      },
+    },
+
+    personality: {
+      usage: 'aia personality <doc> ["text" ["more text"…]] [--none]',
+      summary: 'Puppet: who the character is, as text for the prompt of the app’s AI',
+      details:
+        'Free text, in the language you want: its character, how it talks, how it treats people, what it avoids. Each text in quotes is a\n' +
+        'line. It takes the place of the one there was; --none deletes it, and with no text it says the one there is.\n' +
+        'It is not in the component, which has only how to move it: aia export <doc> --format component --out <doc>.zip gives it apart, as\n' +
+        'personality.md, and the app uses it, changes it or leaves it out. How to use the marks is not written here: instructions says it.\n' +
+        'Example: aia personality puppet "Curious and a bit clumsy. Laughs at its own mistakes." "Talks to children: short words, never scolds."',
+      run: async (args) => {
+        const id = need(args, 0, 'the document id');
+        const lines = args.positional.slice(1);
+        const { document } = await store.get(id, ORIGIN);
+        if (args.flags.none && lines.length) throw new AiaError('--none deletes it: write the text or --none, not both');
+        if (!args.flags.none && !lines.length) {
+          const text = personalityOf(document);
+          return ok(text || `${id} has no personality written: aia personality ${id} "who it is, how it talks, how it treats people"`);
+        }
+        const personality = lines.join('\n').trim();
+        if (!args.flags.none && !personality) throw new AiaError('The text is empty (--none deletes it)');
+        if (personality === personalityOf(document)) return ok(personality ? `${id} has that personality already.` : `${id} had no personality.`);
+        await store.apply(id, [{ op: 'set', target: 'meta', props: { personality } }], { origin: ORIGIN, note: 'Personality' });
+        return ok(personality ? `${id} has its personality (${personality.length} letters): it goes in the component’s .zip as personality.md.` : `${id} has no personality now.`);
       },
     },
 

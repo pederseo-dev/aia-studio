@@ -3,7 +3,8 @@
 //
 //   { "format": "aia", "version": 1, "document": { meta, objects }, "assets": { "face.png": "data:image/png;base64,…" } }
 //
-// Only what plays goes in: no history, and no editor-only property (a layer's `locked`). The contract is not inside:
+// Only what plays goes in: no history, and no editor-only property (a layer's `locked`), nor the
+// character's personality, which is the prompt of the app's AI and not its drawing's. The contract is not inside:
 // the runtime computes it from the document (player.contract()), so there is one source.
 
 /**
@@ -29,7 +30,8 @@ export function aiaFileOf(doc, assets) {
     for (const p of EDITOR_ONLY) delete copy[p];
     return copy;
   });
-  return { format: 'aia', version: AIA_VERSION, document: { ...doc, objects }, assets: { ...assets } };
+  const { personality: _, ...meta } = doc.meta;
+  return { format: 'aia', version: AIA_VERSION, document: { ...doc, meta: /** @type {Doc['meta']} */ (meta), objects }, assets: { ...assets } };
 }
 
 /**

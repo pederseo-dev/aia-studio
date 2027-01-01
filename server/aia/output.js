@@ -9,7 +9,8 @@ import { toSvg } from '../../src/core/draw.js';
 import { apply as applyMatrix, IDENTITY, verticesOf } from '../../src/core/geometry.js';
 import { measure, outOf, unionBox } from '../../src/core/measure.js';
 import { contractOf } from '../../src/core/contract.js';
-import { isSpoken, partsOf, voiceOf } from '../../src/core/voice.js';
+import { PERSONALITY_FILE } from '../../src/core/personality.js';
+import { voiceOf } from '../../src/core/voice.js';
 import { framesNote } from '../../src/core/drawings.js';
 import { isDrawn, variantsHolding } from '../../src/core/switches.js';
 import { worldOf } from '../../src/core/transform.js';
@@ -42,8 +43,8 @@ const EXPORT_FLAGS = /** @type {Record<import('../export.js').ExportFormat, stri
   svg: ['background', 'context'],
   html: ['clip'],
   json: ['resolved'],
-  component: [],
-  'test-page': [],
+  component: ['voice', 'ears', 'personality'],
+  'test-page': ['voice', 'ears'],
   aia: [],
   runtime: [],
   project: [],
@@ -115,7 +116,7 @@ export function outputCommands(ctx) {
   const { store, ORIGIN, need, number, points } = ctx;
   return {
     export: {
-      usage: 'aia export <doc> [id…] --format png|svg|html|json|component|test-page|aia|runtime|project|mp4|webm|gif|sprites [--clip scene] [--clips c,…] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--padding px] [--pivot part.point|x,y] [--switch s=variant,…] [--tint id,…] [--out file]',
+      usage: 'aia export <doc> [id…] --format png|svg|html|json|component|test-page|aia|runtime|project|mp4|webm|gif|sprites [--clip scene] [--clips c,…] [--fps n] [--scale n] [--background none] [--context] [--resolved] [--padding px] [--pivot part.point|x,y] [--switch s=variant,…] [--tint id,…] [--voice none] [--ears] [--personality none] [--out file]',
       checksFlags: true,
       summary: 'The document, or some of its parts and layers, as a file to use outside aia-studio',
       details:
@@ -124,13 +125,19 @@ export function outputCommands(ctx) {
         'plays a scene over and over in any browser with nothing else (--clip, or the first scene; none: the setup, still;\n' +
         'its window.player plays what is asked), with the same drawing code as the editor. json: the\n' +
         'objects as they are saved, with what is inside them (--resolved: shared points with their x, y).\n' +
-        'component: the puppet for an app, one <doc>.js with everything inside: import { createPuppet, contract,\n' +
+        'component: the puppet for an app, in a .zip (--out puppet.zip) with a guide to mount it, a conversation that works and the\n' +
+        'licences; --out app/puppet.js writes only the component and its voice and ears beside it. With no --out, all of it in a\n' +
+        'temp folder. The component is one <doc>.js with the drawing and what moves it inside: import { createPuppet, contract,\n' +
         'instructions } from "./puppet.js"; createPuppet(element).perform("Hello {wave}") acts a script (text with marks).\n' +
         'contract is what it takes and instructions the same as text, for the prompt of the app’s AI; its top says the rest.\n' +
         'With a voice (aia voice <doc> babble, or normal or expressive, which speak Spanish), perform says the script too. The\n' +
         'normal voice is a second file, <doc>.voice (14 MB), that goes beside the .js; the expressive one, two: <doc>.voice and\n' +
-        '<doc>-2.voice (60 MB).\n' +
-        'test-page: one page to try that component, script box included, from a double click.\n' +
+        '<doc>-2.voice (60 MB). --voice none leaves it out: it acts in silence, or with the app’s own audio. --ears makes it listen:\n' +
+        'character.listen({ onSaid }) gives the app what a person says into the microphone, as text, in the browser (Spanish, English, Italian\n' +
+        'or Portuguese), and it does not hear itself; two files more, <doc>.ears and <doc>-2.ears (35 MB). It calls no AI: the app does.\n' +
+        'Who the character is (aia personality) goes in the .zip as personality.md, apart from the component, for the app to use or not;\n' +
+        '--personality none leaves it out.\n' +
+        'test-page: one page to try that component, script box included, from a double click (--voice none, --ears too: all goes inside).\n' +
         'The advanced way, for many characters or characters loaded as data, is aia and runtime.\n' +
         'aia: the file an app loads to have the character live: the document as it plays, its pictures inside (no\n' +
         'history). runtime: aia-runtime.js, the script that plays it in any web page with no dependencies\n' +
@@ -180,9 +187,11 @@ export function outputCommands(ctx) {
         if (background !== undefined && background !== 'none') throw new AiaError('--background takes only none (by default it is the document’s)');
         const sheet = format === 'sprites' ? sheetFlags(args.flags) : {};
         const { document } = await store.get(id, ORIGIN);
-        const speaks = format === 'component' && isSpoken(voiceOf(document));
+        if (args.flags.voice !== undefined && args.flags.voice !== 'none') throw new AiaError('--voice takes only none, to leave it out (which voice it has is the character’s: aia voice)');
+        if (args.flags.personality !== undefined && args.flags.personality !== 'none') throw new AiaError('--personality takes only none, to leave it out (aia personality <doc> "…" writes it)');
+        const voice = args.flags.voice === 'none' ? null : voiceOf(document);
         const out = format === 'component' && typeof args.flags.out === 'string' ? path.parse(args.flags.out) : null;
-        if (speaks && out && !(out.ext === '.js' && out.name)) throw new AiaError(`--out names the component, which has its voice beside it: --out ${out.name || id}.js writes ${out.name || id}.js and ${partsOf(/** @type {import('../../src/core/voice.js').Voice} */ (voiceOf(document)).kind).map((part) => `${out.name || id}${part}.voice`).join(' and ')}`);
+        if (out && !(['.js', '.zip'].includes(out.ext) && out.name)) throw new AiaError(`--out is the component with what goes beside it, ${out.name || id}.js, or all of it with its guide, ${out.name || id}.zip`);
         const file = await exportFile(store, id, document, {
           format: /** @type {import('../export.js').ExportFormat} */ (format),
           ids: args.positional.slice(1),
@@ -193,7 +202,10 @@ export function outputCommands(ctx) {
           ...(typeof args.flags.clip === 'string' ? { clip: args.flags.clip } : {}),
           ...(number(args, 'fps') === undefined ? {} : { fps: number(args, 'fps') }),
           ...sheet,
-          ...(out?.ext === '.js' && out.name ? { name: out.name } : {}),
+          ...(out ? { name: out.name } : {}),
+          voice: voice !== null,
+          ears: args.flags.ears === true,
+          personality: args.flags.personality !== 'none',
         });
         const uneven = file.sprites && number(args, 'fps') !== undefined ? framesNote(document, Number(number(args, 'fps'))) : '';
         if (file.sprites && file.files) return { ok: true, text: `${sheetText(file.sprites, file.files)}${uneven && `\nNote: ${uneven}`}`, files: file.files };
@@ -202,6 +214,10 @@ export function outputCommands(ctx) {
         const size = typeof main.data === 'string' ? main.data.length : main.data.byteLength;
         const kb = `${main.name}: ${Math.round(size / 102.4) / 10} KB`;
         const v = file.video;
+        const beside = (/** @type {string} */ what) => {
+          const its = (file.files ?? []).filter((f) => f.name.endsWith(`.${what}`));
+          return its.length ? ` The ${what === 'ears' ? 'ears are' : 'voice is'} ${its.map((f) => `${f.name} (${(f.data.length / 1e6).toFixed(1)} MB)`).join(' and ')}: keep ${its.length > 1 ? 'them' : 'it'} beside the .js.` : '';
+        };
         const lacking = format === 'component' ? undescribedIn(document) : [];
         const driven = Object.values(contractOf(document));
         const still = format !== 'component' ? '' : !driven.length ? '\nNothing to drive: it has no param nor puppet clip, so a script moves nothing (aia guide animation).' : !driven.some((e) => e.type === 'lipsync') ? '\nIts mouth does not move with what it says: no param is the lipsync (aia param <doc> viseme --lipsync).' : '';
@@ -209,7 +225,9 @@ export function outputCommands(ctx) {
           ? `${kb}, the scene ${v.scene}: ${short(v.seconds)} s, ${v.frames} frames at ${v.fps} fps, ${v.width} × ${v.height} px.${framesNote(document, v.fps) && `\nNote: ${framesNote(document, v.fps)}`}`
           : format === 'component'
             ? `${kb}, the character as a component: import { ${createName(id)}, contract, instructions } (how to use it is at its top; --format test-page tries it).` +
-              (voiceOf(document) ? `\nIt speaks with its own voice (${voiceOf(document)?.kind}).${file.files ? ` The voice is ${file.files.slice(1).map((f) => `${f.name} (${(f.data.length / 1e6).toFixed(1)} MB)`).join(' and ')}: keep ${file.files.length > 2 ? 'them' : 'it'} beside the .js.` : ''}` : '') +
+              (voice ? `\nIt speaks with its own voice (${voice.kind}).${beside('voice')}` : voiceOf(document) ? '\nIts voice is left out: it acts in silence.' : '') +
+              (args.flags.ears ? `\nIt listens: character.listen({ onSaid }).${beside('ears')}` : '') +
+              (file.kit?.some((f) => f.name === PERSONALITY_FILE) && out?.ext !== '.js' ? `\nWho it is goes apart, in ${PERSONALITY_FILE}.` : '') +
               (lacking.length ? `\nNo description: ${lacking.join(', ')}. The app’s AI chooses by it: add one with --description.` : '') +
               still
           : format === 'test-page'
@@ -221,7 +239,8 @@ export function outputCommands(ctx) {
               : format === 'project'
                 ? `${kb}, the document with its history and pictures, to open again with aia import or Open project file….`
                 : `${kb}, the region ${x},${y},${width},${height} of the artboard.`;
-        if (file.files) return { ok: true, text, files: file.files };
+        if (out?.ext === '.zip') return { ok: true, text: `${text}\nREADME.md in the .zip says how to mount it.`, file: { name: file.name, data: Buffer.from(/** @type {Uint8Array} */ (file.data)) } };
+        if (file.files) return { ok: true, text, files: out ? file.files : file.kit ?? file.files };
         if (format === 'png' && Buffer.isBuffer(file.data)) return { ok: true, text, image: file.data, name: file.name };
         return { ok: true, text, file: { name: file.name, data: Buffer.isBuffer(file.data) ? file.data : String(file.data) } };
       },

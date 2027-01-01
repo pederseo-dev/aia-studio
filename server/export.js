@@ -16,14 +16,14 @@ export { EXPORT_FORMATS } from '../src/core/export.js';
  * @typedef {import('../src/core/export.js').ExportFile} ExportFile
  */
 
-/** A voice's file: in the repo, or in the installed app, which has only the built editor. @param {string} kind @param {string} part */
-async function voice(kind, part) {
-  const places = ['../public/voices/', '../dist/voices/'].map((folder) => new URL(`${folder}${kind}${part}.voice`, import.meta.url));
+/** A file of the voices or the ears: in the repo, or in the installed app, which has only the built editor. @param {string} name */
+async function soundFile(name) {
+  const places = ['../public/voices/', '../dist/voices/'].map((folder) => new URL(`${folder}${name}`, import.meta.url));
   return new Uint8Array(await fs.promises.readFile(places.find((file) => fs.existsSync(file)) ?? places[0]));
 }
 
 /** @type {import('../src/core/export.js').ExportTools} */
-const NODE = { png: svgToPng, tint: tintToPng, film: filmScene, runtime: bundleRuntime, voice, videoFormats: VIDEO_FORMATS };
+const NODE = { png: svgToPng, tint: tintToPng, film: filmScene, runtime: bundleRuntime, voice: (kind, part) => soundFile(`${kind}${part}.voice`), ears: (part) => soundFile(`tinyasr${part}.ears`), videoFormats: VIDEO_FORMATS };
 
 /**
  * A document, or some of its objects, as a file.

@@ -29,8 +29,8 @@ export const SAMPLE_RATE = 24000;
 /** A piece with no end of sentence is cut around here: the normal voice takes no more at once. */
 const LONG = 280;
 
-/** The document's properties that are its voice: Puppet's to set, the rest of the document's being Design's. */
-export const VOICE_PROPS = new Set(['voice', 'voiceSpeaker', 'voicePitch', 'voiceSpeed', 'voiceIntensity']);
+/** The document's properties that are the character's, its voice and its personality: Puppet's to set, the rest being Design's. */
+export const CHARACTER_PROPS = new Set(['voice', 'voiceSpeaker', 'voicePitch', 'voiceSpeed', 'voiceIntensity', 'personality']);
 
 /** @param {unknown} value */
 const factor = (value) => (typeof value === 'number' && value > 0 ? Math.min(2, Math.max(0.5, value)) : 1);
@@ -49,6 +49,9 @@ export const speakersOf = (kind) => (kind === 'expressive' ? [...ACTORS, ...VOIC
 
 /** What the name of each file of a voice ends with: the expressive one is cut in two, as some places take no file over 32 MB. @param {VoiceKind} kind */
 export const partsOf = (kind) => (kind === 'expressive' ? ['', '-2'] : ['']);
+
+/** About what the files of each voice weigh, in MB. @type {Record<VoiceKind, number>} */
+export const VOICE_WEIGHT = { babble: 0.5, normal: 14, expressive: 60 };
 
 /** Whether a voice says words (only in Spanish). @param {Voice | null | undefined} voice */
 export const isSpoken = (voice) => voice?.kind === 'normal' || voice?.kind === 'expressive';

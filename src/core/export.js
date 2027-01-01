@@ -5,7 +5,8 @@
 //   svg   the same drawing as vector graphics
 //   html  one page that plays the whole document with the runtime inside
 //   json  the objects as they are saved (with what is inside them), or with shared points placed (resolved)
-//   component  the puppet as one ES module an app imports, driven by scripts (core/component.js, decision 21)
+//   component  the puppet as one ES module an app imports, driven by scripts (core/component.js, decision 21), in a .zip with its voice
+//         and its ears if they go, a guide to mount it, a conversation that works and the licences (core/componentKit.js, decision 30)
 //   test-page  one page to try that component, from a double click (core/componentPage.js)
 //   aia   the file an app loads to have the character: the document as it plays, its pictures inside (decision 17)
 //   project  the document with its history and all its assets, to open in aia-studio again (core/project.js)
@@ -21,13 +22,16 @@ import { drawnBox, measure, outOf, seenBox, unionBox } from './measure.js';
 import { resolveDoc } from './points.js';
 import { aiaFileOf } from './aiaFile.js';
 import { componentModule } from './component.js';
+import { kitOf } from './componentKit.js';
 import { componentPage } from './componentPage.js';
+import { EARS_PARTS } from './ears.js';
+import { personalityOf } from './personality.js';
 import { StoreError } from './store.js';
 import { VIDEO_FORMATS, artboardOf, scenesOf, videoPlan } from './film.js';
 import { PROJECT_EXTENSION } from './project.js';
 import { sheetJson, sheetSvg, spritePlan, tintSvg } from './sprites.js';
 import { isSpoken, partsOf, voiceOf } from './voice.js';
-import { toBase64 } from './voicePack.js';
+import { toBase64, unpackVoice } from './voicePack.js';
 import { zip } from './zip.js';
 
 /**
@@ -37,29 +41,32 @@ import { zip } from './zip.js';
  * @typedef {import('./film.js').VideoPlan} VideoPlan
  * @typedef {import('./sprites.js').SpritePlan} SpritePlan
  * @typedef {'png' | 'svg' | 'html' | 'json' | 'component' | 'test-page' | 'aia' | 'runtime' | 'project' | 'sprites' | import('./film.js').VideoFormat} ExportFormat
- * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number, clips?: string[], padding?: number, pivot?: string, switches?: Record<string, string>, tint?: string[], name?: string }} ExportOptions
+ * @typedef {{ format: ExportFormat, ids?: string[], scale?: number, background?: boolean, around?: boolean, resolved?: boolean, clip?: string, fps?: number, clips?: string[], padding?: number, pivot?: string, switches?: Record<string, string>, tint?: string[], name?: string, voice?: boolean, ears?: boolean, personality?: boolean }} ExportOptions
  *   ids: only these objects (none: the whole document); scale: png pixels per unit (1 by default); background: false
  *   leaves it clear (png, svg); around: everything in the frame of the ids, not only them; resolved: json with shared
  *   points placed; clip and fps: the scene a video films (the only one by default) and its frames a second; clips, fps, padding, pivot, switches and tint: a sprite
- *   sheet's (see SpriteOptions); name: the name of files that go together (a sprite sheet, a component and its voice), without extension
+ *   sheet's (see SpriteOptions); name: the name of files that go together (a sprite sheet, a component and its voice), without extension; voice: false
+ *   leaves the character's voice out of a component or its test page; ears: they listen too; personality: false
+ *   leaves who it is out of the component's .zip
  * @typedef {{ data: Uint8Array, scene: string, frames: number, fps: number, width: number, height: number, seconds: number }} Film
  *   a filmed scene; seconds: the scene's length
- * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film, files?: { name: string, data: string | Uint8Array }[], sprites?: SpritePlan }} ExportFile
+ * @typedef {{ name: string, mime: string, data: string | Uint8Array, box: Box, video?: Film, files?: { name: string, data: string | Uint8Array }[], kit?: { name: string, data: string | Uint8Array }[], sprites?: SpritePlan }} ExportFile
  *   files: the ones that go together, apart (data has them all in a .zip): a sprite sheet's PNG (the tint one too) and
- *   its JSON, or a component and its voice; sprites: how a sprite sheet is laid out
+ *   its JSON, or a component, its voice and its ears (kit: these and all that goes in its .zip); sprites: how a sprite sheet is laid out
  * @typedef {{
  *   png(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   tint(svg: string, width: number): Uint8Array | Promise<Uint8Array>,
  *   film(doc: Doc, assets: Record<string, string>, plan: VideoPlan): Promise<Film>,
  *   runtime(entry?: import('./runtimeBundle.js').Entry): string | Promise<string>,
  *   voice(kind: import('./voice.js').VoiceKind, part: string): Promise<Uint8Array>,
+ *   ears(part: string): Promise<Uint8Array>,
  *   videoFormats: import('./film.js').VideoFormat[],
  *   noVideo?: string,
  * }} ExportTools
  *   what each place has to make files with: in Node resvg and ffmpeg (server/export.js), in the web version the
  *   browser's canvas and recorder (src/web/export.js). tint: a tint sheet's PNG, its pixels through tintPixels
- *   (core/sprites.js). runtime: the bundled runtime (core/runtimeBundle.js). voice: a voice's file
- *   (public/voices/). videoFormats: the ones it can film; noVideo: why the others
+ *   (core/sprites.js). runtime: the bundled runtime (core/runtimeBundle.js). voice, ears: a file of
+ *   them (public/voices/). videoFormats: the ones it can film; noVideo: why the others
  *   cannot be made there
  * @typedef {ReturnType<typeof import('./store.js').createStore>} Store
  */
@@ -101,7 +108,7 @@ function frameOf(doc, ids) {
  * @param {string} id @param {Doc} document @param {ExportOptions} options @param {ExportTools} tools
  * @returns {Promise<ExportFile>}
  */
-export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps, clips, padding, pivot, switches, tint, name }, tools) {
+export async function exportFile(store, id, document, { format, ids = [], scale = 1, background = true, around = false, resolved = false, clip, fps, clips, padding, pivot, switches, tint, name, voice: takesVoice = true, ears: listens = false, personality: isSomebody = true }, tools) {
   if (!EXPORT_FORMATS.includes(format)) throw refuse(`The format is one of: ${EXPORT_FORMATS.join(', ')}`);
   for (const n of ids) if (!findObject(document, n)) throw refuse(`${id} has no object "${n}"`);
   const artboard = { x: 0, y: 0, ...artboardOf(document) };
@@ -128,19 +135,27 @@ export async function exportFile(store, id, document, { format, ids = [], scale 
   const assets = await store.assetUrls(id, document);
   if (format === 'aia') return { name: `${id}.aia`, mime: 'application/json', data: `${JSON.stringify(aiaFileOf(document, assets))}\n`, box: artboard };
   if (format === 'component' || format === 'test-page') {
-    const voice = voiceOf(document);
+    const voice = takesVoice ? voiceOf(document) : null;
     const parts = voice ? partsOf(voice.kind) : [];
     const sounds = voice ? await Promise.all(parts.map((part) => tools.voice(voice.kind, part))) : [];
-    // A voice that speaks weighs 40 times the character, or more: it goes beside the component. The page to try it is one file.
-    const beside = isSpoken(voice) && format === 'component';
-    const base = name ?? id;
-    const component = componentModule(id, document, assets, await tools.runtime('component'), voice && (beside ? { files: parts.map((part) => `${base}${part}.voice`) } : { data: sounds.map(toBase64) }), format === 'component' ? `${base}.js` : `${id}.js`);
-    if (beside) {
-      const files = [{ name: `${base}.js`, data: component }, ...sounds.map((data, i) => ({ name: `${base}${parts[i]}.voice`, data }))];
-      return { name: `${base}.zip`, mime: 'application/zip', data: zip(files), box: artboard, files };
+    const heard = listens ? await Promise.all(EARS_PARTS.map((part) => tools.ears(part))) : [];
+    // A voice that speaks weighs 40 times the character, or more, and the ears too: they go beside the component. The page to try it is one file.
+    const base = format === 'component' ? name ?? id : id;
+    const weigh = (/** @type {Uint8Array[]} */ all) => all.reduce((sum, { byteLength }) => sum + byteLength, 0);
+    const named = (/** @type {Uint8Array[]} */ all, /** @type {string[]} */ ends, /** @type {string} */ extension) => all.map((data, i) => ({ name: `${base}${ends[i]}.${extension}`, data }));
+    const beside = format === 'component';
+    const soundFiles = beside && isSpoken(voice) ? named(sounds, parts, 'voice') : [];
+    const earFiles = beside ? named(heard, EARS_PARTS, 'ears') : [];
+    const source = (/** @type {{ name: string }[]} */ files, /** @type {Uint8Array[]} */ all) => (files.length ? { files: files.map((file) => file.name), bytes: weigh(all) } : { data: all.map(toBase64) });
+    const component = componentModule(id, document, assets, await tools.runtime(listens ? 'listening' : 'component'), voice && source(soundFiles, sounds), `${base}.js`, listens ? source(earFiles, heard) : null);
+    if (format === 'component') {
+      // Theirs are inside them.
+      const packs = [sounds[0], heard.at(-1)].filter((data) => data !== undefined);
+      const licences = await Promise.all(packs.map(async (data) => new TextDecoder().decode((await unpackVoice(data)).parts.licences)));
+      const kit = kitOf({ id, doc: document, base, voice, sounds: soundFiles, ears: earFiles, licences, personality: isSomebody ? personalityOf(document) : '' }, component);
+      return { name: `${base}.zip`, mime: 'application/zip', data: zip(kit), box: artboard, files: [{ name: `${base}.js`, data: component }, ...soundFiles, ...earFiles], kit };
     }
-    if (format === 'component') return { name: `${base}.js`, mime: 'text/javascript', data: component, box: artboard };
-    return { name: `${id}-test.html`, mime: 'text/html', data: componentPage(id, document, component), box: artboard };
+    return { name: `${id}-test.html`, mime: 'text/html', data: componentPage(id, document, component, { voice, ears: listens }), box: artboard };
   }
   if (format === 'html') {
     if (ids.length) throw refuse('html plays the whole document: export it without ids');

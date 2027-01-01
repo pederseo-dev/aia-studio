@@ -19,7 +19,7 @@
   - Export (images, the `.aia` file with its runtime, video; since 0.8.0, sprite sheets and the puppet as a component);
   - Connect AI;
   - About, and the notice when a new version is out.
-- **Not released yet:** decisions 20 to 28 and the first step of 29, all in `main` after 0.8.0.
+- **Not released yet:** decisions 20 to 28, the first step of 29, and 30, all after 0.8.0.
 - **Part 8 is not closed yet.** Left:
   1. Write down the installed-app trial (decision 18, step 4). The user tried most of the checklist on
      2026-12-21 and found nothing blocking. The AI's feedback from that trial is below.
@@ -275,7 +275,7 @@ talks in a new private artifact, "Charla con Pip" (the old one, "Habla con el pe
 **The character's own voice (built 2026-12-27; the person: none, normal or babble, picked in Edit, and in Live it just sounds
 with the script).** With none, all is as before: the app gives the sound.
 - Document: `voice` (none, normal, babble), `voiceSpeaker` (sofia, elena, pablo, mateo; the normal one), `voicePitch` and
-  `voiceSpeed` (0.5 to 2). Set in Puppet's Voice panel, with ▶ Listen, or with `aia voice`.
+  `voiceSpeed` (0.5 to 2). Set in Puppet's Character panel, with ▶ Listen, or with `aia voice`.
 - The voice leads the script: said sentence by sentence (or up to a `{wait}`, now a real pause), and the mouth and the marks
   are where the sound is. Scripts in pieces too. With no sound (a page not clicked yet, no file) it acts in silence and says why.
 - The files come with the editor, nothing is downloaded from elsewhere (the person's wish): `public/voices/normal.voice`
@@ -536,13 +536,13 @@ Left: `aia` has no command to copy keys from one moment or clip to another (only
 
 The user brought a study with prototypes (`para-aia-studio/`, not in the repo) and decided: **one model that speaks, Tiny-TTS**,
 instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the like, named by each character, move the drawing, and
-`{voice: scared}` only the voice, from one fixed list. Turning speech into text comes later.
+`{voice: scared}` only the voice, from one fixed list. Turning speech into text came after, in decision 30.
 
 **Built, and given whole** (the user, 2026-12-30: in the repo, the web and the installer; if there is a problem, it is taken out):
 `voice: expressive`, beside the normal one until that one goes.
 - **23 speakers**: `man` and `woman` act best; 21 more, with names of ours (theirs are Gemini's; `NAMES` in
   `tools/tinyVoice.js` pairs them). `voicePitch`, `voiceSpeed`, and `voiceIntensity`
-  (0.4 to 1.3: how much it acts). It speaks Spanish. In Puppet's Voice panel, or `aia voice <doc> expressive`.
+  (0.4 to 1.3: how much it acts). It speaks Spanish. In Puppet's Character panel, or `aia voice <doc> expressive`.
 - **`{voice: manner}`**: 23 manners (`src/core/manners.js`), the same for every speaker; it lasts until the next one. How each speaker
   does each manner is decided in `tools/tinyVoice.js`, which fails if one has no way. An unknown manner is a problem that lists them;
   a voice that does not act leaves the mark. No param or puppet clip may be called `voice`.
@@ -576,7 +576,35 @@ instead of Kitten, with all its voices; and **separate marks**: `{mood}` and the
    - Done: our own names for the 21, and credit to Scicom and LAION in `public/voices/NOTICE.txt`. Left: the user asks Scicom about both sources.
      For something that is sold, a lawyer first.
 3. Then Kitten goes: `normal`, its speakers and its file. The documents that use it need another voice.
-4. Later: sounds alone (`{sound: laugh}`), and speech into text.
+4. Later: sounds alone (`{sound: laugh}`).
+
+## Ears, and what a component takes (decision 30, 2026-12-31)
+
+The character hears (speech into text, tinyasr), and **its voice and its ears are options of the component**. It still calls no AI: the
+app connects its own.
+
+- **In the component** (`src/runtime/listening.js`, `ears.js`, `src/core/turns.js`): `listen({ onHearing, onSaid, onProblem })` gives the text as it
+  is understood and each finished turn; `stop()` lets the microphone go. It does not hear itself: what comes in while it talks, and 0.3 s
+  after, is dropped. A turn ends at 0.7 s of silence, 1.1 s when the sentence does not sound finished, and never while there is sound left to
+  go through. Without ears, nothing of them is in the files.
+- **Live**: 🎙 Talk to it shows what was understood. It does not answer: the editor has no AI.
+- **Export → Component**: Voice (on if it has one) and Ears (off), with their weights; `--voice none` and `--ears` in `aia export`.
+- **The .zip**: the component, its files, `README.md` (how to mount it, for an AI; it changes with the options), `example.html` (a whole
+  conversation with a pretend AI) and `LICENCES.txt`. Made in `src/core/componentKit.js`.
+- **Every file is named whole** in the component (`new URL('./pip-2.voice', import.meta.url)`), or Vite and the like leave it out of the build. It
+  happened with the voice's second file.
+- **Files**: `tinyasr.ears` (the model) and `tinyasr-2.ears` (two engines, Silero VAD, licences), about 35 MB, in `public/voices/`. Two, as
+  the voice has; `node tools/ears.js <folder>` makes them, and `NOTICE-ears.txt` says whose they are.
+- **Who it is, apart** (the user, 2027-01-01): `instructions` is only the technical part, how to move it. Its personality is a free text of the
+  document (Puppet's Character panel, `aia personality`), and goes in the .zip as `personality.md` if its box is checked: the app uses it,
+  changes it or leaves it out. It is never inside the component nor the `.aia`.
+- **Export in tabs** (Design, Animate, Puppet, Project file), open on the mode you are in: together they were too much at once.
+
+**Checked** in headless Chrome with a pretend microphone and the prototype's recordings, in Spanish: the example, a Vite build, the test page opened
+from the disk, and Live. Turns closed about 1 s after the sound. **Not tried:** a real microphone, other languages, phones, Safari, Firefox,
+the installed app.
+
+An AI with only the .zip mounted it in an app of its own: 8.5/10, and what confused it is fixed ([report](ai-tests/2027-01-01-component-zip.md)).
 
 ## Next: the AI's feedback on 0.8.0 (2026-12-21)
 
@@ -713,6 +741,8 @@ Each links to its full text in rebuild.md.
     each key shows in the drawing nearest to it.
 29. [A voice that acts](#a-voice-that-acts-decision-29-2026-12-30): Tiny-TTS instead of Kitten, and `{voice: scared}` for the voice
     apart from the marks of the drawing. In Live, and in the component.
+30. [Ears, and what a component takes](#ears-and-what-a-component-takes-decision-30-2026-12-31): speech into text in the component, voice and
+    ears as options, and a .zip that another AI can mount.
 
 ## How we work
 

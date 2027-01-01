@@ -8,7 +8,7 @@ import { evaluate } from '../core/pose.js';
 import { posedDoc } from '../core/skeleton.js';
 import { tintPixels } from '../core/sprites.js';
 import { bundleRuntime } from '../core/runtimeBundle.js';
-import { voiceBytes } from '../editor/voice.js';
+import { earsBytes, voiceBytes } from '../editor/voice.js';
 
 /**
  * @typedef {import('../core/document.js').Doc} Doc
@@ -147,6 +147,7 @@ export const WEB_TOOLS = {
   film: filmScene,
   runtime: runtimeScript,
   voice: voiceBytes,
+  ears: earsBytes,
   videoFormats: ['webm'],
   noVideo: 'MP4 and GIF are made by the desktop app (it has ffmpeg); the web version records WebM',
 };

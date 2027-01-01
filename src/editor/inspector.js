@@ -15,7 +15,7 @@
 
 import { findObject } from '../core/document.js';
 import { applyTransformOps, isTransformed } from '../core/transform.js';
-import { VOICE_PROPS } from '../core/voice.js';
+import { CHARACTER_PROPS } from '../core/voice.js';
 import { boneLayerOf, bonesOf, reparentManyOps, targetTurning } from '../core/skeleton.js';
 import { showPreview } from './canvas.js';
 import { colorSwatch } from './colorSwatch.js';
@@ -628,8 +628,8 @@ export function renderInspector() {
       // A param is set on its row in Parameters (its kind, an enum's options), not here.
       for (const [name, property] of typeOf(targets) === 'param' ? [] : Object.entries(spec.properties)) {
         if (typeOf(targets) === 'bone' && (name === 'target' || name === 'flip')) continue; // boneRows
-        // The document's voice is set in Puppet's Voice panel.
-        if (VOICE_PROPS.has(name) || SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
+        // The character's voice and personality are set in Puppet's panels.
+        if (CHARACTER_PROPS.has(name) || SHOWN_WITH.has(name) || (isPart(typeOf(targets)) && HIDDEN_FOR_PARTS.has(name)) || name === 'strokeJoin') continue;
         parts.push(name === 'strokeCap' ? capJoinRow(/** @type {import('../core/schema.js').ResolvedType} */ (spec), targets) : propertyRow(name, property, targets));
       }
       const only = objects.length === 1 ? objects[0] : null;

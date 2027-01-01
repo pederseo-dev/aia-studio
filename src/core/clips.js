@@ -11,7 +11,7 @@ import { childrenOf, findObject } from './document.js';
 import { ANIMATABLE, HOLD, NOW_AND_THEN, PAD_CELLS, channelOf, evaluate, hasOptions, holdOf, isPose, isScene, isPuppet, paramProps, rangeOf, restOf, roundOf, setupValue, stopsOf, targetOf, trackValue, tracksOf } from './pose.js';
 import { POINT_REF, nextPointName } from './points.js';
 import { scriptNamesError } from './lipsync.js';
-import { VOICE_PROPS } from './voice.js';
+import { CHARACTER_PROPS } from './voice.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -686,7 +686,7 @@ export function keyedBatch(setup, working, ops, clipId, t, { offsets = {} } = {}
   for (const op of ops) {
     const object = typeof op.target === 'string' ? findObject(setup, op.target) : undefined;
     const animationOwn = op.op === 'create' ? op.type === 'clip' || op.type === 'param' : object?.type === 'clip' || object?.type === 'param';
-    const playsOwn = op.op === 'set' && op.target === 'meta' && Object.keys(op.props ?? {}).every((p) => VOICE_PROPS.has(p) || p === 'drawingsPerSecond');
+    const playsOwn = op.op === 'set' && op.target === 'meta' && Object.keys(op.props ?? {}).every((p) => CHARACTER_PROPS.has(p) || p === 'drawingsPerSecond');
     if (animationOwn || playsOwn || op.op === 'delete' || op.op === 'move' || op.op === 'rename') {
       through.push(op);
       continue;

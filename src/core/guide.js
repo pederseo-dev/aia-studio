@@ -474,7 +474,8 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
 - The app's AI drives the character from its contract (aia contract puppet; contract in its component): every
   param and puppet clip by its name, with the values it takes and its description. Describe each one the AI
   chooses: "0 serious, 100 laughing out loud" says more than its name. The contract says how long each gesture is.
-- To put the character in an app: aia export puppet --format component (puppet.js, one ES module with everything inside):
+- To put the character in an app: aia export puppet --format component --out puppet.zip (the component, puppet.js, with a guide to mount
+  it and a conversation that works; --out app/puppet.js only the component and what goes beside it):
     import { createPuppet, contract, instructions } from './puppet.js';
     const puppet = createPuppet(document.querySelector('#character'));
     const talk = puppet.perform('Hello {wave}');       talk.text is the clean text, talk.ignored the marks that do nothing
@@ -482,8 +483,10 @@ Live: an app plays puppet clips stacked, as a pad of buttons (the editor's ▶ L
     puppet.perform(script, { delay, duration });        fits an audio the app plays; or puppet.sync(letter)
     puppet.perform(script, { voice: false });           in silence, when it has a voice of its own
     puppet.set({ look: { x: 1, y: 0 } });               what moves all the time; puppet.stop() ends the talking
-  instructions goes in the prompt of the app's AI: the contract as text, with how to write a script. The app adds who the
-  character is and how it talks. Try it first: aia export puppet --format test-page (a page that opens with a double click).
+    const ears = await puppet.listen({ onSaid });       with --ears: what a person says, as text, from a click; ears.stop()
+  --voice none leaves its voice out. It calls no AI: the app connects its own, and gives it what the person says.
+  instructions goes in the prompt of the app's AI: the contract as text, with how to write a script. Who the character is goes apart:
+  aia personality puppet "Curious and clumsy. Never scolds." writes it, and the .zip has it as personality.md, for the app to use or not. Try it first: aia export puppet --format test-page (a page that opens with a double click).
 - The advanced way, for many characters or ones loaded as data: --format aia (puppet.aia, the document as it plays) and
   --format runtime (aia-runtime.js: aiaRuntime.load(svg, 'puppet.aia'), then perform, play, stop, set and contract).
 

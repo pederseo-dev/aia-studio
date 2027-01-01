@@ -1,10 +1,10 @@
-// Export: the document, or what is selected, as a file. One view, divided by mode, so nobody has to switch modes
-// first: the menu's Export… dialog has a part for each mode, and the Inspector keeps Design's part at its end. Each
+// Export: the document, or what is selected, as a file. Nobody has to switch modes first: the menu's Export… dialog
+// has a tab for each mode (and the project file), open on the one you are in, and the Inspector keeps Design's part at its end. Each
 // part is one list of formats, the options of the one picked, and one Export button.
 //   Design   the drawing (or what is selected): PNG at a scale, SVG, or the raw JSON of the objects
 //   Animate  a scene as a video (MP4, WebM or GIF, made by ffmpeg on the server), a sprite sheet of some clips for a
 //            game (its PNG and JSON in one .zip), or one HTML page that plays it all
-//   Puppet   the character for an app: the component (one .js with everything inside, decision 21) and its test page; or,
+//   Puppet   the character for an app: the component (one .js, in a .zip with its guide, and its voice, ears and personality if checked) and its test page; or,
 //            the advanced way, the .aia it loads and the runtime that plays it
 //   Project file  the whole document with its history and pictures, to open in aia-studio again (decision 19)
 // The backend makes each file (POST /api/documents/<id>/export, server/export.js; in the web version src/web/api.js),
@@ -19,7 +19,9 @@ import { childrenOf } from '../core/document.js';
 import { verticesOf } from '../core/geometry.js';
 import { isPose, isScene } from '../core/pose.js';
 import { undescribedIn } from '../core/contract.js';
-import { voiceOf } from '../core/voice.js';
+import { EARS_WEIGHT } from '../core/ears.js';
+import { PERSONALITY_FILE, personalityOf } from '../core/personality.js';
+import { VOICE_WEIGHT, voiceOf } from '../core/voice.js';
 import { onChange, state } from './state.js';
 
 /**
@@ -42,7 +44,7 @@ const FORMATS = {
   svg: ['SVG', 'The drawing as vector graphics'],
   json: ['JSON', 'The objects as they are saved, with what is inside them'],
   html: ['HTML', 'One web page that plays the scene over and over, with nothing else to load (its player plays the rest)'],
-  component: ['Component', 'The character for an app: one .js with everything inside, that acts the scripts you try in Live (how to use it is at its top)'],
+  component: ['Component', 'The character for an app, in a .zip: the component, that acts the scripts you try in Live, with a guide for who mounts it (a person or an AI) and a conversation that works'],
   'test-page': ['Test page', 'One web page to try the component before using it: open it with a double click, write a script and act it'],
   aia: ['.aia (advanced)', 'The character as data, for an app with many characters or that loads them: the whole document as it plays, its pictures inside. The app needs the Runtime too'],
   runtime: ['Runtime (advanced)', 'aia-runtime.js: the script that plays a .aia in any web page, with no dependencies (how to use it is at its top)'],
@@ -295,6 +297,7 @@ async function save(format, ids, status, clip) {
     if (format === 'png' || format === 'svg') Object.assign(options, { background: choices.background, around: choices.around });
     if (format === 'json') options.resolved = choices.resolved;
     if (format === 'html' && clip) options.clip = clip;
+    if (format === 'component' || format === 'test-page') Object.assign(options, takenBy(docId));
     const { blob, name } = await api.exportFile(docId, options);
     saveFile(blob, name);
     status.textContent = name;
@@ -632,28 +635,57 @@ function spriteControls(box, busy) {
   build();
 }
 
+/** What goes with each character, while the editor is open: its voice and who it is if it has them, and no ears, until the person says. @type {Map<string, { voice: boolean, ears: boolean, personality: boolean }>} */
+const taken = new Map();
+
+/** @param {string | null} id */
+function takenBy(id) {
+  const found = taken.get(id ?? '') ?? { voice: true, ears: false, personality: true };
+  taken.set(id ?? '', found);
+  return found;
+}
+
 /**
- * Puppet's part: a file for an app, with what the character still lacks for the app's AI.
+ * Puppet's part: a file for an app, with what goes in it and what the character still lacks for the app's AI.
  * @param {HTMLElement} box @param {Format} format
  */
 function puppetControls(box, format) {
   const note = helpText('');
+  const goes = document.createElement('div');
   const voiceNote = helpText('');
+  const build = () => {
+    const voice = state.saved && voiceOf(state.saved);
+    const its = takenBy(state.active);
+    const sounds = format === 'component' || format === 'test-page';
+    if (sounds) {
+      // Inside a page, as text, they weigh a third more.
+      const weigh = (/** @type {number} */ mb) => `${Math.round(mb * (format === 'component' ? 1 : 4 / 3) * 10) / 10} MB`;
+      const speaks = checkbox(!!voice && its.voice, voice ? `Voice (${voice.kind}, ${weigh(VOICE_WEIGHT[voice.kind])})` : 'Voice (it has none)', (on) => ((its.voice = on), tell()));
+      /** @type {HTMLInputElement} */ (speaks.querySelector('input')).disabled = !voice;
+      const who = !!state.saved && !!personalityOf(state.saved);
+      const somebody = checkbox(who && its.personality, who ? `Personality (${PERSONALITY_FILE})` : 'Personality (none written)', (on) => (its.personality = on));
+      /** @type {HTMLInputElement} */ (somebody.querySelector('input')).disabled = !who;
+      goes.replaceChildren(
+        row('Takes', voice ? 'The voice of the character, as it is in Puppet’s Character panel. Without it, it acts in silence, or with the app’s own audio' : 'Give it a voice in Puppet’s Character panel', speaks),
+        row('', 'It hears who talks to it through the microphone and gives the app the text, in the browser: no sound leaves the computer. Spanish, English, Italian or Portuguese. Try it in Live', checkbox(its.ears, `Ears (${weigh(EARS_WEIGHT)})`, (on) => ((its.ears = on), tell()))),
+        ...(format === 'component' ? [row('', who ? 'Who the character is, as text for the prompt of the app’s AI. It goes in the .zip beside the component, not inside: the app uses it, changes it or leaves it out' : 'Write who it is in Puppet’s Character panel', somebody)] : []),
+      );
+    }
+    tell();
+  };
   const tell = () => {
     const voice = state.saved && voiceOf(state.saved);
-    voiceNote.textContent = !voice || format === 'runtime' ? ''
-      : format === 'aia' ? 'Its voice goes only in the component: the runtime plays it silent.'
-      : format === 'component' && voice.kind === 'normal' ? 'Two files in a .zip: the component and its voice (14 MB), that go side by side.'
-      : format === 'component' && voice.kind === 'expressive' ? 'Three files in a .zip: the component and its voice in two (60 MB), that go side by side.'
-      : voice.kind === 'expressive' ? 'Its voice goes inside: the page weighs about 80 MB.' : 'Its voice goes inside.';
+    const its = takenBy(state.active);
+    voiceNote.textContent = format === 'aia' && voice ? 'Its voice goes only in the component: the runtime plays it silent.'
+      : format === 'component' && its.ears ? 'It calls no AI: the app connects its own, and the guide in the .zip says how.' : '';
     voiceNote.hidden = !voiceNote.textContent;
     const lacking = state.saved && format !== 'runtime' ? undescribedIn(state.saved) : [];
     note.textContent = lacking.length ? `⚠ No description: ${lacking.join(', ')}. The app’s AI chooses by it: write it in Puppet.` : '';
     note.hidden = !lacking.length;
   };
-  box.append(voiceNote, note, exportRow(format));
-  previews.add({ element: box, refresh: tell });
-  tell();
+  box.append(goes, voiceNote, note, exportRow(format));
+  previews.add({ element: box, refresh: build });
+  build();
 }
 
 /** The Export button of a file with no other options, and how it went. @param {Format} format @param {string} [clip] the scene (html) */
@@ -693,43 +725,64 @@ export function exportSection() {
   return section;
 }
 
-/** The menu's Export… dialog: one view with a part for each mode, the one you are in marked. */
+/** The dialog's tabs, left to right. @type {{ mode: string, title: string, about: string }[]} */
+const TABS = [
+  { mode: 'design', title: 'Design', about: 'An image of the drawing' },
+  { mode: 'animate', title: 'Animate', about: 'A video, a sprite sheet or a web page' },
+  { mode: 'puppet', title: 'Puppet', about: 'The character for an app' },
+  { mode: 'project', title: 'Project file', about: 'To keep or move this document' },
+];
+
+/** What a tab shows. @param {string} mode @param {HTMLElement} box */
+function fillTab(mode, box) {
+  if (mode === 'design') drawingControls(box, selectedDrawn());
+  else if (mode === 'animate') animateControls(box);
+  else if (mode === 'puppet') formatControls(box, 'puppet', PUPPET, (format, body) => puppetControls(body, format));
+  else {
+    const where = api.web ? ' Documents here live in this browser, and clearing its data deletes them: keep a copy.' : '';
+    box.append(helpText(`The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`), exportRow('project'));
+  }
+}
+
+/** The menu's Export… dialog: a tab for each mode, open on the one you are in. */
 export function openExportDialog() {
   if (!state.document) return;
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('export-dialog'));
   const body = /** @type {HTMLElement} */ (dialog.querySelector('.export-section'));
-  const parts = [
-    { mode: 'design', title: 'Design', about: 'An image of the drawing' },
-    { mode: 'animate', title: 'Animate', about: 'A video, a sprite sheet or a web page' },
-    { mode: 'puppet', title: 'Puppet', about: 'The character for an app' },
-    { mode: 'project', title: 'Project file', about: 'To keep or move this document' },
-  ].map(({ mode, title, about }) => {
+  const bar = /** @type {HTMLElement} */ (dialog.querySelector('.export-tabs'));
+  const tabs = TABS.map(({ mode, title, about }) => {
+    const tab = document.createElement('button');
+    Object.assign(tab, { type: 'button', id: `export-tab-${mode}`, textContent: title, title: about });
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', `export-${mode}`);
     const box = document.createElement('div');
-    box.className = 'export-body';
-    if (mode === 'design') drawingControls(box, selectedDrawn());
-    else if (mode === 'animate') animateControls(box);
-    else if (mode === 'puppet') formatControls(box, 'puppet', PUPPET, (format, body) => puppetControls(body, format));
-    else {
-      const where = api.web ? ' Documents here live in this browser, and clearing its data deletes them: keep a copy.' : '';
-      box.append(helpText(`The whole document with its history and pictures, to open again with ☰ → Open project file…, here, in the web version or in the desktop app.${where}`), exportRow('project'));
-    }
-    const head = document.createElement('header');
-    const name = heading(title, about);
-    const sub = document.createElement('span');
-    sub.className = 'about';
-    sub.textContent = about;
-    head.append(name, sub);
-    if (mode === state.mode) {
-      const here = document.createElement('span');
-      here.className = 'here';
-      here.textContent = 'This mode';
-      head.append(here);
-    }
-    const part = document.createElement('section');
-    part.className = `export-part${mode === state.mode ? ' current' : ''}`;
-    part.append(head, box);
-    return part;
+    Object.assign(box, { id: `export-${mode}`, className: 'export-body' });
+    box.setAttribute('role', 'tabpanel');
+    box.setAttribute('aria-labelledby', tab.id);
+    tab.addEventListener('click', () => pick(mode));
+    return { mode, tab, box };
   });
-  body.replaceChildren(...parts);
+  /** Each one is filled the first time, and then kept: a video goes on being made while another is looked at. @param {string} mode */
+  const pick = (mode) => {
+    for (const { mode: its, tab, box } of tabs) {
+      const on = its === mode;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      box.hidden = !on;
+      if (on && !box.childElementCount) fillTab(mode, box);
+    }
+  };
+  bar.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const { mode, tab } = tabs[(tabs.findIndex((t) => t.tab === document.activeElement) + step + tabs.length) % tabs.length];
+    pick(mode);
+    tab.focus();
+  };
+  bar.replaceChildren(...tabs.map((t) => t.tab));
+  body.replaceChildren(...tabs.map((t) => t.box));
+  pick(state.mode);
   dialog.showModal();
+  tabs.find((t) => t.mode === state.mode)?.tab.focus();
 }

@@ -64,7 +64,7 @@ function reply(result) {
     for (const { name, data } of result.files) {
       const file = path.join(to, name);
       fs.writeFileSync(file, data);
-      const inline = typeof data === 'string' ? data.length <= FILE_INLINE_MAX : data.byteLength <= room;
+      const inline = typeof data === 'string' ? data.length <= FILE_INLINE_MAX : name.endsWith('.png') && data.byteLength <= room;
       if (inline && typeof data !== 'string') room -= data.byteLength;
       content.push({ type: 'text', text: `Saved to ${file}${inline ? '' : ' (too big to show here)'}.` });
       if (inline) content.push(typeof data === 'string' ? { type: 'text', text: data } : { type: 'image', data: Buffer.from(data).toString('base64'), mimeType: 'image/png' });
